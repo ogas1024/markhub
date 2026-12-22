@@ -1,6 +1,10 @@
 package domain
 
-import "time"
+import (
+	"encoding/json"
+	"strings"
+	"time"
+)
 
 // ItemKind is the canonical structural classification derived from an Item's URL.
 type ItemKind string
@@ -148,6 +152,115 @@ type Item struct {
 	UpdatedAt          time.Time
 	DeletedAt          *time.Time
 	Tags               []Tag
+	Matches            []SearchMatch
+}
+
+// TextRange represents a half-open rune range [Start, End) inside a SearchMatch snippet.
+type TextRange struct {
+	Start int
+	End   int
+}
+
+// SearchMatch identifies a matched field and contextual snippet for metadata search highlighting.
+type SearchMatch struct {
+	Field   string
+	Snippet string
+	Ranges  []TextRange
+}
+
+// SearchableMeta holds human-readable metadata extracted from Item.MetaJSON for search indexing and highlighting.
+type SearchableMeta struct {
+	Author      string
+	Description string
+	Extra       string
+	Readme      string
+}
+
+// CombinedText returns all non-empty searchable metadata sections joined by newlines.
+func (m SearchableMeta) CombinedText() string {
+	parts := make([]string, 0, 4)
+	if m.Author != "" {
+		parts = append(parts, m.Author)
+	}
+	if m.Description != "" {
+		parts = append(parts, m.Description)
+	}
+	if m.Extra != "" {
+		parts = append(parts, m.Extra)
+	}
+	if m.Readme != "" {
+		parts = append(parts, m.Readme)
+	}
+	return strings.Join(parts, "\n")
+}
+
+// MetaSummaryText returns non-README metadata text (author, description, extra) for "meta" field highlighting.
+func (m SearchableMeta) MetaSummaryText() string {
+	parts := make([]string, 0, 3)
+	if m.Author != "" {
+		parts = append(parts, m.Author)
+	}
+	if m.Description != "" {
+		parts = append(parts, m.Description)
+	}
+	if m.Extra != "" {
+		parts = append(parts, m.Extra)
+	}
+	return strings.Join(parts, " · ")
+}
+
+// ExtractSearchableMeta extracts canonical searchable fields from an Item's meta_json blob.
+// Both the SQLite search indexer and core highlight engine use this function to stay strictly aligned.
+func ExtractSearchableMeta(metaJSON string) SearchableMeta {
+	trimmed := strings.TrimSpace(metaJSON)
+	if trimmed == "" || trimmed == "{}" {
+		return SearchableMeta{}
+	}
+	var raw map[string]any
+	if err := json.Unmarshal([]byte(trimmed), &raw); err != nil || len(raw) == 0 {
+		return SearchableMeta{}
+	}
+
+	collectStrings := func(keys ...string) string {
+		seen := make(map[string]struct{})
+		parts := make([]string, 0, len(keys))
+		add := func(v string) {
+			s := strings.TrimSpace(v)
+			if s == "" {
+				return
+			}
+			key := strings.ToLower(s)
+			if _, ok := seen[key]; ok {
+				return
+			}
+			seen[key] = struct{}{}
+			parts = append(parts, s)
+		}
+		for _, k := range keys {
+			val, ok := raw[k]
+			if !ok || val == nil {
+				continue
+			}
+			switch typed := val.(type) {
+			case string:
+				add(typed)
+			case []any:
+				for _, elem := range typed {
+					if str, ok := elem.(string); ok {
+						add(str)
+					}
+				}
+			}
+		}
+		return strings.Join(parts, " ")
+	}
+
+	return SearchableMeta{
+		Author:      collectStrings("uploader", "author", "channel", "nickname", "owner"),
+		Description: collectStrings("description", "og_description", "bio", "sign"),
+		Extra:       collectStrings("site_name", "language", "primary_language", "full_name", "topics"),
+		Readme:      collectStrings("readme"),
+	}
 }
 
 // CanonicalKeyEntry is a compact active-item key entry for client/extension local cache sync.

@@ -12,29 +12,41 @@ import (
 	"github.com/ogas1024/markhub/internal/domain"
 )
 
+type TextRangeDTO struct {
+	Start int `json:"start" doc:"Inclusive rune start offset inside snippet"`
+	End   int `json:"end" doc:"Exclusive rune end offset inside snippet"`
+}
+
+type SearchMatchDTO struct {
+	Field   string         `json:"field" enum:"title,tags,tag_alias,note,keywords,readme,meta,ai_summary,url"`
+	Snippet string         `json:"snippet"`
+	Ranges  []TextRangeDTO `json:"ranges,omitempty"`
+}
+
 type ItemDTO struct {
-	ID                 string         `json:"id"`
-	URL                string         `json:"url"`
-	CanonicalKey       string         `json:"canonical_key"`
-	Platform           string         `json:"platform"`
-	Kind               string         `json:"kind" enum:"video,repo,account,link"`
-	ExternalID         *string        `json:"external_id,omitempty"`
-	Title              string         `json:"title"`
-	OriginalTitle      string         `json:"original_title"`
-	Note               string         `json:"note"`
-	FolderID           *string        `json:"folder_id,omitempty"`
-	FolderName         string         `json:"folder_name,omitempty"`
-	ThumbnailPath      string         `json:"thumbnail_path,omitempty"`
-	ThumbnailSourceURL string         `json:"thumbnail_source_url,omitempty"`
-	AISummary          string         `json:"ai_summary,omitempty"`
-	Keywords           string         `json:"keywords,omitempty"`
-	Meta               map[string]any `json:"meta"`
-	CaptureChannel     string         `json:"capture_channel" enum:"web,extension,import,tg_bot,api"`
-	SourceCreatedAt    *time.Time     `json:"source_created_at,omitempty"`
-	CreatedAt          time.Time      `json:"created_at"`
-	UpdatedAt          time.Time      `json:"updated_at"`
-	DeletedAt          *time.Time     `json:"deleted_at,omitempty"`
-	Tags               []TagDTO       `json:"tags"`
+	ID                 string           `json:"id"`
+	URL                string           `json:"url"`
+	CanonicalKey       string           `json:"canonical_key"`
+	Platform           string           `json:"platform"`
+	Kind               string           `json:"kind" enum:"video,repo,account,link"`
+	ExternalID         *string          `json:"external_id,omitempty"`
+	Title              string           `json:"title"`
+	OriginalTitle      string           `json:"original_title"`
+	Note               string           `json:"note"`
+	FolderID           *string          `json:"folder_id,omitempty"`
+	FolderName         string           `json:"folder_name,omitempty"`
+	ThumbnailPath      string           `json:"thumbnail_path,omitempty"`
+	ThumbnailSourceURL string           `json:"thumbnail_source_url,omitempty"`
+	AISummary          string           `json:"ai_summary,omitempty"`
+	Keywords           string           `json:"keywords,omitempty"`
+	Meta               map[string]any   `json:"meta"`
+	CaptureChannel     string           `json:"capture_channel" enum:"web,extension,import,tg_bot,api"`
+	SourceCreatedAt    *time.Time       `json:"source_created_at,omitempty"`
+	CreatedAt          time.Time        `json:"created_at"`
+	UpdatedAt          time.Time        `json:"updated_at"`
+	DeletedAt          *time.Time       `json:"deleted_at,omitempty"`
+	Tags               []TagDTO         `json:"tags"`
+	Matches            []SearchMatchDTO `json:"matches,omitempty"`
 }
 
 type TombstoneDTO struct {
@@ -555,6 +567,24 @@ func toItemDTO(item domain.Item) ItemDTO {
 	if item.MetaJSON != "" {
 		_ = json.Unmarshal([]byte(item.MetaJSON), &meta)
 	}
+	var matches []SearchMatchDTO
+	if len(item.Matches) > 0 {
+		matches = make([]SearchMatchDTO, 0, len(item.Matches))
+		for _, m := range item.Matches {
+			var ranges []TextRangeDTO
+			if len(m.Ranges) > 0 {
+				ranges = make([]TextRangeDTO, 0, len(m.Ranges))
+				for _, r := range m.Ranges {
+					ranges = append(ranges, TextRangeDTO{Start: r.Start, End: r.End})
+				}
+			}
+			matches = append(matches, SearchMatchDTO{
+				Field:   m.Field,
+				Snippet: m.Snippet,
+				Ranges:  ranges,
+			})
+		}
+	}
 	return ItemDTO{
 		ID:                 item.ID,
 		URL:                item.URL,
@@ -578,6 +608,7 @@ func toItemDTO(item domain.Item) ItemDTO {
 		UpdatedAt:          item.UpdatedAt,
 		DeletedAt:          item.DeletedAt,
 		Tags:               tags,
+		Matches:            matches,
 	}
 }
 

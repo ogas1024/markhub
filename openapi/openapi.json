@@ -865,6 +865,15 @@
             ],
             "type": "string"
           },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/SearchMatchDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "meta": {
             "additionalProperties": {},
             "type": "object"
@@ -1283,6 +1292,42 @@
         ],
         "type": "object"
       },
+      "SearchMatchDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "enum": [
+              "title",
+              "tags",
+              "tag_alias",
+              "note",
+              "keywords",
+              "readme",
+              "meta",
+              "ai_summary",
+              "url"
+            ],
+            "type": "string"
+          },
+          "ranges": {
+            "items": {
+              "$ref": "#/components/schemas/TextRangeDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "snippet": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "snippet"
+        ],
+        "type": "object"
+      },
       "TOTPDisableInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -1432,6 +1477,26 @@
           "description",
           "created_at",
           "updated_at"
+        ],
+        "type": "object"
+      },
+      "TextRangeDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "description": "Exclusive rune end offset inside snippet",
+            "format": "int64",
+            "type": "integer"
+          },
+          "start": {
+            "description": "Inclusive rune start offset inside snippet",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "start",
+          "end"
         ],
         "type": "object"
       },
@@ -3114,6 +3179,74 @@
         "summary": "Merge a Tag into a target Tag, migrating Items, optional aliases, and SmartList ID references",
         "tags": [
           "Tags"
+        ]
+      }
+    },
+    "/api/v1/thumbnails/{item_id}": {
+      "get": {
+        "operationId": "getItemThumbnail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "If-None-Match",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "contentEncoding": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Locally cached WebP thumbnail image",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Thumbnail not modified (ETag matched If-None-Match)"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Serve locally cached WebP thumbnail for an Item with ETag caching (authenticated)",
+        "tags": [
+          "Thumbnails"
         ]
       }
     },

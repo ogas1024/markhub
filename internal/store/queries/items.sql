@@ -52,6 +52,11 @@ UPDATE items
 SET url = ?, canonical_key = ?, platform = ?, kind = ?, external_id = ?, updated_at = ?
 WHERE id = ?;
 
+-- name: UpdateItemThumbnailPath :execrows
+UPDATE items
+SET thumbnail_path = ?, updated_at = ?
+WHERE id = ?;
+
 -- name: SoftDeleteItem :execrows
 UPDATE items
 SET deleted_at = ?, updated_at = ?

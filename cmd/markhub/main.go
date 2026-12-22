@@ -16,10 +16,14 @@ import (
 	"time"
 
 	"github.com/ogas1024/markhub/internal/adapter/crypto"
+	"github.com/ogas1024/markhub/internal/adapter/proxyhttp"
+	"github.com/ogas1024/markhub/internal/adapter/thumbnail"
 	"github.com/ogas1024/markhub/internal/core"
+	"github.com/ogas1024/markhub/internal/domain"
 	"github.com/ogas1024/markhub/internal/store"
 	"github.com/ogas1024/markhub/internal/transport/httpapi"
 	"github.com/ogas1024/markhub/internal/urlnorm"
+	"github.com/ogas1024/markhub/internal/worker"
 )
 
 var version = "dev"
@@ -80,12 +84,42 @@ func runServe(args []string) error {
 	}
 	defer func() { _ = st.Close() }()
 
+	outboundHTTP := proxyhttp.New(proxyhttp.Options{
+		ConfigProvider: st.GetProxyConfig,
+	})
+	defer outboundHTTP.CloseIdleConnections()
+
+	thumbSvc, err := thumbnail.New(thumbnail.Options{
+		Dir:  filepath.Join(*dataDir, "thumbnails"),
+		HTTP: outboundHTTP,
+	})
+	if err != nil {
+		return fmt.Errorf("init thumbnail service: %w", err)
+	}
+
+	jobWorker := worker.New(st, worker.Options{
+		Logger: logger,
+	})
+
 	auth := core.NewAuth(st, box, core.AuthOptions{})
 	norm := urlnorm.MustDefault()
 	lib := core.NewLibrary(st, core.LibraryOptions{
 		Normalizer:       norm,
-		RedirectResolver: newShortLinkResolver(norm),
+		RedirectResolver: newShortLinkResolver(norm, outboundHTTP),
+		Thumbnails:       thumbSvc,
+		Jobs:             jobWorker,
 	})
+
+	jobWorker.Register(domain.JobKindFetchThumbnail, func(jobCtx context.Context, job domain.Job) (string, error) {
+		var payload domain.FetchThumbnailPayload
+		if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
+			return "", worker.Permanent(fmt.Errorf("decode fetch_thumbnail payload: %w", err))
+		}
+		return lib.ProcessThumbnailJob(jobCtx, payload)
+	})
+	if err := jobWorker.Start(ctx); err != nil {
+		return fmt.Errorf("start background worker: %w", err)
+	}
 
 	initUser := os.Getenv("MARKHUB_INIT_USER")
 	initPass := os.Getenv("MARKHUB_INIT_PASS")
@@ -128,8 +162,13 @@ func runServe(args []string) error {
 		logger.Info("shutting down markhub server")
 		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		return httpSrv.Shutdown(shutCtx)
+		httpErr := httpSrv.Shutdown(shutCtx)
+		workerErr := jobWorker.Stop(shutCtx)
+		return errors.Join(httpErr, workerErr)
 	case err := <-errCh:
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = jobWorker.Stop(shutCtx)
 		return err
 	}
 }
@@ -151,15 +190,17 @@ func runOpenAPI() error {
 
 func runAdmin(args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: markhub admin <reset-password|reclassify> [flags]")
+		return errors.New("usage: markhub admin <reset-password|reclassify|reindex> [flags]")
 	}
 	switch args[0] {
 	case "reset-password":
 		return runAdminResetPassword(args[1:])
 	case "reclassify":
 		return runAdminReclassify(args[1:])
+	case "reindex":
+		return runAdminReindex(args[1:])
 	default:
-		return errors.New("usage: markhub admin <reset-password|reclassify> [flags]")
+		return errors.New("usage: markhub admin <reset-password|reclassify|reindex> [flags]")
 	}
 }
 
@@ -216,6 +257,29 @@ func runAdminReclassify(args []string) error {
 	for _, c := range report.Conflicts {
 		fmt.Printf("  conflict item=%s url=%s key=%s reason=%s\n", c.ItemID, c.URL, c.NewCanonicalKey, c.Reason)
 	}
+	return nil
+}
+
+func runAdminReindex(args []string) error {
+	fs := flag.NewFlagSet("admin reindex", flag.ContinueOnError)
+	dataDir := fs.String("data-dir", envOr("MARKHUB_DATA_DIR", "./data"), "Data directory")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(*dataDir, "markhub.db"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	lib := core.NewLibrary(st, core.LibraryOptions{Normalizer: urlnorm.MustDefault()})
+	count, err := lib.ReindexSearch(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("search reindex complete: indexed=%d items\n", count)
 	return nil
 }
 

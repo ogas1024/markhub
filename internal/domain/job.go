@@ -1,0 +1,57 @@
+package domain
+
+import "time"
+
+// JobStatus tracks the lifecycle state of an in-process asynchronous job.
+type JobStatus string
+
+const (
+	JobStatusQueued  JobStatus = "queued"
+	JobStatusRunning JobStatus = "running"
+	JobStatusDone    JobStatus = "done"
+	JobStatusFailed  JobStatus = "failed"
+)
+
+func (s JobStatus) Valid() bool {
+	switch s {
+	case JobStatusQueued, JobStatusRunning, JobStatusDone, JobStatusFailed:
+		return true
+	default:
+		return false
+	}
+}
+
+const (
+	// JobKindFetchThumbnail fetches a remote cover image, transcodes it to local WebP, and updates items.thumbnail_path.
+	JobKindFetchThumbnail = "fetch_thumbnail"
+)
+
+// Job is a persisted asynchronous work unit stored in the SQLite jobs table.
+type Job struct {
+	ID          string
+	Kind        string
+	PayloadJSON string
+	ResultJSON  string
+	Status      JobStatus
+	Attempts    int64
+	MaxAttempts int64
+	RunAfter    time.Time
+	LastError   string
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// FetchThumbnailPayload is the JSON payload for JobKindFetchThumbnail jobs.
+type FetchThumbnailPayload struct {
+	ItemID    string `json:"item_id"`
+	SourceURL string `json:"source_url"`
+	Platform  string `json:"platform,omitempty"`
+}
+
+// ThumbnailData holds a locally cached WebP thumbnail and HTTP cache validators.
+type ThumbnailData struct {
+	Data        []byte
+	ContentType string
+	ETag        string
+	ModTime     time.Time
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ogas1024/markhub/internal/domain"
 	"github.com/ogas1024/markhub/internal/store/sqlcgen"
 	"github.com/pressly/goose/v3"
 	sqlite "modernc.org/sqlite" // Pure-Go SQLite driver (WAL + FTS5 trigram built-in).
@@ -87,6 +89,10 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 	}
 
 	if err := s.ensureBaselineSettings(ctx); err != nil {
+		_ = s.Close()
+		return nil, err
+	}
+	if err := s.ensureSearchIndexPopulated(ctx); err != nil {
 		_ = s.Close()
 		return nil, err
 	}
@@ -234,6 +240,12 @@ func nullTimeString(t *time.Time) sql.NullString {
 }
 
 func (s *Store) withWriteTx(ctx context.Context, fn func(q *sqlcgen.Queries) error) error {
+	return s.withWriteTxExec(ctx, func(_ *sql.Tx, q *sqlcgen.Queries) error {
+		return fn(q)
+	})
+}
+
+func (s *Store) withWriteTxExec(ctx context.Context, fn func(tx *sql.Tx, q *sqlcgen.Queries) error) error {
 	tx, err := s.writeDB.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin write tx: %w", err)
@@ -242,13 +254,33 @@ func (s *Store) withWriteTx(ctx context.Context, fn func(q *sqlcgen.Queries) err
 		_ = tx.Rollback()
 	}()
 	q := sqlcgen.New(tx)
-	if err := fn(q); err != nil {
+	if err := fn(tx, q); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit write tx: %w", err)
 	}
 	return nil
+}
+
+// GetProxyConfig loads outbound proxy configuration from app_settings["proxy_config"].
+// Returns an empty ProxyConfig when unset.
+func (s *Store) GetProxyConfig(ctx context.Context) (domain.ProxyConfig, error) {
+	row, err := s.readQ.GetAppSetting(ctx, "proxy_config")
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.ProxyConfig{}, nil
+		}
+		return domain.ProxyConfig{}, fmt.Errorf("get proxy_config: %w", err)
+	}
+	if strings.TrimSpace(row.ValueJson) == "" {
+		return domain.ProxyConfig{}, nil
+	}
+	var cfg domain.ProxyConfig
+	if err := json.Unmarshal([]byte(row.ValueJson), &cfg); err != nil {
+		return domain.ProxyConfig{}, fmt.Errorf("unmarshal proxy_config: %w", err)
+	}
+	return cfg, nil
 }
 
 func bumpStructureVersionTx(ctx context.Context, q *sqlcgen.Queries, now time.Time) (int64, error) {

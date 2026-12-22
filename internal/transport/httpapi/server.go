@@ -81,6 +81,7 @@ func NewServer(auth *core.Auth, lib *core.Library, cfg Config) *Server {
 	s.registerFolderRoutes()
 	s.registerTagRoutes()
 	s.registerItemRoutes()
+	s.registerThumbnailRoutes()
 
 	// Serve embedded SPA for all non-API routes (returns minimal login view when unauthenticated).
 	spa := newSPAHandler()

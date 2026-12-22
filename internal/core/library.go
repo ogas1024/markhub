@@ -50,9 +50,11 @@ type LibraryStore interface {
 	// Items
 	GetItemByID(ctx context.Context, id string) (domain.Item, error)
 	FindActiveItemByDuplicateKey(ctx context.Context, platform, externalID, canonicalKey string) (domain.Item, error)
-	ListItems(ctx context.Context, filter domain.ItemFilter) ([]domain.Item, int64, error)
+	SearchItems(ctx context.Context, filter domain.ItemFilter) ([]domain.Item, int64, error)
+	ReindexSearch(ctx context.Context) (int64, error)
 	CreateItem(ctx context.Context, item domain.Item, tagIDs []string, clearMatchingTombstone bool) error
 	UpdateItem(ctx context.Context, item domain.Item, tagIDs []string, replaceTags bool) error
+	UpdateItemThumbnailPath(ctx context.Context, itemID, thumbnailPath string, updatedAt time.Time) error
 	SoftDeleteItem(ctx context.Context, id string, deletedAt time.Time) error
 	RestoreItem(ctx context.Context, id string, restoredAt time.Time) error
 	PurgeItemAndCreateTombstone(ctx context.Context, itemID string, tomb domain.Tombstone) (domain.Tombstone, error)
@@ -66,21 +68,38 @@ type LibraryStore interface {
 	DeleteTombstone(ctx context.Context, id string) error
 }
 
+// ThumbnailService is the outbound cover-fetch and local WebP persistence seam for Library.
+type ThumbnailService interface {
+	FetchAndStore(ctx context.Context, itemID, sourceURL, platform string) (relPath string, err error)
+	Read(ctx context.Context, relPath string) (domain.ThumbnailData, error)
+	Delete(ctx context.Context, relPath string) error
+}
+
+// JobEnqueuer submits asynchronous background jobs from Library write paths.
+type JobEnqueuer interface {
+	EnqueueThumbnail(ctx context.Context, payload domain.FetchThumbnailPayload) (string, error)
+}
+
 // LibraryOptions configures Library dependencies and thresholds.
 type LibraryOptions struct {
 	Now               func() time.Time
 	Normalizer        *urlnorm.Normalizer
 	RedirectResolver  urlnorm.RedirectResolver
+	Thumbnails        ThumbnailService
+	Jobs              JobEnqueuer
 	DraftCountAlert   int64
 	DraftOverdueAfter time.Duration
 }
 
 // Library is the deep core module owning Folders, bilingual Tags, Items,
-// exact URL deduplication, Trash, Tombstones, and full-library URL reclassification.
+// exact URL deduplication, hybrid search highlighting, local thumbnails, Trash,
+// Tombstones, and full-library URL reclassification.
 type Library struct {
 	store             LibraryStore
 	norm              *urlnorm.Normalizer
 	resolver          urlnorm.RedirectResolver
+	thumbs            ThumbnailService
+	jobs              JobEnqueuer
 	now               func() time.Time
 	draftCountAlert   int64
 	draftOverdueAfter time.Duration
@@ -107,6 +126,8 @@ func NewLibrary(store LibraryStore, opts LibraryOptions) *Library {
 		store:             store,
 		norm:              norm,
 		resolver:          opts.RedirectResolver,
+		thumbs:            opts.Thumbnails,
+		jobs:              opts.Jobs,
 		now:               nowFn,
 		draftCountAlert:   draftAlert,
 		draftOverdueAfter: draftOverdue,
@@ -987,6 +1008,13 @@ func (l *Library) CreateItem(ctx context.Context, principal domain.Principal, in
 	if err != nil {
 		return CreateItemResult{}, err
 	}
+	if hydrated.ThumbnailSourceURL != "" && l.jobs != nil {
+		_, _ = l.jobs.EnqueueThumbnail(ctx, domain.FetchThumbnailPayload{
+			ItemID:    hydrated.ID,
+			SourceURL: hydrated.ThumbnailSourceURL,
+			Platform:  hydrated.Platform,
+		})
+	}
 	return CreateItemResult{
 		Duplicate:           false,
 		Item:                hydrated,
@@ -1012,9 +1040,14 @@ func (l *Library) ListItems(ctx context.Context, principal domain.Principal, fil
 		filter.Offset = 0
 	}
 
-	items, total, err := l.store.ListItems(ctx, filter)
+	items, total, err := l.store.SearchItems(ctx, filter)
 	if err != nil {
 		return ListItemsResult{}, err
+	}
+	if strings.TrimSpace(filter.Query) != "" {
+		for i := range items {
+			items[i].Matches = ComputeSearchMatches(items[i], filter.Query)
+		}
 	}
 	return ListItemsResult{
 		Items:  items,
@@ -1022,6 +1055,79 @@ func (l *Library) ListItems(ctx context.Context, principal domain.Principal, fil
 		Limit:  filter.Limit,
 		Offset: filter.Offset,
 	}, nil
+}
+
+// ReindexSearch rebuilds the SQLite items_search and FTS5 trigram index across all Items.
+func (l *Library) ReindexSearch(ctx context.Context) (int64, error) {
+	return l.store.ReindexSearch(ctx)
+}
+
+// GetItemThumbnail reads the cached local WebP thumbnail for an Item (authenticated).
+func (l *Library) GetItemThumbnail(ctx context.Context, principal domain.Principal, itemID string) (domain.ThumbnailData, error) {
+	if !principal.CanRead() {
+		return domain.ThumbnailData{}, domain.ErrForbidden
+	}
+	if l.thumbs == nil {
+		return domain.ThumbnailData{}, domain.ErrNotFound
+	}
+	item, err := l.store.GetItemByID(ctx, strings.TrimSpace(itemID))
+	if err != nil {
+		return domain.ThumbnailData{}, err
+	}
+	if strings.TrimSpace(item.ThumbnailPath) == "" {
+		return domain.ThumbnailData{}, domain.ErrNotFound
+	}
+	return l.thumbs.Read(ctx, item.ThumbnailPath)
+}
+
+// ProcessThumbnailJob downloads and persists an Item's remote thumbnail as local WebP
+// and records the resulting relative thumbnail_path on the Item.
+func (l *Library) ProcessThumbnailJob(ctx context.Context, payload domain.FetchThumbnailPayload) (string, error) {
+	if l.thumbs == nil {
+		return "", fmt.Errorf("%w: thumbnail service is not configured", domain.ErrInvalidInput)
+	}
+	itemID := strings.TrimSpace(payload.ItemID)
+	if itemID == "" {
+		return "", fmt.Errorf("%w: item_id is required", domain.ErrInvalidInput)
+	}
+	item, err := l.store.GetItemByID(ctx, itemID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return `{"skipped":"item_not_found"}`, nil
+		}
+		return "", err
+	}
+	sourceURL := strings.TrimSpace(payload.SourceURL)
+	if sourceURL == "" {
+		sourceURL = strings.TrimSpace(item.ThumbnailSourceURL)
+	}
+	if sourceURL == "" {
+		return `{"skipped":"empty_source_url"}`, nil
+	}
+	platform := strings.TrimSpace(payload.Platform)
+	if platform == "" {
+		platform = item.Platform
+	}
+
+	relPath, err := l.thumbs.FetchAndStore(ctx, item.ID, sourceURL, platform)
+	if err != nil {
+		return "", err
+	}
+	if err := l.store.UpdateItemThumbnailPath(ctx, item.ID, relPath, l.now()); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			_ = l.thumbs.Delete(ctx, relPath)
+			return `{"skipped":"item_deleted"}`, nil
+		}
+		return "", err
+	}
+	resBytes, err := json.Marshal(map[string]string{
+		"item_id":        item.ID,
+		"thumbnail_path": relPath,
+	})
+	if err != nil {
+		return "", err
+	}
+	return string(resBytes), nil
 }
 
 func (l *Library) GetItem(ctx context.Context, principal domain.Principal, id string) (domain.Item, error) {
@@ -1065,6 +1171,7 @@ func (l *Library) UpdateItem(ctx context.Context, principal domain.Principal, id
 	if in.ExternalIDSet {
 		item.ExternalID = trimOptionalString(in.ExternalID)
 	}
+	prevThumbSource := item.ThumbnailSourceURL
 	if in.ThumbnailSourceURL != nil {
 		item.ThumbnailSourceURL = strings.TrimSpace(*in.ThumbnailSourceURL)
 	}
@@ -1112,7 +1219,18 @@ func (l *Library) UpdateItem(ctx context.Context, principal domain.Principal, id
 	if err := l.store.UpdateItem(ctx, item, finalTagIDs, replaceTags); err != nil {
 		return domain.Item{}, err
 	}
-	return l.store.GetItemByID(ctx, item.ID)
+	updated, err := l.store.GetItemByID(ctx, item.ID)
+	if err != nil {
+		return domain.Item{}, err
+	}
+	if in.ThumbnailSourceURL != nil && updated.ThumbnailSourceURL != "" && updated.ThumbnailSourceURL != prevThumbSource && l.jobs != nil {
+		_, _ = l.jobs.EnqueueThumbnail(ctx, domain.FetchThumbnailPayload{
+			ItemID:    updated.ID,
+			SourceURL: updated.ThumbnailSourceURL,
+			Platform:  updated.Platform,
+		})
+	}
+	return updated, nil
 }
 
 func (l *Library) SoftDeleteItem(ctx context.Context, principal domain.Principal, id string) error {
@@ -1155,7 +1273,14 @@ func (l *Library) PurgeItem(ctx context.Context, principal domain.Principal, id 
 		URLSnapshot:   item.URL,
 		DeletedAt:     l.now(),
 	}
-	return l.store.PurgeItemAndCreateTombstone(ctx, item.ID, tomb)
+	persisted, err := l.store.PurgeItemAndCreateTombstone(ctx, item.ID, tomb)
+	if err != nil {
+		return domain.Tombstone{}, err
+	}
+	if item.ThumbnailPath != "" && l.thumbs != nil {
+		_ = l.thumbs.Delete(ctx, item.ThumbnailPath)
+	}
+	return persisted, nil
 }
 
 func (l *Library) ListCanonicalKeys(ctx context.Context, principal domain.Principal) ([]domain.CanonicalKeyEntry, error) {

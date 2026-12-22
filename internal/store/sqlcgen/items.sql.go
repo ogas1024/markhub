@@ -488,3 +488,23 @@ func (q *Queries) UpdateItemClassification(ctx context.Context, arg UpdateItemCl
 	}
 	return result.RowsAffected()
 }
+
+const updateItemThumbnailPath = `-- name: UpdateItemThumbnailPath :execrows
+UPDATE items
+SET thumbnail_path = ?, updated_at = ?
+WHERE id = ?
+`
+
+type UpdateItemThumbnailPathParams struct {
+	ThumbnailPath string
+	UpdatedAt     string
+	ID            string
+}
+
+func (q *Queries) UpdateItemThumbnailPath(ctx context.Context, arg UpdateItemThumbnailPathParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateItemThumbnailPath, arg.ThumbnailPath, arg.UpdatedAt, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
