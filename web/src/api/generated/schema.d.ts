@@ -123,6 +123,234 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List nested Folder tree with Inbox, Trash, and per-folder Item counts */
+        get: operations["listFolders"];
+        put?: never;
+        /** Create a Folder in the nested directory tree */
+        post: operations["createFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/folders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a leaf Folder and move its Items to Inbox */
+        delete: operations["deleteFolder"];
+        options?: never;
+        head?: never;
+        /** Rename, move, sort, or toggle privacy on a Folder */
+        patch: operations["updateFolder"];
+        trace?: never;
+    };
+    "/api/v1/folders/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge a Folder and its Items/subfolders into a target Folder */
+        post: operations["mergeFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ingest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lightweight URL ingestion endpoint for external integrations (e.g. Stash) */
+        post: operations["ingestItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Items with Folder subtree, Inbox, Trash, Tag rollup, Platform, Kind, and query filtering */
+        get: operations["listItems"];
+        put?: never;
+        /** Save an Item with automatic Platform/Kind derivation and exact deduplication (201 new, 200 duplicate) */
+        post: operations["createItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/canonical-keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export active Item canonical keys for client-side local duplicate detection */
+        get: operations["listCanonicalKeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/check-url": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Normalize a URL and pre-check duplicate Item or Tombstone status */
+        post: operations["checkURL"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get full detail for a single Item including Note, Tags, and metadata */
+        get: operations["getItem"];
+        put?: never;
+        post?: never;
+        /** Move an Item to Trash (soft delete) */
+        delete: operations["softDeleteItem"];
+        options?: never;
+        head?: never;
+        /** Update an Item's title, Note, Folder, Tags, or metadata */
+        patch: operations["updateItem"];
+        trace?: never;
+    };
+    "/api/v1/items/{id}/purge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Permanently purge a trashed Item and record a Tombstone (Web session only) */
+        delete: operations["purgeItem"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore a soft-deleted Item from Trash */
+        post: operations["restoreItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List or search bilingual Tags (matching name_en, name_zh, and aliases) with Draft Tag reminder stats */
+        get: operations["listTags"];
+        put?: never;
+        /** Create a bilingual Formal or Draft Tag (max depth 2) */
+        post: operations["createTag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tags/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a Tag and detach it from Items */
+        delete: operations["deleteTag"];
+        options?: never;
+        head?: never;
+        /** Update a Tag's bilingual names, aliases, parent, status, or description */
+        patch: operations["updateTag"];
+        trace?: never;
+    };
+    "/api/v1/tags/{id}/merge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Merge a Tag into a target Tag, migrating Items, optional aliases, and SmartList ID references */
+        post: operations["mergeTag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tokens": {
         parameters: {
             query?: never;
@@ -153,6 +381,40 @@ export interface paths {
         post?: never;
         /** Revoke an API token immediately (Web session only) */
         delete: operations["revokeToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tombstones": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Tombstones recorded from purged Items */
+        get: operations["listTombstones"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tombstones/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove a Tombstone so future platform imports may add the URL again */
+        delete: operations["deleteTombstone"];
         options?: never;
         head?: never;
         patch?: never;
@@ -192,6 +454,25 @@ export interface components {
             scope: "read_only" | "read_write";
             token_prefix: string;
         };
+        CanonicalKeyDTO: {
+            canonical_key: string;
+            folder_id?: string;
+            item_id: string;
+            /** @enum {string} */
+            kind: "video" | "repo" | "account" | "link";
+            platform: string;
+        };
+        CanonicalKeysOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/CanonicalKeysOutputBody.json
+             */
+            readonly $schema?: string;
+            keys: components["schemas"]["CanonicalKeyDTO"][] | null;
+            /** Format: int64 */
+            total: number;
+        };
         ChangePasswordInputBody: {
             /**
              * Format: uri
@@ -201,6 +482,109 @@ export interface components {
             readonly $schema?: string;
             current_password: string;
             new_password: string;
+        };
+        CheckURLInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/CheckURLInputBody.json
+             */
+            readonly $schema?: string;
+            external_id?: string;
+            url: string;
+        };
+        CheckURLOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/CheckURLOutputBody.json
+             */
+            readonly $schema?: string;
+            canonical_key: string;
+            existing_item?: components["schemas"]["ItemDTO"];
+            exists: boolean;
+            external_id?: string;
+            hints?: {
+                [key: string]: string;
+            };
+            /** @enum {string} */
+            kind: "video" | "repo" | "account" | "link";
+            normalized_url: string;
+            platform: string;
+            suggested_note_append?: string;
+            tombstone?: components["schemas"]["TombstoneDTO"];
+            tombstoned: boolean;
+        };
+        CreateFolderInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/CreateFolderInputBody.json
+             */
+            readonly $schema?: string;
+            icon?: string;
+            is_private?: boolean;
+            name: string;
+            parent_id?: string;
+            /** Format: int64 */
+            sort_order?: number;
+        };
+        CreateItemBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/CreateItemBody.json
+             */
+            readonly $schema?: string;
+            duplicate: boolean;
+            hints?: {
+                [key: string]: string;
+            };
+            item: components["schemas"]["ItemDTO"];
+            suggested_note_append?: string;
+        };
+        CreateItemInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/CreateItemInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description When hitting a duplicate URL with video part/timestamp or floor hints, append them to the existing Item note. */
+            append_hint_to_note?: boolean;
+            /** @enum {string} */
+            capture_channel?: "web" | "extension" | "import" | "tg_bot" | "api";
+            external_id?: string;
+            folder_id?: string;
+            keywords?: string;
+            meta?: {
+                [key: string]: unknown;
+            };
+            note?: string;
+            original_title?: string;
+            /** Format: date-time */
+            source_created_at?: string;
+            tag_ids?: string[] | null;
+            /** @description Bilingual tag names or aliases; unknown names zero-friction create Draft Tags. */
+            tag_names?: string[] | null;
+            thumbnail_source_url?: string;
+            title?: string;
+            url: string;
+        };
+        CreateTagInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/CreateTagInputBody.json
+             */
+            readonly $schema?: string;
+            aliases?: string[] | null;
+            description?: string;
+            name_en?: string;
+            name_zh?: string;
+            parent_id?: string;
+            /** @enum {string} */
+            status?: "formal" | "draft";
         };
         CreateTokenInputBody: {
             /**
@@ -223,6 +607,17 @@ export interface components {
             /** @description Returned once on creation; store securely. */
             raw_token: string;
             token: components["schemas"]["APITokenDTO"];
+        };
+        DraftTagStatsDTO: {
+            /** Format: int64 */
+            draft_count: number;
+            /** Format: int64 */
+            formal_count: number;
+            needs_cleanup: boolean;
+            /** Format: date-time */
+            oldest_draft_at?: string;
+            /** Format: int64 */
+            overdue_draft_count: number;
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -271,6 +666,47 @@ export interface components {
              */
             type: string;
         };
+        FolderDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/FolderDTO.json
+             */
+            readonly $schema?: string;
+            /** Format: date-time */
+            created_at: string;
+            icon: string;
+            id: string;
+            is_private: boolean;
+            /** Format: int64 */
+            item_count: number;
+            name: string;
+            parent_id?: string;
+            /** Format: int64 */
+            sort_order: number;
+            /** Format: int64 */
+            subtree_item_count: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        FolderTreeNodeDTO: {
+            children: components["schemas"]["FolderTreeNodeDTO"][] | null;
+            /** Format: date-time */
+            created_at: string;
+            icon: string;
+            id: string;
+            is_private: boolean;
+            /** Format: int64 */
+            item_count: number;
+            name: string;
+            parent_id?: string;
+            /** Format: int64 */
+            sort_order: number;
+            /** Format: int64 */
+            subtree_item_count: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
         HealthOutputBody: {
             /**
              * Format: uri
@@ -281,6 +717,101 @@ export interface components {
             /** @example ok */
             status: string;
         };
+        IngestItemInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/IngestItemInputBody.json
+             */
+            readonly $schema?: string;
+            append_hint_to_note?: boolean;
+            /** @enum {string} */
+            channel?: "web" | "extension" | "import" | "tg_bot" | "api";
+            folder_id?: string;
+            note?: string;
+            tags?: string[] | null;
+            title?: string;
+            url: string;
+        };
+        ItemDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ItemDTO.json
+             */
+            readonly $schema?: string;
+            ai_summary?: string;
+            canonical_key: string;
+            /** @enum {string} */
+            capture_channel: "web" | "extension" | "import" | "tg_bot" | "api";
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            deleted_at?: string;
+            external_id?: string;
+            folder_id?: string;
+            folder_name?: string;
+            id: string;
+            keywords?: string;
+            /** @enum {string} */
+            kind: "video" | "repo" | "account" | "link";
+            meta: {
+                [key: string]: unknown;
+            };
+            note: string;
+            original_title: string;
+            platform: string;
+            /** Format: date-time */
+            source_created_at?: string;
+            tags: components["schemas"]["TagDTO"][] | null;
+            thumbnail_path?: string;
+            thumbnail_source_url?: string;
+            title: string;
+            /** Format: date-time */
+            updated_at: string;
+            url: string;
+        };
+        ListFoldersOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ListFoldersOutputBody.json
+             */
+            readonly $schema?: string;
+            folders: components["schemas"]["FolderDTO"][] | null;
+            /** Format: int64 */
+            inbox_count: number;
+            /** Format: int64 */
+            structure_version: number;
+            /** Format: int64 */
+            trash_count: number;
+            tree: components["schemas"]["FolderTreeNodeDTO"][] | null;
+        };
+        ListItemsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ListItemsOutputBody.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["ItemDTO"][] | null;
+            /** Format: int64 */
+            limit: number;
+            /** Format: int64 */
+            offset: number;
+            /** Format: int64 */
+            total: number;
+        };
+        ListTagsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ListTagsOutputBody.json
+             */
+            readonly $schema?: string;
+            stats: components["schemas"]["DraftTagStatsDTO"];
+            tags: components["schemas"]["TagDTO"][] | null;
+        };
         ListTokensOutputBody: {
             /**
              * Format: uri
@@ -289,6 +820,21 @@ export interface components {
              */
             readonly $schema?: string;
             tokens: components["schemas"]["APITokenDTO"][] | null;
+        };
+        ListTombstonesOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ListTombstonesOutputBody.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            limit: number;
+            /** Format: int64 */
+            offset: number;
+            tombstones: components["schemas"]["TombstoneDTO"][] | null;
+            /** Format: int64 */
+            total: number;
         };
         LoginInputBody: {
             /**
@@ -323,6 +869,25 @@ export interface components {
             /** @enum {string} */
             scope: "admin" | "read_only" | "read_write";
             totp_enabled: boolean;
+        };
+        MergeFolderInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/MergeFolderInputBody.json
+             */
+            readonly $schema?: string;
+            target_folder_id: string;
+        };
+        MergeTagInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/MergeTagInputBody.json
+             */
+            readonly $schema?: string;
+            add_as_alias?: boolean;
+            target_tag_id: string;
         };
         OKOutputBody: {
             /**
@@ -361,6 +926,99 @@ export interface components {
              */
             readonly $schema?: string;
             code: string;
+        };
+        TagDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/TagDTO.json
+             */
+            readonly $schema?: string;
+            aliases: string[] | null;
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            id: string;
+            /** Format: int64 */
+            item_count?: number;
+            matched_by?: string;
+            name_en: string;
+            name_zh: string;
+            parent_id?: string;
+            /** @enum {string} */
+            status: "formal" | "draft";
+            /** Format: int64 */
+            total_item_count?: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        TombstoneDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/TombstoneDTO.json
+             */
+            readonly $schema?: string;
+            canonical_key: string;
+            /** Format: date-time */
+            deleted_at: string;
+            external_id?: string;
+            id: string;
+            platform: string;
+            title_snapshot: string;
+            url_snapshot: string;
+        };
+        UpdateFolderInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/UpdateFolderInputBody.json
+             */
+            readonly $schema?: string;
+            icon?: string;
+            is_private?: boolean;
+            name?: string;
+            parent_id?: string | null;
+            /** Format: int64 */
+            sort_order?: number;
+        };
+        UpdateItemInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/UpdateItemInputBody.json
+             */
+            readonly $schema?: string;
+            add_tag_ids?: string[] | null;
+            add_tag_names?: string[] | null;
+            append_note?: string;
+            external_id?: string | null;
+            folder_id?: string | null;
+            keywords?: string;
+            meta?: {
+                [key: string]: unknown;
+            };
+            note?: string;
+            remove_tag_ids?: string[] | null;
+            tag_ids?: string[];
+            tag_names?: string[];
+            thumbnail_source_url?: string;
+            title?: string;
+        };
+        UpdateTagInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/UpdateTagInputBody.json
+             */
+            readonly $schema?: string;
+            aliases?: string[];
+            description?: string;
+            name_en?: string;
+            name_zh?: string;
+            parent_id?: string | null;
+            /** @enum {string} */
+            status?: "formal" | "draft";
         };
     };
     responses: never;
@@ -593,6 +1251,666 @@ export interface operations {
             };
         };
     };
+    listFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListFoldersOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateFolderInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateFolderInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    mergeFolder: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeFolderInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    ingestItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IngestItemInputBody"];
+            };
+        };
+        responses: {
+            /** @description Exact duplicate found; returns existing Item without creating a duplicate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateItemBody"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateItemBody"];
+                };
+            };
+        };
+    };
+    listItems: {
+        parameters: {
+            query?: {
+                folder_id?: string;
+                include_subfolders?: boolean;
+                inbox?: boolean;
+                trash?: boolean;
+                tag_id?: string;
+                platform?: string;
+                kind?: "video" | "repo" | "account" | "link";
+                q?: string;
+                sort_by?: "created_at" | "updated_at" | "title" | "source_created_at";
+                sort_dir?: "asc" | "desc";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListItemsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateItemInputBody"];
+            };
+        };
+        responses: {
+            /** @description Exact duplicate found; returns existing Item without creating a duplicate */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateItemBody"];
+                };
+            };
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateItemBody"];
+                };
+            };
+        };
+    };
+    listCanonicalKeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CanonicalKeysOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    checkURL: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckURLInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckURLOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    softDeleteItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateItemInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    purgeItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TombstoneDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    restoreItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listTags: {
+        parameters: {
+            query?: {
+                /** @description Bilingual search across name_en, name_zh, and aliases */
+                q?: string;
+                /** @description Optional filter by tag status */
+                status?: "formal" | "draft";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListTagsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTagInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTagInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    mergeTag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MergeTagInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TagDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     listTokens: {
         parameters: {
             query?: never;
@@ -656,6 +1974,70 @@ export interface operations {
         };
     };
     revokeToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listTombstones: {
+        parameters: {
+            query?: {
+                platform?: string;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListTombstonesOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteTombstone: {
         parameters: {
             query?: never;
             header?: never;

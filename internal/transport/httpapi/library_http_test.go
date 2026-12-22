@@ -1,0 +1,293 @@
+package httpapi_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/ogas1024/markhub/internal/adapter/crypto"
+	"github.com/ogas1024/markhub/internal/core"
+	"github.com/ogas1024/markhub/internal/store"
+	"github.com/ogas1024/markhub/internal/transport/httpapi"
+)
+
+type mapRedirectResolver map[string]string
+
+func (m mapRedirectResolver) Resolve(_ context.Context, rawURL string) (string, error) {
+	if target, ok := m[rawURL]; ok {
+		return target, nil
+	}
+	return rawURL, nil
+}
+
+func setupLibraryTestServer(t *testing.T, redirects map[string]string) (http.Handler, []*http.Cookie, map[string]string, map[string]string) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "http_lib.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	keyHex, _ := crypto.GenerateKeyHex()
+	key, _ := crypto.ParseKey(keyHex)
+	box, _ := crypto.NewSecretBox(key)
+
+	auth := core.NewAuth(st, box, core.AuthOptions{})
+	if _, err := auth.EnsureInitialAdmin(ctx, "ogas", "super-secret-password"); err != nil {
+		t.Fatalf("EnsureInitialAdmin: %v", err)
+	}
+	lib := core.NewLibrary(st, core.LibraryOptions{
+		RedirectResolver: mapRedirectResolver(redirects),
+	})
+	srv := httpapi.NewServer(auth, lib, httpapi.Config{SecureCookie: true})
+	h := srv.Handler()
+
+	// Web Session login.
+	loginRec := doJSON(t, h, http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "ogas",
+		"password": "super-secret-password",
+	}, nil, nil)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login failed: %d %s", loginRec.Code, loginRec.Body.String())
+	}
+	cookies := loginRec.Result().Cookies()
+
+	// Mint read_only and read_write API tokens.
+	mintToken := func(name, scope string) map[string]string {
+		rec := doJSON(t, h, http.MethodPost, "/api/v1/tokens", map[string]string{
+			"name":  name,
+			"scope": scope,
+		}, nil, cookies)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("mint %s token failed: %d %s", scope, rec.Code, rec.Body.String())
+		}
+		var body struct {
+			RawToken string `json:"raw_token"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("unmarshal token: %v", err)
+		}
+		return map[string]string{"Authorization": "Bearer " + body.RawToken}
+	}
+
+	roHeader := mintToken("ro-agent", "read_only")
+	rwHeader := mintToken("rw-agent", "read_write")
+	return h, cookies, roHeader, rwHeader
+}
+
+func TestS2aHTTPAuthMatrixAndA04A05EndToEnd(t *testing.T) {
+	t.Parallel()
+
+	h, cookies, roHeader, rwHeader := setupLibraryTestServer(t, map[string]string{
+		"https://b23.tv/demo123": "https://www.bilibili.com/video/BV17x411w7KC?spm_id_from=333",
+	})
+
+	// 1. Anonymous access to library endpoints must return 401.
+	for _, p := range []string{"/api/v1/folders", "/api/v1/tags", "/api/v1/items", "/api/v1/tombstones", "/api/v1/items/canonical-keys"} {
+		rec := doJSON(t, h, http.MethodGet, p, nil, nil, nil)
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("GET %s unauthenticated: got %d, want 401", p, rec.Code)
+		}
+	}
+
+	// 2. Read-only token can read, but gets 403 on all mutating endpoints.
+	if rec := doJSON(t, h, http.MethodGet, "/api/v1/folders", nil, roHeader, nil); rec.Code != http.StatusOK {
+		t.Fatalf("RO GET /folders: got %d", rec.Code)
+	}
+	if rec := doJSON(t, h, http.MethodPost, "/api/v1/folders", map[string]any{"name": "Denied"}, roHeader, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("RO POST /folders: got %d, want 403", rec.Code)
+	}
+	if rec := doJSON(t, h, http.MethodPost, "/api/v1/tags", map[string]any{"name_en": "denied"}, roHeader, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("RO POST /tags: got %d, want 403", rec.Code)
+	}
+	if rec := doJSON(t, h, http.MethodPost, "/api/v1/items", map[string]any{"url": "https://example.com"}, roHeader, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("RO POST /items: got %d, want 403", rec.Code)
+	}
+	if rec := doJSON(t, h, http.MethodPost, "/api/v1/ingest", map[string]any{"url": "https://example.com"}, roHeader, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("RO POST /ingest: got %d, want 403", rec.Code)
+	}
+
+	// 3. Create nested folders via RW token & verify tri-state PATCH folder_id = null later.
+	fldRec := doJSON(t, h, http.MethodPost, "/api/v1/folders", map[string]any{"name": "技术", "icon": "cpu"}, rwHeader, nil)
+	if fldRec.Code != http.StatusCreated {
+		t.Fatalf("POST /folders: got %d body=%s", fldRec.Code, fldRec.Body.String())
+	}
+	var techFolder struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(fldRec.Body.Bytes(), &techFolder); err != nil {
+		t.Fatalf("unmarshal folder: %v", err)
+	}
+
+	// 4. A05 over HTTP: create formal bilingual tag, search ZH & alias, zero-friction draft tag on item save.
+	tagRec := doJSON(t, h, http.MethodPost, "/api/v1/tags", map[string]any{
+		"name_en": "tech/soft-router",
+		"name_zh": "软路由",
+		"aliases": []string{"openwrt", "旁路由"},
+		"status":  "formal",
+	}, rwHeader, nil)
+	if tagRec.Code != http.StatusCreated {
+		t.Fatalf("POST /tags: got %d body=%s", tagRec.Code, tagRec.Body.String())
+	}
+	var formalTag struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(tagRec.Body.Bytes(), &formalTag); err != nil {
+		t.Fatalf("unmarshal tag: %v", err)
+	}
+
+	zhRec := doJSON(t, h, http.MethodGet, "/api/v1/tags?q=%E8%BD%AF%E8%B7%AF%E7%94%B1", nil, roHeader, nil)
+	if zhRec.Code != http.StatusOK || !strings.Contains(zhRec.Body.String(), "tech/soft-router") {
+		t.Fatalf("GET /tags?q=软路由: code=%d body=%s", zhRec.Code, zhRec.Body.String())
+	}
+	aliasRec := doJSON(t, h, http.MethodGet, "/api/v1/tags?q=openwrt", nil, roHeader, nil)
+	if aliasRec.Code != http.StatusOK || !strings.Contains(aliasRec.Body.String(), "tech/soft-router") {
+		t.Fatalf("GET /tags?q=openwrt: code=%d body=%s", aliasRec.Code, aliasRec.Body.String())
+	}
+
+	// 5. A04 over HTTP: save b23.tv link with folder + existing bilingual tag + unknown draft tag -> 201 Created.
+	itemRec := doJSON(t, h, http.MethodPost, "/api/v1/items", map[string]any{
+		"url":       "https://b23.tv/demo123",
+		"title":     "软路由教程",
+		"note":      "原始笔记",
+		"folder_id": techFolder.ID,
+		"tag_names": []string{"软路由", "家庭网关草稿"},
+	}, rwHeader, nil)
+	if itemRec.Code != http.StatusCreated {
+		t.Fatalf("POST /items b23: got %d body=%s", itemRec.Code, itemRec.Body.String())
+	}
+	var createdItem struct {
+		Duplicate bool `json:"duplicate"`
+		Item      struct {
+			ID           string `json:"id"`
+			Platform     string `json:"platform"`
+			Kind         string `json:"kind"`
+			CanonicalKey string `json:"canonical_key"`
+			FolderName   string `json:"folder_name"`
+			Tags         []struct {
+				ID     string `json:"id"`
+				Status string `json:"status"`
+			} `json:"tags"`
+		} `json:"item"`
+	}
+	if err := json.Unmarshal(itemRec.Body.Bytes(), &createdItem); err != nil {
+		t.Fatalf("unmarshal createItem: %v", err)
+	}
+	if createdItem.Duplicate || createdItem.Item.Platform != "bilibili" || createdItem.Item.Kind != "video" || createdItem.Item.CanonicalKey != "bilibili:video:BV17x411w7KC" {
+		t.Fatalf("unexpected created b23 item: %+v", createdItem)
+	}
+	if len(createdItem.Item.Tags) != 2 {
+		t.Fatalf("expected 2 tags attached, got %+v", createdItem.Item.Tags)
+	}
+
+	// Verify A05 stats: FormalCount still 1, DraftCount == 1.
+	statsRec := doJSON(t, h, http.MethodGet, "/api/v1/tags", nil, roHeader, nil)
+	var tagList struct {
+		Stats struct {
+			FormalCount int64 `json:"formal_count"`
+			DraftCount  int64 `json:"draft_count"`
+		} `json:"stats"`
+	}
+	if err := json.Unmarshal(statsRec.Body.Bytes(), &tagList); err != nil {
+		t.Fatalf("unmarshal tagList: %v", err)
+	}
+	if tagList.Stats.FormalCount != 1 || tagList.Stats.DraftCount != 1 {
+		t.Fatalf("expected formal=1 draft=1, got %+v", tagList.Stats)
+	}
+
+	// 6. A04 duplicate check via POST /api/v1/items (av170001?p=2&t=120) -> 200 OK with duplicate=true & note append!
+	dupRec := doJSON(t, h, http.MethodPost, "/api/v1/items", map[string]any{
+		"url":                 "https://www.bilibili.com/video/av170001?p=2&t=120&spm_id_from=333",
+		"append_hint_to_note": true,
+	}, rwHeader, nil)
+	if dupRec.Code != http.StatusOK {
+		t.Fatalf("duplicate POST /items: got %d, want 200; body=%s", dupRec.Code, dupRec.Body.String())
+	}
+	if !strings.Contains(dupRec.Body.String(), `"duplicate":true`) || !strings.Contains(dupRec.Body.String(), `P2 · t=120`) {
+		t.Fatalf("expected duplicate=true and P2 hint appended, body=%s", dupRec.Body.String())
+	}
+
+	// 7. POST /api/v1/ingest works and also deduplicates (200 on same canonical URL, 201 on new URL).
+	ingestDup := doJSON(t, h, http.MethodPost, "/api/v1/ingest", map[string]any{
+		"url": "https://www.bilibili.com/video/BV17x411w7KC",
+	}, rwHeader, nil)
+	if ingestDup.Code != http.StatusOK || !strings.Contains(ingestDup.Body.String(), `"duplicate":true`) {
+		t.Fatalf("duplicate POST /ingest: code=%d body=%s", ingestDup.Code, ingestDup.Body.String())
+	}
+	ingestNew := doJSON(t, h, http.MethodPost, "/api/v1/ingest", map[string]any{
+		"url":   "https://github.com/ogas1024/markhub/issues/2",
+		"title": "S2a Issue",
+		"tags":  []string{"openwrt"},
+	}, rwHeader, nil)
+	if ingestNew.Code != http.StatusCreated || !strings.Contains(ingestNew.Body.String(), `"kind":"link"`) {
+		t.Fatalf("new POST /ingest: code=%d body=%s", ingestNew.Code, ingestNew.Body.String())
+	}
+
+	// 8. PATCH /items/{id} with folder_id: null moves item back to Inbox!
+	patchRec := doJSON(t, h, http.MethodPatch, "/api/v1/items/"+createdItem.Item.ID, map[string]any{
+		"folder_id":   nil,
+		"append_note": "补充一行笔记",
+	}, rwHeader, nil)
+	if patchRec.Code != http.StatusOK {
+		t.Fatalf("PATCH /items: got %d body=%s", patchRec.Code, patchRec.Body.String())
+	}
+	var patchedItem struct {
+		FolderID *string `json:"folder_id"`
+		Note     string  `json:"note"`
+	}
+	if err := json.Unmarshal(patchRec.Body.Bytes(), &patchedItem); err != nil {
+		t.Fatalf("unmarshal patchedItem: %v", err)
+	}
+	if patchedItem.FolderID != nil || !strings.Contains(patchedItem.Note, "补充一行笔记") {
+		t.Fatalf("expected folder_id=nil and appended note, got %+v", patchedItem)
+	}
+
+	// 9. Canonical keys export & check-url endpoint.
+	keysRec := doJSON(t, h, http.MethodGet, "/api/v1/items/canonical-keys", nil, roHeader, nil)
+	if keysRec.Code != http.StatusOK || !strings.Contains(keysRec.Body.String(), "bilibili:video:BV17x411w7KC") {
+		t.Fatalf("GET /items/canonical-keys: code=%d body=%s", keysRec.Code, keysRec.Body.String())
+	}
+	chkRec := doJSON(t, h, http.MethodPost, "/api/v1/items/check-url", map[string]any{
+		"url": "https://www.bilibili.com/video/av170001?p=3",
+	}, roHeader, nil)
+	if chkRec.Code != http.StatusOK || !strings.Contains(chkRec.Body.String(), `"exists":true`) {
+		t.Fatalf("POST /items/check-url: code=%d body=%s", chkRec.Code, chkRec.Body.String())
+	}
+
+	// 10. Soft delete -> Purge redline: RW token MUST get 403, Web Session succeeds and creates Tombstone!
+	delRec := doJSON(t, h, http.MethodDelete, "/api/v1/items/"+createdItem.Item.ID, nil, rwHeader, nil)
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("DELETE /items: got %d body=%s", delRec.Code, delRec.Body.String())
+	}
+	purgeDenied := doJSON(t, h, http.MethodDelete, "/api/v1/items/"+createdItem.Item.ID+"/purge", nil, rwHeader, nil)
+	if purgeDenied.Code != http.StatusForbidden {
+		t.Fatalf("RW token DELETE /purge: got %d, want 403; body=%s", purgeDenied.Code, purgeDenied.Body.String())
+	}
+	purgeOK := doJSON(t, h, http.MethodDelete, "/api/v1/items/"+createdItem.Item.ID+"/purge", nil, nil, cookies)
+	if purgeOK.Code != http.StatusOK {
+		t.Fatalf("Web Session DELETE /purge: got %d body=%s", purgeOK.Code, purgeOK.Body.String())
+	}
+	var tomb struct {
+		ID string `json:"id"`
+	}
+	if err := json.Unmarshal(purgeOK.Body.Bytes(), &tomb); err != nil {
+		t.Fatalf("unmarshal tombstone: %v", err)
+	}
+	if !strings.HasPrefix(tomb.ID, "tmb_") {
+		t.Fatalf("expected tmb_ prefix, got %q", tomb.ID)
+	}
+
+	// List tombstones & lift tombstone.
+	tombList := doJSON(t, h, http.MethodGet, "/api/v1/tombstones", nil, roHeader, nil)
+	if tombList.Code != http.StatusOK || !strings.Contains(tombList.Body.String(), tomb.ID) {
+		t.Fatalf("GET /tombstones: code=%d body=%s", tombList.Code, tombList.Body.String())
+	}
+	tombDel := doJSON(t, h, http.MethodDelete, "/api/v1/tombstones/"+tomb.ID, nil, rwHeader, nil)
+	if tombDel.Code != http.StatusOK {
+		t.Fatalf("DELETE /tombstones: code=%d body=%s", tombDel.Code, tombDel.Body.String())
+	}
+}

@@ -29,6 +29,8 @@ jobs:
           diff -u openapi/openapi.json /tmp/openapi.json
       - name: Lint Go
         run: golangci-lint run ./...
+      - name: Test shared URL rules (Go)
+        run: go test -race -count=1 ./internal/urlnorm/...
       - name: Test Go with race detector
         run: go test -race -count=1 ./...
 
@@ -48,6 +50,8 @@ jobs:
         run: pnpm --dir web run typecheck
       - name: Lint
         run: pnpm --dir web run lint
+      - name: Test shared URL rules (TypeScript)
+        run: pnpm --dir web run test:url-rules
       - name: Test
         run: pnpm --dir web run test
       - name: Build

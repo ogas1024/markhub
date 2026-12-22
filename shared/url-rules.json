@@ -1,0 +1,239 @@
+{
+  "version": 1,
+  "short_link_hosts": [
+    "b23.tv"
+  ],
+  "strip_query_params": [
+    "utm_*",
+    "spm_id_from",
+    "vd_source",
+    "from_spmid",
+    "share_source",
+    "share_medium",
+    "share_plat",
+    "share_session_id",
+    "share_from",
+    "share_tag",
+    "bbid",
+    "ts",
+    "fbclid",
+    "gclid",
+    "ref",
+    "ref_src",
+    "s",
+    "t",
+    "si"
+  ],
+  "rules": [
+    {
+      "id": "bilibili-video",
+      "platform": "bilibili",
+      "kind": "video",
+      "hosts": [
+        "bilibili.com",
+        "www.bilibili.com",
+        "m.bilibili.com"
+      ],
+      "path_regex": "^/video/(BV[0-9A-Za-z]+|[Aa][Vv]\\d+)",
+      "canonical_template": "bilibili:video:{bvid}",
+      "external_id_template": "{bvid}",
+      "preserve_hint_params": [
+        "p",
+        "t"
+      ]
+    },
+    {
+      "id": "bilibili-b23-direct",
+      "platform": "bilibili",
+      "kind": "video",
+      "hosts": [
+        "b23.tv"
+      ],
+      "path_regex": "^/(?:video/)?(BV[0-9A-Za-z]+|[Aa][Vv]\\d+)",
+      "canonical_template": "bilibili:video:{bvid}",
+      "external_id_template": "{bvid}",
+      "preserve_hint_params": [
+        "p",
+        "t"
+      ]
+    },
+    {
+      "id": "bilibili-account",
+      "platform": "bilibili",
+      "kind": "account",
+      "hosts": [
+        "space.bilibili.com"
+      ],
+      "path_regex": "^/(\\d+)",
+      "canonical_template": "bilibili:account:{1}",
+      "external_id_template": "{1}"
+    },
+    {
+      "id": "youtube-video",
+      "platform": "youtube",
+      "kind": "video",
+      "hosts": [
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com",
+        "youtu.be"
+      ],
+      "extract": "youtube_video_id",
+      "canonical_template": "youtube:video:{id}",
+      "external_id_template": "{id}",
+      "preserve_hint_params": [
+        "t"
+      ]
+    },
+    {
+      "id": "youtube-account",
+      "platform": "youtube",
+      "kind": "account",
+      "hosts": [
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com"
+      ],
+      "path_regex": "^/(@[^/]+|channel/UC[^/]+)",
+      "canonical_template": "youtube:account:{1}"
+    },
+    {
+      "id": "github-repo",
+      "platform": "github",
+      "kind": "repo",
+      "hosts": [
+        "github.com"
+      ],
+      "path_regex": "^/([^/]+)/([^/]+?)(?:\\.git)?/?$",
+      "exclude_first_segment": [
+        "settings",
+        "notifications",
+        "explore",
+        "topics",
+        "trending",
+        "orgs",
+        "sponsors",
+        "login",
+        "signup",
+        "search",
+        "features",
+        "marketplace",
+        "pricing",
+        "about",
+        "enterprise",
+        "organizations",
+        "new",
+        "codespaces",
+        "pulls",
+        "issues"
+      ],
+      "canonical_template": "github:repo:{1|lower}/{2|lower}"
+    },
+    {
+      "id": "github-issue-pr-file",
+      "platform": "github",
+      "kind": "link",
+      "hosts": [
+        "github.com"
+      ],
+      "path_regex": "^/([^/]+)/([^/]+)/(issues|pull|discussions|blob|tree|releases)/.+"
+    },
+    {
+      "id": "github-gist",
+      "platform": "github",
+      "kind": "link",
+      "hosts": [
+        "gist.github.com"
+      ]
+    },
+    {
+      "id": "x-post",
+      "platform": "x",
+      "kind": "link",
+      "hosts": [
+        "x.com",
+        "twitter.com",
+        "mobile.x.com",
+        "mobile.twitter.com"
+      ],
+      "path_regex": "^/[^/]+/status/(\\d+)",
+      "canonical_template": "x:post:{1}",
+      "external_id_template": "{1}"
+    },
+    {
+      "id": "x-account",
+      "platform": "x",
+      "kind": "account",
+      "hosts": [
+        "x.com",
+        "twitter.com"
+      ],
+      "path_regex": "^/([^/]+)/?$",
+      "exclude_first_segment": [
+        "home",
+        "explore",
+        "notifications",
+        "messages",
+        "i",
+        "search",
+        "settings",
+        "compose",
+        "intent",
+        "share"
+      ],
+      "canonical_template": "x:account:{1|lower}"
+    },
+    {
+      "id": "linuxdo-topic",
+      "platform": "linuxdo",
+      "kind": "link",
+      "hosts": [
+        "linux.do"
+      ],
+      "path_regex": "^/t/(?:[^/]+/)?(\\d+)(?:/(\\d+))?",
+      "canonical_template": "linuxdo:topic:{1}",
+      "external_id_template": "{1}",
+      "hint_groups": {
+        "floor": 2
+      }
+    },
+    {
+      "id": "nodeseek-post",
+      "platform": "nodeseek",
+      "kind": "link",
+      "hosts": [
+        "www.nodeseek.com",
+        "nodeseek.com"
+      ],
+      "path_regex": "^/post-(\\d+)-",
+      "canonical_template": "nodeseek:post:{1}",
+      "external_id_template": "{1}"
+    },
+    {
+      "id": "nga-thread",
+      "platform": "nga",
+      "kind": "link",
+      "hosts": [
+        "bbs.nga.cn",
+        "nga.178.com",
+        "ngabbs.com"
+      ],
+      "query_id_param": "tid",
+      "canonical_template": "nga:thread:{tid}",
+      "external_id_template": "{tid}"
+    },
+    {
+      "id": "reddit-post",
+      "platform": "reddit",
+      "kind": "link",
+      "hosts": [
+        "www.reddit.com",
+        "reddit.com",
+        "old.reddit.com"
+      ],
+      "path_regex": "^/r/[^/]+/comments/([0-9a-zA-Z]+)",
+      "canonical_template": "reddit:post:{1|lower}",
+      "external_id_template": "{1|lower}"
+    }
+  ]
+}

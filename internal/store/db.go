@@ -10,12 +10,14 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/ogas1024/markhub/internal/store/sqlcgen"
 	"github.com/pressly/goose/v3"
-	_ "modernc.org/sqlite" // Pure-Go SQLite driver (WAL + FTS5 trigram built-in).
+	sqlite "modernc.org/sqlite" // Pure-Go SQLite driver (WAL + FTS5 trigram built-in).
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 //go:embed migrations/*.sql
@@ -207,4 +209,84 @@ func parseNullTime(ns sql.NullString) (*time.Time, error) {
 		return nil, err
 	}
 	return &t, nil
+}
+
+func nullString(s *string) sql.NullString {
+	if s == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: *s, Valid: true}
+}
+
+func nullStringPtr(ns sql.NullString) *string {
+	if !ns.Valid {
+		return nil
+	}
+	v := ns.String
+	return &v
+}
+
+func nullTimeString(t *time.Time) sql.NullString {
+	if t == nil {
+		return sql.NullString{}
+	}
+	return sql.NullString{String: formatTime(*t), Valid: true}
+}
+
+func (s *Store) withWriteTx(ctx context.Context, fn func(q *sqlcgen.Queries) error) error {
+	tx, err := s.writeDB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin write tx: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback()
+	}()
+	q := sqlcgen.New(tx)
+	if err := fn(q); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit write tx: %w", err)
+	}
+	return nil
+}
+
+func bumpStructureVersionTx(ctx context.Context, q *sqlcgen.Queries, now time.Time) (int64, error) {
+	var cur int64 = 1
+	setting, err := q.GetAppSetting(ctx, "structure_version")
+	if err == nil {
+		parsed, parseErr := strconv.ParseInt(strings.TrimSpace(setting.ValueJson), 10, 64)
+		if parseErr != nil {
+			return 0, fmt.Errorf("parse structure_version %q: %w", setting.ValueJson, parseErr)
+		}
+		cur = parsed
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("read structure_version: %w", err)
+	}
+	next := cur + 1
+	if err := q.UpsertAppSetting(ctx, sqlcgen.UpsertAppSettingParams{
+		Key:       "structure_version",
+		ValueJson: strconv.FormatInt(next, 10),
+		UpdatedAt: formatTime(now),
+	}); err != nil {
+		return 0, fmt.Errorf("update structure_version: %w", err)
+	}
+	return next, nil
+}
+
+func isUniqueConstraintErr(err error) bool {
+	var se *sqlite.Error
+	if errors.As(err, &se) {
+		code := se.Code()
+		return code == sqlite3.SQLITE_CONSTRAINT_UNIQUE || code == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY
+	}
+	return false
+}
+
+func isForeignKeyConstraintErr(err error) bool {
+	var se *sqlite.Error
+	if errors.As(err, &se) {
+		return se.Code() == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY
+	}
+	return false
 }
