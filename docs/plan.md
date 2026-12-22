@@ -29,7 +29,7 @@
 | **S1** | `#1` | `#6` | 骨架、CI/CodeQL、SQLite 迁移、`sqlc`、单管理员鉴权/2FA/API Token、OpenAPI 3.1 |
 | **S2a** | `#2` | `#21` | 共享 `url-rules.json`（Go/TS 一致性）、Folder/双语 Tag/Item/Tombstone CRUD、`reclassify` |
 | **S2b** | `#7` | `#22` | 混合中文检索高亮（FTS5 trigram + 1–2 字回退）、防 SSRF 代理客户端、异步队列、纯 Go WebP 封面缓存 |
-| **S3** | `#3` | `feat/s3-importers` | 幂等导入引擎（墓碑拦截、凭据加密与清理、原分组一次性转草稿标签）+ Raindrop API/导出 + GitHub GraphQL（16KB README）+ B 站统一 JSON |
+| **S3** | `#3` | `#24` | 幂等导入引擎（墓碑拦截、凭据加密与清理、原分组一次性转草稿标签）+ Raindrop API/导出 + GitHub GraphQL（16KB README）+ B 站统一 JSON |
 
 ---
 
@@ -111,7 +111,7 @@ flowchart LR
 
 ### [已完成] 会话 3 — S3：幂等导入引擎与首批三大平台导入（Raindrop / GitHub / B 站 JSON）
 
-- **GitHub Issue**：`#3` · **分支**：`feat/s3-importers` · **前置**：`S2b (#7)` 已合并
+- **GitHub Issue**：`#3`（PR `#24`） · **分支**：`feat/s3-importers` · **前置**：`S2b (#7)` 已合并
 - **交付范围**：
   1. `internal/core/importer.go`：通用幂等导入编排（`(platform, external_id)` 与 `canonical_key` 去重、先查 Tombstone 跳过已删项、绝不覆盖个人标题/文件夹/正式标签/`note`、可选将原分组名一次性转为 `draft` 标签、自动投递封面抓图任务、实时记录任务进度与统计报告）。
   2. `internal/adapter/raindrop`：支持官方 API Token 与导出文件（HTML/CSV/JSON），可选沿用原 Collection 文件夹树或全进 Inbox，原标签进 `draft`，高亮（Highlights）格式化拼入 `note`。
