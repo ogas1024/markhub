@@ -1,7 +1,35 @@
 # MarkHub 分会话开发编排计划（M1–M3）
 
 > 本文档将 MarkHub 的开发拆分为**「单会话可高质量闭环、上下文明晰、1 Issue = 1 分支 = 1 PR」**的独立任务单元。
-> 每次新开一个 Agent 会话时，只需从 `main` 切出对应分支，按本文档中的单会话提示词启动即可，避免长会话上下文膨胀导致的质量衰减。
+> 配合仓库内临时 Skill [.agents/skills/next-slice/SKILL.md](../.agents/skills/next-slice/SKILL.md) 使用：新开会话只需说 **「继续」**（默认执行下方 `#1 首要任务`）或 **「做 S4a / 做 #4」**；每个切片完成时同步重排下方待办队列。待进入零碎修 Bug / 维护期后可直接移除该临时 Skill。
+
+---
+
+## 0. 当前状态与待办队列（实时维护）
+
+### 首要任务（默认执行）
+
+- **#1 `S3`（Issue `#3`）** — 幂等导入引擎与首批三大平台导入（Raindrop / GitHub / B 站 JSON）
+  - 分支：`feat/s3-importers` · 验收：`A02`、`A03` · 依赖：`S2b`（已满足）
+
+### 其他已解锁（可指定执行或并行）
+
+- **`S4a`（Issue `#4`）** — 结构即代码 YAML、Dry-run 变更计划与自动结构快照回滚
+  - 分支：`feat/s4a-structure-snapshots` · 验收：`A06`、`A07` · 依赖：`S2a`（已满足）
+
+### 后续待解锁队列（M1）
+
+1. **`S4b`（Issue `#8`）** — 远程 `markhub` CLI + 官方 Go MCP Server（待 `S4a` 合并）
+2. **`S5a`（Issue `#5`）** — 版本化全量导出恢复 + 坚果云 WebDAV 自动备份 + 设置 API（待 `S4a` 合并）
+3. **`S5b`（Issue `#9`）** — 优雅 React Web 主工作台、`/plans/:id` 与设置页（待 `S3` + `S4a` + `S5a` 合并，完成后即达成 **M1 `v0.1.0`**）
+
+### 已完成
+
+| 切片 | Issue | PR | 核心交付 |
+|---|---|---|---|
+| **S1** | `#1` | `#6` | 骨架、CI/CodeQL、SQLite 迁移、`sqlc`、单管理员鉴权/2FA/API Token、OpenAPI 3.1 |
+| **S2a** | `#2` | `#21` | 共享 `url-rules.json`（Go/TS 一致性）、Folder/双语 Tag/Item/Tombstone CRUD、`reclassify` |
+| **S2b** | `#7` | `#22` | 混合中文检索高亮（FTS5 trigram + 1–2 字回退）、防 SSRF 代理客户端、异步队列、纯 Go WebP 封面缓存 |
 
 ---
 
@@ -49,18 +77,15 @@ flowchart LR
 
 ---
 
-## 2. M1 会话任务清单（可直接按序新开会话执行）
+## 2. M1 切片规格清单
 
-### 前置收尾：合并 S1（PR #6）
-
-- 合并 https://github.com/ogas1024/markhub/pull/6 （Squash Merge，自动关闭 `#1`）
-- 建议在 GitHub 仓库设置开启 `main` 分支保护（要求 CI 绿灯合并、开启 Secret Scanning & Push Protection）
+> 切片执行规程统一由 [.agents/skills/next-slice/SKILL.md](../.agents/skills/next-slice/SKILL.md) 承载，此处仅保留各切片的交付范围与验收边界。
 
 ---
 
-### 会话 1 — S2a：共享 URL 规则、核心书签 CRUD、双语标签与墓碑
+### [已完成] 会话 1 — S2a：共享 URL 规则、核心书签 CRUD、双语标签与墓碑
 
-- **GitHub Issue**：`#2` · **分支**：`feat/s2a-core-library` · **前置**：PR #6 已合并到 `main`
+- **GitHub Issue**：`#2`（PR `#21` 已合并） · **分支**：`feat/s2a-core-library`
 - **交付范围**：
   1. `shared/url-rules.json` + `internal/urlnorm`：实现声明式 URL 规范化（去跟踪参数 + 4 种 `kind` + `platform` + `canonical_key` / `external_id`），补充 **Go 单测 + `web/` TS 规则单测**并接入 `.github/workflows/ci.yml` 确保双端 100% 一致。
   2. `internal/store/queries/{folders,tags,items,tombstones}.sql` + `sqlc generate`：补齐文件夹、双语标签（含 `tag_aliases` 事务同步）、条目、回收站与墓碑查询。
@@ -69,22 +94,18 @@ flowchart LR
      - 双语 Tag CRUD（`name_en` / `name_zh` / `aliases` / `formal` / `draft` / 浅层 2 级 `parent_id` 与父级汇总）、草稿计数与超期提醒统计、合并标签（可选转别名）；
      - Item CRUD + 精确去重（重复收藏返回 `duplicate: true` 与已有条目信息，支持 `POST /api/v1/ingest` 与 `POST /api/v1/items/check-url`）、软删进回收站、还原、**彻底清除 Purge（仅 Web Session 允许，写入 Tombstone）**、Tombstone 查看/解除、全库 `reclassify` 命令。
   4. `internal/transport/httpapi/` 注册对应 OpenAPI 3.1 端点 + `mise run gen` + 覆盖验收用例 **A04、A05** 的集成测试。
-- **新会话启动提示词**：
-  > 请阅读 `AGENTS.md`、`GLOSSARY.md`、`docs/architecture.md` 和 `docs/plan.md`，从最新的 `main` 切出分支 `feat/s2a-core-library`，按 `docs/plan.md` 完成 **S2a（Issue #2）** 的全部实现、测试、`mise run gen` 与 `mise run check`，并提交关联 `Closes #2` 的 PR，等待 CI 全绿。
 
 ---
 
-### 会话 2 — S2b：混合元数据检索高亮、异步任务队列与本地 WebP 封面缓存
+### [已完成] 会话 2 — S2b：混合元数据检索高亮、异步任务队列与本地 WebP 封面缓存
 
-- **GitHub Issue**：`#7` · **分支**：`feat/s2b-search-worker-thumbs` · **前置**：`S2a (#2)` 已合并
+- **GitHub Issue**：`#7`（PR `#22` 已合并） · **分支**：`feat/s2b-search-worker-thumbs`
 - **交付范围**：
   1. **混合检索与命中高亮**：在 `internal/store` 维护 `items_search` + `items_fts`（trigram）事务同步与全库 `ReindexSearch()`；实现 `SearchItems`（≥ 3 字符走 FTS5 trigram、1–2 字符自动回退 `items_search LIKE`，支持与文件夹子树、双语标签父级汇总、`platform`、`kind` 联合筛选）；在 `internal/core` 对当前页结果生成结构化命中字段高亮片段 `matches: [{field, snippet}]`。
   2. **统一出站代理与防 SSRF**：`internal/adapter/proxyhttp`（支持全局/分项 HTTP/SOCKS5 代理、拦截私网/回环 IP 防 SSRF、限制跳转与响应大小）。
   3. **进程内异步任务队列**：`internal/worker`（基于 `jobs` 表的轮询消费、指数退避重试、优雅停机）。
   4. **封面本地 WebP 持久化**：`internal/adapter/thumbnail`（拉取远端封面，必要时带 B 站 Referer 或走代理，纯 Go 或轻量编码压缩为 WebP 存入 `./data/thumbnails/`），注册鉴权保护的 `GET /api/v1/thumbnails/{item_id}`（带 `ETag`）。
   5. 覆盖中文单字/双字/长词/标签别名/笔记检索与防 SSRF 的测试，更新 OpenAPI 契约。
-- **新会话启动提示词**：
-  > 请阅读 `AGENTS.md`、`docs/architecture.md` 和 `docs/plan.md`，从最新的 `main` 切出分支 `feat/s2b-search-worker-thumbs`，完成 **S2b（Issue #7）** 的混合检索高亮、防 SSRF 代理客户端、进程内任务队列与本地 WebP 封面缓存，跑通 `mise run gen` 与 `mise run check`，提交 `Closes #7` 的 PR 并确认 CI 全绿。
 
 ---
 
@@ -97,8 +118,6 @@ flowchart LR
   3. `internal/adapter/github`：服务端 PAT GraphQL 拉取全量 Stars、`starredAt`、Star Lists 名称、语言/Stars/Topics/archived/pushedAt 及截断 README（前 16KB 文本），默认走代理、直连兜底。
   4. `internal/adapter/bilibili`：统一 B 站 JSON 导入解析器（兼容 BiliShelf 导出 JSON 与后续 M2 Zen 扩展推送格式，支持收藏夹与关注 UP 主 `kind=account`），附带一个轻量本机导出说明/脚本（**Cookie 永不上服务器**）。
   5. 注册 `/api/v1/imports/{raindrop,github,bilibili}` 与 `/api/v1/imports/jobs/{id}`，编写覆盖验收用例 **A02、A03** 的离线 Mock 集成测试。
-- **新会话启动提示词**：
-  > 请阅读 `AGENTS.md`、`docs/architecture.md`、`docs/research.md` 和 `docs/plan.md`，从最新的 `main` 切出分支 `feat/s3-importers`，完成 **S3（Issue #3）** 的幂等导入引擎与 Raindrop / GitHub / B 站 JSON 导入器（含 A02、A03 测试），跑通 `mise run gen` 与 `mise run check`，提交 `Closes #3` 的 PR 并确认 CI 全绿。
 
 ---
 
@@ -114,8 +133,6 @@ flowchart LR
      - 事务应用 Plan 前自动保存 gzipped `StructureSnapshot`（含当时 `Guide` 副本）并递增 `structure_version`；
      - 快照列表、快照与当前结构 Diff、一键恢复结构（恢复前自动再打一次 `pre_rollback` 快照，绝不动条目 `note` 与元数据）。
   3. 轻量增量批量端点（仅移动/改标签，禁止覆写 `note` 或硬删，支持 `dry_run`），注册全部 HTTP 端点并编写覆盖 **A06、A07** 的完整测试。
-- **新会话启动提示词**：
-  > 请阅读 `AGENTS.md`、`GLOSSARY.md`、`docs/architecture.md` 和 `docs/plan.md`，从最新的 `main` 切出分支 `feat/s4a-structure-snapshots`，完成 **S4a（Issue #4）** 的 Guide、NDJSON 摘要、`structure.yaml` 校验/Diff/`PendingPlan` 与自动 `StructureSnapshot` 回滚（含 A06、A07 测试），跑通 `mise run gen` 与 `mise run check`，提交 `Closes #4` 的 PR 并确认 CI 全绿。
 
 ---
 
@@ -132,8 +149,6 @@ flowchart LR
      - 提供本机 `markhub mcp --stdio` 桥接模式（通过 HTTPS 调远程 VPS，兼容任何本地 Stdio MCP 客户端）；
      - 严格校验 `read_only` Token 拒绝写工具调用。
   3. 补充 CLI 与 MCP 端到端测试（验证 `read_only` / `read_write` 权限隔离与完整重构链路），更新 `README.md` 中的外部 Agent 接入示例。
-- **新会话启动提示词**：
-  > 请阅读 `AGENTS.md`、`docs/architecture.md` 和 `docs/plan.md`，从最新的 `main` 切出分支 `feat/s4b-cli-mcp`，完成 **S4b（Issue #8）** 的远程 CLI 与官方 Go MCP Server（Streamable HTTP `/mcp` + `mcp --stdio`），跑通 `mise run check`，提交 `Closes #8` 的 PR 并确认 CI 全绿。
 
 ---
 
@@ -147,8 +162,6 @@ flowchart LR
      - SQLite 在线热备 `VACUUM INTO` + `export.json` 打包为 `.tar.gz`（不含缩略图）。
   2. `internal/adapter/webdav` + `worker` 定时调度：支持坚果云 WebDAV 上传、列举与按可配置保留份数自动清理超期旧包；定时 Cron 表达式与保留份数可动态配置并支持手动一键触发。
   3. `GET / PUT /api/v1/settings`（出站代理、WebDAV 凭据加密存库且 GET 脱敏、UI 语言偏好）与 `/api/v1/backups/webdav/{run,history}`，编写覆盖 **A08** 的完整集成测试（含本地 Mock WebDAV Server）。
-- **新会话启动提示词**：
-  > 请阅读 `AGENTS.md`、`docs/architecture.md` 和 `docs/plan.md`，从最新的 `main` 切出分支 `feat/s5a-backup-settings`，完成 **S5a（Issue #5）** 的全量导出/空库恢复、坚果云 WebDAV 可配置自动备份与设置 API（含 A08 测试），跑通 `mise run gen` 与 `mise run check`，提交 `Closes #5` 的 PR 并确认 CI 全绿。
 
 ---
 
@@ -162,8 +175,6 @@ flowchart LR
   4. **结构快照页**：历史快照时间线、与当前结构差异统计、一键恢复结构。
   5. **导入与设置页**：Raindrop / GitHub / B 站 JSON 导入面板（带实时进度与墓碑列表/解除）、安全（2FA、改密、API Token）、出站代理、坚果云 WebDAV 备份配置/历史与全量导出恢复。
   6. 补齐关键交互 Vitest 测试与端到端生产构建验证（`Dockerfile` 内嵌构建成功），准备打 **`v0.1.0` Tag** 触发首次 GHCR + Releases 发布！
-- **新会话启动提示词**：
-  > 请阅读 `AGENTS.md`、`docs/requirements.md`、`docs/architecture.md` 和 `docs/plan.md`，从最新的 `main` 切出分支 `feat/s5b-web-workbench`，完成 **S5b（Issue #9）** 的完整 React Web 主工作台、`/plans/:id` 预览页、快照页与导入/设置页，跑通 `mise run check` 与 `pnpm --dir web run build`，提交 `Closes #9` 的 PR 并确认 CI 全绿。
 
 ---
 
@@ -179,10 +190,7 @@ flowchart LR
 
 ---
 
-## 4. 每个新会话的通用执行铁律
+## 4. 执行规程与退役说明
 
-1. **起步先同步 `main`**：`git checkout main && git pull` → 按任务表切出独立分支。
-2. **只做本会话切片**：不顺手蔓延到下游切片，保持 PR 精炼易审。
-3. **契约与测试闭环**：改完 SQL / HTTP / `url-rules.json` 后必跑 `mise run gen` + `mise run check`，零漂移、零竞态、零 lint 错误后再推分支提 PR。
-4. **全自动闭环收尾**：由 Agent 全程完成提 PR、等待 GitHub Actions CI 全绿、Squash Merge 合并进 `main`、删除分支并同步本地 `main`，不要求用户手动点 GitHub 按钮。
-5. **公网零泄密**：严禁把 `.env`、个人书签导出、Cookie、Token 或本地 `.db` 提交进仓库。
+- 切片执行与收尾闭环统一遵循 [AGENTS.md](../AGENTS.md) 与临时 Skill [.agents/skills/next-slice/SKILL.md](../.agents/skills/next-slice/SKILL.md)（每次合并切片时同步刷新本文档 `§0` 待办队列，将下一最高优先级未阻塞切片置顶为 `#1 首要任务`）。
+- 待阶段性切片开发结束、进入离散修 Bug / 零碎功能维护期后，直接删除 `.agents/skills/next-slice/` 目录即可。
