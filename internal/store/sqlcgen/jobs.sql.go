@@ -29,6 +29,19 @@ func (q *Queries) CompleteJob(ctx context.Context, arg CompleteJobParams) (int64
 	return result.RowsAffected()
 }
 
+const countJobsByKindPrefix = `-- name: CountJobsByKindPrefix :one
+SELECT COUNT(*)
+FROM jobs
+WHERE kind LIKE ?
+`
+
+func (q *Queries) CountJobsByKindPrefix(ctx context.Context, kind string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, countJobsByKindPrefix, kind)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const failJobPermanent = `-- name: FailJobPermanent :execrows
 UPDATE jobs
 SET status = 'failed', last_error = ?, updated_at = ?
@@ -182,6 +195,57 @@ func (q *Queries) InsertJob(ctx context.Context, arg InsertJobParams) error {
 	return err
 }
 
+const listJobsByKindPrefix = `-- name: ListJobsByKindPrefix :many
+SELECT id, kind, payload_json, result_json, status,
+       attempts, max_attempts, run_after, last_error,
+       created_at, updated_at
+FROM jobs
+WHERE kind LIKE ?
+ORDER BY created_at DESC, id DESC
+LIMIT ? OFFSET ?
+`
+
+type ListJobsByKindPrefixParams struct {
+	Kind   string
+	Limit  int64
+	Offset int64
+}
+
+func (q *Queries) ListJobsByKindPrefix(ctx context.Context, arg ListJobsByKindPrefixParams) ([]Job, error) {
+	rows, err := q.db.QueryContext(ctx, listJobsByKindPrefix, arg.Kind, arg.Limit, arg.Offset)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Job{}
+	for rows.Next() {
+		var i Job
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.PayloadJson,
+			&i.ResultJson,
+			&i.Status,
+			&i.Attempts,
+			&i.MaxAttempts,
+			&i.RunAfter,
+			&i.LastError,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunningJobsBefore = `-- name: ListRunningJobsBefore :many
 SELECT id, kind, payload_json, result_json, status,
        attempts, max_attempts, run_after, last_error,
@@ -265,6 +329,26 @@ func (q *Queries) RequeueJobAfterError(ctx context.Context, arg RequeueJobAfterE
 		arg.UpdatedAt,
 		arg.ID,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateJobPayload = `-- name: UpdateJobPayload :execrows
+UPDATE jobs
+SET payload_json = ?, updated_at = ?
+WHERE id = ?
+`
+
+type UpdateJobPayloadParams struct {
+	PayloadJson string
+	UpdatedAt   string
+	ID          string
+}
+
+func (q *Queries) UpdateJobPayload(ctx context.Context, arg UpdateJobPayloadParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateJobPayload, arg.PayloadJson, arg.UpdatedAt, arg.ID)
 	if err != nil {
 		return 0, err
 	}

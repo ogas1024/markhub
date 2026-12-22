@@ -49,6 +49,25 @@ UPDATE jobs
 SET result_json = ?, updated_at = ?
 WHERE id = ?;
 
+-- name: UpdateJobPayload :execrows
+UPDATE jobs
+SET payload_json = ?, updated_at = ?
+WHERE id = ?;
+
+-- name: CountJobsByKindPrefix :one
+SELECT COUNT(*)
+FROM jobs
+WHERE kind LIKE ?;
+
+-- name: ListJobsByKindPrefix :many
+SELECT id, kind, payload_json, result_json, status,
+       attempts, max_attempts, run_after, last_error,
+       created_at, updated_at
+FROM jobs
+WHERE kind LIKE ?
+ORDER BY created_at DESC, id DESC
+LIMIT ? OFFSET ?;
+
 -- name: RequeueJobAfterError :execrows
 UPDATE jobs
 SET status = 'queued', run_after = ?, last_error = ?, updated_at = ?

@@ -26,10 +26,11 @@ type requestMeta struct {
 	UserAgent string
 }
 
-// Config controls thin HTTP transport behavior.
+// Config controls thin HTTP transport behavior and optional core services.
 type Config struct {
 	SecureCookie bool
 	TrustProxy   bool
+	Importer     *core.Importer
 }
 
 // Server wraps the Chi router and Huma OpenAPI 3.1 API surface.
@@ -38,6 +39,7 @@ type Server struct {
 	api    huma.API
 	auth   *core.Auth
 	lib    *core.Library
+	imp    *core.Importer
 	cfg    Config
 }
 
@@ -73,6 +75,7 @@ func NewServer(auth *core.Auth, lib *core.Library, cfg Config) *Server {
 		api:    api,
 		auth:   auth,
 		lib:    lib,
+		imp:    cfg.Importer,
 		cfg:    cfg,
 	}
 
@@ -82,6 +85,7 @@ func NewServer(auth *core.Auth, lib *core.Library, cfg Config) *Server {
 	s.registerTagRoutes()
 	s.registerItemRoutes()
 	s.registerThumbnailRoutes()
+	s.registerImportRoutes()
 
 	// Serve embedded SPA for all non-API routes (returns minimal login view when unauthenticated).
 	spa := newSPAHandler()

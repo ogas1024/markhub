@@ -197,6 +197,54 @@ func (s *Store) UpdateJobResult(ctx context.Context, id, resultJSON string, now 
 	return nil
 }
 
+// UpdateJobPayload updates payload_json for a persisted job (e.g. to scrub encrypted credentials or bulky import data once terminal).
+func (s *Store) UpdateJobPayload(ctx context.Context, id, payloadJSON string, now time.Time) error {
+	if strings.TrimSpace(payloadJSON) == "" {
+		payloadJSON = "{}"
+	}
+	n, err := s.writeQ.UpdateJobPayload(ctx, sqlcgen.UpdateJobPayloadParams{
+		PayloadJson: payloadJSON,
+		UpdatedAt:   formatTime(now),
+		ID:          id,
+	})
+	if err != nil {
+		return fmt.Errorf("update job payload %s: %w", id, err)
+	}
+	if n == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
+}
+
+// ListJobsByKindPrefix lists persisted jobs whose kind matches prefix (e.g. "import_"), newest first.
+func (s *Store) ListJobsByKindPrefix(ctx context.Context, kindPrefix string, limit, offset int) ([]domain.Job, int64, error) {
+	pattern := kindPrefix + "%"
+	total, err := s.readQ.CountJobsByKindPrefix(ctx, pattern)
+	if err != nil {
+		return nil, 0, fmt.Errorf("count jobs by prefix %q: %w", kindPrefix, err)
+	}
+	if total == 0 {
+		return []domain.Job{}, 0, nil
+	}
+	rows, err := s.readQ.ListJobsByKindPrefix(ctx, sqlcgen.ListJobsByKindPrefixParams{
+		Kind:   pattern,
+		Limit:  int64(limit),
+		Offset: int64(offset),
+	})
+	if err != nil {
+		return nil, 0, fmt.Errorf("list jobs by prefix %q: %w", kindPrefix, err)
+	}
+	out := make([]domain.Job, 0, len(rows))
+	for _, r := range rows {
+		j, err := mapJob(r)
+		if err != nil {
+			return nil, 0, err
+		}
+		out = append(out, j)
+	}
+	return out, total, nil
+}
+
 // FailJob records an execution error and either requeues the job at retryAt or marks it failed permanently.
 func (s *Store) FailJob(ctx context.Context, id, errMsg string, retryAt *time.Time, now time.Time) error {
 	nowStr := formatTime(now)

@@ -176,6 +176,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/bilibili": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an idempotent client-extracted Bilibili JSON import (BiliShelf or unified push; cookies never touch server) */
+        post: operations["importBilibili"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/github": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an idempotent GitHub Stars import via GraphQL (with Star Lists and truncated 16KB README) */
+        post: operations["importGitHub"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List recent platform import jobs with progress and summary reports */
+        get: operations["listImportJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/jobs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get live progress and final statistics for an import job */
+        get: operations["getImportJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/raindrop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an idempotent Raindrop import from official API Token or HTML/CSV/JSON export file */
+        post: operations["importRaindrop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ingest": {
         parameters: {
             query?: never;
@@ -471,6 +556,48 @@ export interface components {
             scope: "read_only" | "read_write";
             token_prefix: string;
         };
+        BilibiliFolderInput: {
+            /** Format: int64 */
+            id?: number;
+            items: components["schemas"]["BilibiliMediaInput"][] | null;
+            title: string;
+        };
+        BilibiliFollowingInput: {
+            face?: string;
+            /** Format: int64 */
+            mid: number;
+            /** Format: int64 */
+            mtime?: number;
+            sign?: string;
+            tags?: string[] | null;
+            uname: string;
+        };
+        BilibiliMediaInput: {
+            /** Format: int64 */
+            aid?: number;
+            /** Format: int64 */
+            attr?: number;
+            bvid?: string;
+            cover?: string;
+            /** Format: int64 */
+            duration?: number;
+            /** Format: int64 */
+            fav_time?: number;
+            intro?: string;
+            link?: string;
+            note?: string;
+            /** Format: int64 */
+            pubtime?: number;
+            tags?: string[] | null;
+            title?: string;
+            upper?: components["schemas"]["BilibiliUpperInput"];
+        };
+        BilibiliUpperInput: {
+            face?: string;
+            /** Format: int64 */
+            mid?: number;
+            name?: string;
+        };
         CanonicalKeyDTO: {
             canonical_key: string;
             folder_id?: string;
@@ -734,6 +861,138 @@ export interface components {
             /** @example ok */
             status: string;
         };
+        ImportBilibiliInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ImportBilibiliInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Raw JSON string exported from BiliShelf or the local browser export script. */
+            content?: string;
+            /** @description Arbitrary BiliShelf or raw Bilibili API JSON object/array. */
+            data?: unknown;
+            draft_tag_prefix?: string;
+            /** @description Structured favorite folders list (MarkHub unified push format for Zen extension). */
+            folders?: components["schemas"]["BilibiliFolderInput"][] | null;
+            /** @description Structured followed UP accounts list imported as kind=account. */
+            followings?: components["schemas"]["BilibiliFollowingInput"][] | null;
+            /** @description Optionally convert Bilibili favorite folder / following group names into one-shot Draft Tags. */
+            group_as_draft_tag?: boolean;
+            preserve_folders?: boolean;
+            skip_thumbnails?: boolean;
+            target_folder_id?: string;
+        };
+        ImportErrorItemDTO: {
+            reason: string;
+            title?: string;
+            url?: string;
+        };
+        ImportGitHubInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ImportGitHubInputBody.json
+             */
+            readonly $schema?: string;
+            draft_tag_prefix?: string;
+            /** @description Optionally convert GitHub Star List names into one-shot Draft Tags for new items. */
+            group_as_draft_tag?: boolean;
+            /** @description Fetch GitHub Star List memberships. Defaults to true. */
+            include_lists?: boolean;
+            /** @description Fetch truncated README (first 16KB UTF-8 text) for metadata search. Defaults to true. */
+            include_readme?: boolean;
+            skip_thumbnails?: boolean;
+            target_folder_id?: string;
+            /** @description Read-only GitHub Personal Access Token (encrypted with AES-256-GCM while queued; scrubbed after completion). */
+            token: string;
+        };
+        ImportJobDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ImportJobDTO.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            attempts: number;
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            /** @enum {string} */
+            kind: "import_raindrop" | "import_github" | "import_bilibili";
+            last_error?: string;
+            /** Format: int64 */
+            max_attempts: number;
+            report: components["schemas"]["ImportReportDTO"];
+            /** @enum {string} */
+            source: "raindrop" | "github" | "bilibili";
+            /** @enum {string} */
+            status: "queued" | "running" | "done" | "failed";
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ImportRaindropInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ImportRaindropInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Raindrop personal test/OAuth token (encrypted at rest while queued; never returned). */
+            api_token?: string;
+            /**
+             * Format: int64
+             * @description Optional Raindrop collection ID (0 = all non-trash bookmarks).
+             */
+            collection_id?: number;
+            /** @description Raw Raindrop export file contents (HTML, CSV, or JSON). */
+            content?: string;
+            draft_tag_prefix?: string;
+            /**
+             * @description Export file format; auto-detected when omitted.
+             * @enum {string}
+             */
+            format?: "html" | "csv" | "json";
+            /** @description Optionally convert Raindrop collection names into one-shot Draft Tags for new items. */
+            group_as_draft_tag?: boolean;
+            /**
+             * @description Import mode: api (Raindrop REST API token) or file (HTML/CSV/JSON export). Inferred automatically when omitted.
+             * @enum {string}
+             */
+            mode?: "api" | "file";
+            /** @description Recreate Raindrop collection hierarchy as MarkHub Folders; when false, items enter Inbox or target_folder_id. */
+            preserve_folders?: boolean;
+            skip_thumbnails?: boolean;
+            target_folder_id?: string;
+        };
+        ImportReportDTO: {
+            /** Format: int64 */
+            created: number;
+            /** Format: int64 */
+            draft_tags_created: number;
+            errors?: components["schemas"]["ImportErrorItemDTO"][] | null;
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            folders_created: number;
+            /** @enum {string} */
+            phase: "queued" | "fetching" | "importing" | "done" | "failed";
+            /** Format: int64 */
+            processed: number;
+            /** Format: int64 */
+            skipped: number;
+            /** @enum {string} */
+            source: "raindrop" | "github" | "bilibili";
+            /** Format: int64 */
+            thumbnails_queued: number;
+            /** Format: int64 */
+            tombstoned: number;
+            /** Format: int64 */
+            total: number;
+            /** Format: int64 */
+            updated: number;
+        };
         IngestItemInputBody: {
             /**
              * Format: uri
@@ -804,6 +1063,21 @@ export interface components {
             /** Format: int64 */
             trash_count: number;
             tree: components["schemas"]["FolderTreeNodeDTO"][] | null;
+        };
+        ListImportJobsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ListImportJobsOutputBody.json
+             */
+            readonly $schema?: string;
+            jobs: components["schemas"]["ImportJobDTO"][] | null;
+            /** Format: int64 */
+            limit: number;
+            /** Format: int64 */
+            offset: number;
+            /** Format: int64 */
+            total: number;
         };
         ListItemsOutputBody: {
             /**
@@ -1437,6 +1711,168 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FolderDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    importBilibili: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportBilibiliInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    importGitHub: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportGitHubInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listImportJobs: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListImportJobsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getImportJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    importRaindrop: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportRaindropInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobDTO"];
                 };
             };
             /** @description Error */

@@ -24,7 +24,23 @@ func (s JobStatus) Valid() bool {
 const (
 	// JobKindFetchThumbnail fetches a remote cover image, transcodes it to local WebP, and updates items.thumbnail_path.
 	JobKindFetchThumbnail = "fetch_thumbnail"
+	// JobKindImportRaindrop executes an idempotent Raindrop API or export-file import.
+	JobKindImportRaindrop = "import_raindrop"
+	// JobKindImportGitHub executes an idempotent GitHub Stars GraphQL import.
+	JobKindImportGitHub = "import_github"
+	// JobKindImportBilibili executes an idempotent Bilibili unified JSON import.
+	JobKindImportBilibili = "import_bilibili"
 )
+
+// IsImportJobKind reports whether kind is one of the supported platform import job kinds.
+func IsImportJobKind(kind string) bool {
+	switch kind {
+	case JobKindImportRaindrop, JobKindImportGitHub, JobKindImportBilibili:
+		return true
+	default:
+		return false
+	}
+}
 
 // Job is a persisted asynchronous work unit stored in the SQLite jobs table.
 type Job struct {

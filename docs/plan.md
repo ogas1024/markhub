@@ -9,19 +9,18 @@
 
 ### 首要任务（默认执行）
 
-- **#1 `S3`（Issue `#3`）** — 幂等导入引擎与首批三大平台导入（Raindrop / GitHub / B 站 JSON）
-  - 分支：`feat/s3-importers` · 验收：`A02`、`A03` · 依赖：`S2b`（已满足）
+- **#1 `S4a`（Issue `#4`）** — 结构即代码 YAML、Dry-run 变更计划与自动结构快照回滚
+  - 分支：`feat/s4a-structure-snapshots` · 验收：`A06`、`A07` · 依赖：`S2a`（已满足）
 
 ### 其他已解锁（可指定执行或并行）
 
-- **`S4a`（Issue `#4`）** — 结构即代码 YAML、Dry-run 变更计划与自动结构快照回滚
-  - 分支：`feat/s4a-structure-snapshots` · 验收：`A06`、`A07` · 依赖：`S2a`（已满足）
+- 暂无（`S4a` 合并后将同时解锁 `S4b` 与 `S5a`）
 
 ### 后续待解锁队列（M1）
 
 1. **`S4b`（Issue `#8`）** — 远程 `markhub` CLI + 官方 Go MCP Server（待 `S4a` 合并）
 2. **`S5a`（Issue `#5`）** — 版本化全量导出恢复 + 坚果云 WebDAV 自动备份 + 设置 API（待 `S4a` 合并）
-3. **`S5b`（Issue `#9`）** — 优雅 React Web 主工作台、`/plans/:id` 与设置页（待 `S3` + `S4a` + `S5a` 合并，完成后即达成 **M1 `v0.1.0`**）
+3. **`S5b`（Issue `#9`）** — 优雅 React Web 主工作台、`/plans/:id` 与设置页（待 `S4a` + `S5a` 合并，完成后即达成 **M1 `v0.1.0`**）
 
 ### 已完成
 
@@ -30,6 +29,7 @@
 | **S1** | `#1` | `#6` | 骨架、CI/CodeQL、SQLite 迁移、`sqlc`、单管理员鉴权/2FA/API Token、OpenAPI 3.1 |
 | **S2a** | `#2` | `#21` | 共享 `url-rules.json`（Go/TS 一致性）、Folder/双语 Tag/Item/Tombstone CRUD、`reclassify` |
 | **S2b** | `#7` | `#22` | 混合中文检索高亮（FTS5 trigram + 1–2 字回退）、防 SSRF 代理客户端、异步队列、纯 Go WebP 封面缓存 |
+| **S3** | `#3` | `#24` | 幂等导入引擎（墓碑拦截、凭据加密与清理、原分组一次性转草稿标签）+ Raindrop API/导出 + GitHub GraphQL（16KB README）+ B 站统一 JSON |
 
 ---
 
@@ -109,9 +109,9 @@ flowchart LR
 
 ---
 
-### 会话 3 — S3：幂等导入引擎与首批三大平台导入（Raindrop / GitHub / B 站 JSON）
+### [已完成] 会话 3 — S3：幂等导入引擎与首批三大平台导入（Raindrop / GitHub / B 站 JSON）
 
-- **GitHub Issue**：`#3` · **分支**：`feat/s3-importers` · **前置**：`S2b (#7)` 已合并
+- **GitHub Issue**：`#3`（PR `#24`） · **分支**：`feat/s3-importers` · **前置**：`S2b (#7)` 已合并
 - **交付范围**：
   1. `internal/core/importer.go`：通用幂等导入编排（`(platform, external_id)` 与 `canonical_key` 去重、先查 Tombstone 跳过已删项、绝不覆盖个人标题/文件夹/正式标签/`note`、可选将原分组名一次性转为 `draft` 标签、自动投递封面抓图任务、实时记录任务进度与统计报告）。
   2. `internal/adapter/raindrop`：支持官方 API Token 与导出文件（HTML/CSV/JSON），可选沿用原 Collection 文件夹树或全进 Inbox，原标签进 `draft`，高亮（Highlights）格式化拼入 `note`。
