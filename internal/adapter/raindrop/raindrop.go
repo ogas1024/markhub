@@ -213,7 +213,7 @@ func (a *Adapter) fetchCollectionPaths(ctx context.Context, token string) (map[i
 		return nil, fmt.Errorf("fetch raindrop child collections: %w", err)
 	}
 
-	byID := make(map[int64]apiCollection, len(roots.Items)+len(children.Items))
+	byID := make(map[int64]apiCollection)
 	for _, c := range roots.Items {
 		byID[c.ID] = c
 	}

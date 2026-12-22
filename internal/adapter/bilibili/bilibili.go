@@ -196,16 +196,16 @@ func (p *Parser) parseTopLevelObject(data []byte, acc *accumulator) error {
 		return fmt.Errorf("decode bilibili json object: %w", err)
 	}
 
-	allFolders := make([]rawFolder, 0, len(env.Folders)+len(env.Collections)+len(env.Favorites))
-	allFolders = append(allFolders, env.Folders...)
-	allFolders = append(allFolders, env.Collections...)
-	allFolders = append(allFolders, env.Favorites...)
-
-	for _, f := range allFolders {
-		acc.registerFolder(f)
+	folderGroups := [][]rawFolder{env.Folders, env.Collections, env.Favorites}
+	for _, group := range folderGroups {
+		for _, f := range group {
+			acc.registerFolder(f)
+		}
 	}
-	for _, f := range allFolders {
-		acc.addFolderContents(f)
+	for _, group := range folderGroups {
+		for _, f := range group {
+			acc.addFolderContents(f)
+		}
 	}
 	for _, m := range env.Items {
 		acc.addMedia(m, "")

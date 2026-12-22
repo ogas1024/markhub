@@ -815,15 +815,11 @@ func (im *Importer) ensureFolderPath(ctx context.Context, cache *folderPathCache
 }
 
 func collectImportTagCandidates(entry domain.ImportEntry, opts domain.ImportOptions) []string {
-	totalCap := len(entry.TagNames)
-	if opts.GroupAsDraftTag {
-		totalCap += len(entry.GroupNames)
-	}
-	if totalCap == 0 {
+	if len(entry.TagNames) == 0 && (!opts.GroupAsDraftTag || len(entry.GroupNames) == 0) {
 		return nil
 	}
-	seen := make(map[string]struct{}, totalCap)
-	out := make([]string, 0, totalCap)
+	seen := make(map[string]struct{})
+	var out []string
 	add := func(raw string) {
 		name := truncateRunes(strings.TrimSpace(raw), maxImportedNameRunes)
 		if name == "" {
