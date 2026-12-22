@@ -5,6 +5,7 @@
 - [GLOSSARY.md](./GLOSSARY.md) — Canonical domain terms; consult before naming any Go type, SQL column, API field, YAML key, or UI label.
 - [docs/requirements.md](./docs/requirements.md) — Product scope, milestone cutlines (M1–P3), and acceptance cases (A01–A12); consult when scoping work or resolving product behavior.
 - [docs/architecture.md](./docs/architecture.md) — Deep-module seams, SQLite schema, `shared/url-rules.json`, `structure.yaml`, OpenAPI 3.1 / MCP contracts, and CI/CD; consult before changing packages, migrations, contracts, or workflows.
+- [docs/plan.md](./docs/plan.md) — Session-sized vertical slices (S2a–S5b, M2–M3), dependency DAG, and per-session kickoff briefs; consult when starting a new slice or planning next work.
 - [docs/research.md](./docs/research.md) — External platform API quirks (GitHub GraphQL, Bilibili WBI/BiliShelf, YouTube, X, Discourse); consult when building or debugging an importer.
 
 ## Architecture Invariants
