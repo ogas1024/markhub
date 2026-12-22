@@ -184,4 +184,5 @@ flowchart LR
 1. **起步先同步 `main`**：`git checkout main && git pull` → 按任务表切出独立分支。
 2. **只做本会话切片**：不顺手蔓延到下游切片，保持 PR 精炼易审。
 3. **契约与测试闭环**：改完 SQL / HTTP / `url-rules.json` 后必跑 `mise run gen` + `mise run check`，零漂移、零竞态、零 lint 错误后再推分支提 PR。
-4. **公网零泄密**：严禁把 `.env`、个人书签导出、Cookie、Token 或本地 `.db` 提交进仓库。
+4. **全自动闭环收尾**：由 Agent 全程完成提 PR、等待 GitHub Actions CI 全绿、Squash Merge 合并进 `main`、删除分支并同步本地 `main`，不要求用户手动点 GitHub 按钮。
+5. **公网零泄密**：严禁把 `.env`、个人书签导出、Cookie、Token 或本地 `.db` 提交进仓库。
