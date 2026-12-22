@@ -1,0 +1,41 @@
+[tools]
+go = "1.27"
+node = "26"
+pnpm = "12"
+sqlc = "1.31"
+golangci-lint = "2"
+
+[tasks.gen]
+description = "Regenerate sqlc Go code, OpenAPI 3.1 spec, and TypeScript API client"
+run = [
+  "sqlc generate",
+  "go run ./cmd/markhub openapi > openapi/openapi.json",
+  "pnpm --dir web run gen:api",
+]
+
+[tasks.test]
+description = "Run Go race tests and frontend tests"
+run = [
+  "go test -race ./...",
+  "pnpm --dir web run test",
+]
+
+[tasks.lint]
+description = "Run Go and frontend linters and type checks"
+run = [
+  "golangci-lint run ./...",
+  "pnpm --dir web run typecheck",
+  "pnpm --dir web run lint",
+]
+
+[tasks.check]
+description = "Run full local CI parity check (lint + test)"
+depends = ["lint", "test"]
+
+[tasks.dev-api]
+description = "Run MarkHub Go server in local dev mode"
+run = "go run ./cmd/markhub serve"
+
+[tasks.dev-web]
+description = "Run Vite dev server for Web UI"
+run = "pnpm --dir web run dev"

@@ -1,0 +1,35 @@
+# OS & Editor
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Environment & Secrets (NEVER commit to public repo)
+.env
+.env.*
+!.env.example
+
+# Runtime data & SQLite databases
+data/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite*
+
+# Go build outputs
+bin/
+dist/
+coverage.out
+*.test
+
+# Web / Extension build & dependencies
+node_modules/
+web/dist/
+web/.vite/
+extension/dist/
+extension/web-ext-artifacts/
+
+# Embedded static assets generated during build
+internal/transport/httpapi/webdist/*
+!internal/transport/httpapi/webdist/.gitkeep
