@@ -18,6 +18,7 @@
 
 ## Workflow
 
+- For planned roadmap slices, follow [.agents/skills/next-slice/SKILL.md](./.agents/skills/next-slice/SKILL.md) (temporary milestone-phase runner: picks the `#1` primary task in `docs/plan.md` by default, executes the slice end-to-end, and re-ranks `docs/plan.md`).
 - Handle all Git and GitHub operations (`git`, `gh`, PR creation, CI verification, squash-merge, local `main` sync) autonomously; never ask the user to click GitHub UI buttons.
 - Work on a dedicated branch, open a PR referencing the slice Issue (`Closes #N`), wait for all CI checks to pass, then squash-merge and sync local `main` so the repo is clean for the next session.
 - Update [GLOSSARY.md](./GLOSSARY.md) inline whenever a domain term is added or sharpened.
