@@ -41,7 +41,8 @@ func setupTestServer(t *testing.T) (*httpapi.Server, *core.Auth) {
 		t.Fatalf("EnsureInitialAdmin: %v", err)
 	}
 
-	srv := httpapi.NewServer(auth, httpapi.Config{SecureCookie: true, TrustProxy: false})
+	lib := core.NewLibrary(st, core.LibraryOptions{})
+	srv := httpapi.NewServer(auth, lib, httpapi.Config{SecureCookie: true, TrustProxy: false})
 	return srv, auth
 }
 

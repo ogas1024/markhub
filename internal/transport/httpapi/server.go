@@ -37,12 +37,13 @@ type Server struct {
 	router chi.Router
 	api    huma.API
 	auth   *core.Auth
+	lib    *core.Library
 	cfg    Config
 }
 
 // NewServer builds the thin HTTP transport adapter over core modules.
-// auth may be nil only when constructing the API purely to emit OpenAPI JSON.
-func NewServer(auth *core.Auth, cfg Config) *Server {
+// auth and lib may be nil only when constructing the API purely to emit OpenAPI JSON.
+func NewServer(auth *core.Auth, lib *core.Library, cfg Config) *Server {
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
 	r.Use(securityHeadersMiddleware)
@@ -71,11 +72,15 @@ func NewServer(auth *core.Auth, cfg Config) *Server {
 		router: r,
 		api:    api,
 		auth:   auth,
+		lib:    lib,
 		cfg:    cfg,
 	}
 
 	s.registerHealth()
 	s.registerAuthRoutes()
+	s.registerFolderRoutes()
+	s.registerTagRoutes()
+	s.registerItemRoutes()
 
 	// Serve embedded SPA for all non-API routes (returns minimal login view when unauthenticated).
 	spa := newSPAHandler()
@@ -147,6 +152,19 @@ func (s *Server) requireAuthMiddleware(ctx huma.Context, next func(huma.Context)
 	principal, err := s.authenticateRequest(ctx)
 	if err != nil {
 		_ = huma.WriteErr(s.api, ctx, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	next(huma.WithValue(ctx, principalCtxKey{}, principal))
+}
+
+func (s *Server) requireWriteMiddleware(ctx huma.Context, next func(huma.Context)) {
+	principal, err := s.authenticateRequest(ctx)
+	if err != nil {
+		_ = huma.WriteErr(s.api, ctx, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+	if !principal.CanWrite() {
+		_ = huma.WriteErr(s.api, ctx, http.StatusForbidden, "write permission required")
 		return
 	}
 	next(huma.WithValue(ctx, principalCtxKey{}, principal))

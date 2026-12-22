@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
+    "test:url-rules": "vitest run src/lib/urlnorm.test.ts",
     "gen:api": "openapi-typescript ../openapi/openapi.json -o src/api/generated/schema.d.ts"
   },
   "dependencies": {

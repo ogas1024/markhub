@@ -19,6 +19,7 @@ import (
 	"github.com/ogas1024/markhub/internal/core"
 	"github.com/ogas1024/markhub/internal/store"
 	"github.com/ogas1024/markhub/internal/transport/httpapi"
+	"github.com/ogas1024/markhub/internal/urlnorm"
 )
 
 var version = "dev"
@@ -80,6 +81,11 @@ func runServe(args []string) error {
 	defer func() { _ = st.Close() }()
 
 	auth := core.NewAuth(st, box, core.AuthOptions{})
+	norm := urlnorm.MustDefault()
+	lib := core.NewLibrary(st, core.LibraryOptions{
+		Normalizer:       norm,
+		RedirectResolver: newShortLinkResolver(norm),
+	})
 
 	initUser := os.Getenv("MARKHUB_INIT_USER")
 	initPass := os.Getenv("MARKHUB_INIT_PASS")
@@ -94,7 +100,7 @@ func runServe(args []string) error {
 	}
 
 	secureCookie := strings.HasPrefix(strings.ToLower(*publicURL), "https://")
-	apiSrv := httpapi.NewServer(auth, httpapi.Config{
+	apiSrv := httpapi.NewServer(auth, lib, httpapi.Config{
 		SecureCookie: secureCookie,
 		TrustProxy:   *trustProxy,
 	})
@@ -129,7 +135,7 @@ func runServe(args []string) error {
 }
 
 func runOpenAPI() error {
-	srv := httpapi.NewServer(nil, httpapi.Config{})
+	srv := httpapi.NewServer(nil, nil, httpapi.Config{})
 	raw, err := srv.OpenAPIJSON()
 	if err != nil {
 		return fmt.Errorf("marshal openapi: %w", err)
@@ -144,14 +150,25 @@ func runOpenAPI() error {
 }
 
 func runAdmin(args []string) error {
-	if len(args) < 1 || args[0] != "reset-password" {
-		return errors.New("usage: markhub admin reset-password --data-dir ./data --user <username> --password <new-password>")
+	if len(args) < 1 {
+		return errors.New("usage: markhub admin <reset-password|reclassify> [flags]")
 	}
+	switch args[0] {
+	case "reset-password":
+		return runAdminResetPassword(args[1:])
+	case "reclassify":
+		return runAdminReclassify(args[1:])
+	default:
+		return errors.New("usage: markhub admin <reset-password|reclassify> [flags]")
+	}
+}
+
+func runAdminResetPassword(args []string) error {
 	fs := flag.NewFlagSet("admin reset-password", flag.ContinueOnError)
 	dataDir := fs.String("data-dir", envOr("MARKHUB_DATA_DIR", "./data"), "Data directory")
 	username := fs.String("user", "", "Admin username (optional if only one admin exists)")
 	password := fs.String("password", "", "New password (min 8 chars)")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if *password == "" {
@@ -171,6 +188,34 @@ func runAdmin(args []string) error {
 		return err
 	}
 	fmt.Println("admin password updated and all active sessions revoked")
+	return nil
+}
+
+func runAdminReclassify(args []string) error {
+	fs := flag.NewFlagSet("admin reclassify", flag.ContinueOnError)
+	dataDir := fs.String("data-dir", envOr("MARKHUB_DATA_DIR", "./data"), "Data directory")
+	dryRun := fs.Bool("dry-run", false, "Preview classification changes without writing to SQLite")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(*dataDir, "markhub.db"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	lib := core.NewLibrary(st, core.LibraryOptions{Normalizer: urlnorm.MustDefault()})
+	report, err := lib.ReclassifyAll(ctx, *dryRun)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("reclassify complete (dry_run=%v): scanned=%d updated=%d unchanged=%d conflicts=%d\n",
+		report.DryRun, report.Scanned, report.Updated, report.Unchanged, len(report.Conflicts))
+	for _, c := range report.Conflicts {
+		fmt.Printf("  conflict item=%s url=%s key=%s reason=%s\n", c.ItemID, c.URL, c.NewCanonicalKey, c.Reason)
+	}
 	return nil
 }
 
