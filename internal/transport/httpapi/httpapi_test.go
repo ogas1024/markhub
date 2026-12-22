@@ -1,0 +1,204 @@
+package httpapi_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/ogas1024/markhub/internal/adapter/crypto"
+	"github.com/ogas1024/markhub/internal/core"
+	"github.com/ogas1024/markhub/internal/store"
+	"github.com/ogas1024/markhub/internal/transport/httpapi"
+	"github.com/pquerna/otp/totp"
+)
+
+func setupTestServer(t *testing.T) (*httpapi.Server, *core.Auth) {
+	t.Helper()
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	keyHex, _ := crypto.GenerateKeyHex()
+	key, _ := crypto.ParseKey(keyHex)
+	box, _ := crypto.NewSecretBox(key)
+
+	auth := core.NewAuth(st, box, core.AuthOptions{
+		MaxLoginFailures:  3,
+		RateLimitWindow:   10 * time.Minute,
+		RateLimitBaseLock: 5 * time.Minute,
+		RateLimitMaxLock:  30 * time.Minute,
+	})
+	if _, err := auth.EnsureInitialAdmin(ctx, "ogas", "super-secret-password"); err != nil {
+		t.Fatalf("EnsureInitialAdmin: %v", err)
+	}
+
+	srv := httpapi.NewServer(auth, httpapi.Config{SecureCookie: true, TrustProxy: false})
+	return srv, auth
+}
+
+func doJSON(t *testing.T, handler http.Handler, method, path string, body any, headers map[string]string, cookies []*http.Cookie) *httptest.ResponseRecorder {
+	t.Helper()
+	var buf bytes.Buffer
+	if body != nil {
+		if err := json.NewEncoder(&buf).Encode(body); err != nil {
+			t.Fatalf("encode body: %v", err)
+		}
+	}
+	req := httptest.NewRequest(method, path, &buf)
+	req.RemoteAddr = "198.51.100.10:42424"
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	for _, c := range cookies {
+		req.AddCookie(c)
+	}
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+func TestA01PublicSecurityAndAuthLifecycle(t *testing.T) {
+	t.Parallel()
+
+	srv, _ := setupTestServer(t)
+	h := srv.Handler()
+
+	// 1. Healthz returns minimal ok with zero version fingerprint.
+	rec := doJSON(t, h, http.MethodGet, "/healthz", nil, nil, nil)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok"`) {
+		t.Fatalf("healthz: code=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 2. Unauthenticated API calls return 401; OpenAPI/Docs must not be publicly exposed.
+	for _, p := range []string{"/api/v1/auth/me", "/api/v1/tokens", "/api/v1/nonexistent"} {
+		r := doJSON(t, h, http.MethodGet, p, nil, nil, nil)
+		if r.Code != http.StatusUnauthorized {
+			t.Fatalf("GET %s unauthenticated: got %d, want 401", p, r.Code)
+		}
+	}
+	for _, p := range []string{"/openapi.json", "/docs"} {
+		r := doJSON(t, h, http.MethodGet, p, nil, nil, nil)
+		if strings.Contains(r.Body.String(), "openapi") || strings.Contains(r.Body.String(), "MarkHub API") {
+			t.Fatalf("GET %s leaked OpenAPI schema publicly: %s", p, r.Body.String())
+		}
+	}
+
+	// 3. Brute-force wrong password triggers 429 rate limit.
+	for i := range 3 {
+		r := doJSON(t, h, http.MethodPost, "/api/v1/auth/login", map[string]string{
+			"username": "ogas",
+			"password": "bad-password",
+		}, nil, nil)
+		if r.Code != http.StatusUnauthorized {
+			t.Fatalf("wrong password #%d: got %d, want 401", i+1, r.Code)
+		}
+	}
+	r429 := doJSON(t, h, http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "ogas",
+		"password": "bad-password",
+	}, nil, nil)
+	if r429.Code != http.StatusTooManyRequests {
+		t.Fatalf("expected 429 after 3 failures, got %d body=%s", r429.Code, r429.Body.String())
+	}
+
+	// 4. Fresh server for happy-path session + 2FA + API token boundaries.
+	srv2, _ := setupTestServer(t)
+	h2 := srv2.Handler()
+
+	loginRec := doJSON(t, h2, http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "ogas",
+		"password": "super-secret-password",
+	}, nil, nil)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login: code=%d body=%s", loginRec.Code, loginRec.Body.String())
+	}
+	cookies := loginRec.Result().Cookies()
+	if len(cookies) != 1 || !cookies[0].HttpOnly || !cookies[0].Secure {
+		t.Fatalf("expected HttpOnly+Secure session cookie, got %+v", cookies)
+	}
+
+	// Session can access /me.
+	meRec := doJSON(t, h2, http.MethodGet, "/api/v1/auth/me", nil, nil, cookies)
+	if meRec.Code != http.StatusOK || !strings.Contains(meRec.Body.String(), `"ogas"`) {
+		t.Fatalf("me: code=%d body=%s", meRec.Code, meRec.Body.String())
+	}
+
+	// Setup and verify TOTP 2FA.
+	setupRec := doJSON(t, h2, http.MethodPost, "/api/v1/auth/totp/setup", nil, nil, cookies)
+	if setupRec.Code != http.StatusOK {
+		t.Fatalf("totp setup: code=%d body=%s", setupRec.Code, setupRec.Body.String())
+	}
+	var setupPayload struct {
+		Secret     string `json:"secret"`
+		OTPAuthURL string `json:"otpauth_url"`
+	}
+	if err := json.Unmarshal(setupRec.Body.Bytes(), &setupPayload); err != nil {
+		t.Fatalf("unmarshal totp setup: %v", err)
+	}
+	code, err := totp.GenerateCode(setupPayload.Secret, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("totp.GenerateCode: %v", err)
+	}
+	verifyRec := doJSON(t, h2, http.MethodPost, "/api/v1/auth/totp/verify", map[string]string{"code": code}, nil, cookies)
+	if verifyRec.Code != http.StatusOK {
+		t.Fatalf("totp verify: code=%d body=%s", verifyRec.Code, verifyRec.Body.String())
+	}
+
+	// Mint read_write Bearer token and confirm Web-Session-only enforcement.
+	tokRec := doJSON(t, h2, http.MethodPost, "/api/v1/tokens", map[string]string{
+		"name":  "claude-code",
+		"scope": "read_write",
+	}, nil, cookies)
+	if tokRec.Code != http.StatusCreated {
+		t.Fatalf("create token: code=%d body=%s", tokRec.Code, tokRec.Body.String())
+	}
+	var tokPayload struct {
+		Token struct {
+			ID string `json:"id"`
+		} `json:"token"`
+		RawToken string `json:"raw_token"`
+	}
+	if err := json.Unmarshal(tokRec.Body.Bytes(), &tokPayload); err != nil {
+		t.Fatalf("unmarshal create token: %v", err)
+	}
+	bearer := map[string]string{"Authorization": "Bearer " + tokPayload.RawToken}
+
+	// Bearer token can read /me...
+	meTok := doJSON(t, h2, http.MethodGet, "/api/v1/auth/me", nil, bearer, nil)
+	if meTok.Code != http.StatusOK || !strings.Contains(meTok.Body.String(), `"claude-code"`) {
+		t.Fatalf("me with bearer: code=%d body=%s", meTok.Code, meTok.Body.String())
+	}
+	// ...but MUST get 403 on Web-Session-only admin endpoints!
+	forbidRec := doJSON(t, h2, http.MethodGet, "/api/v1/tokens", nil, bearer, nil)
+	if forbidRec.Code != http.StatusForbidden {
+		t.Fatalf("bearer GET /tokens: got %d, want 403", forbidRec.Code)
+	}
+
+	// Revoke token -> immediate 401.
+	revRec := doJSON(t, h2, http.MethodDelete, "/api/v1/tokens/"+tokPayload.Token.ID, nil, nil, cookies)
+	if revRec.Code != http.StatusOK {
+		t.Fatalf("revoke token: code=%d body=%s", revRec.Code, revRec.Body.String())
+	}
+	afterRev := doJSON(t, h2, http.MethodGet, "/api/v1/auth/me", nil, bearer, nil)
+	if afterRev.Code != http.StatusUnauthorized {
+		t.Fatalf("revoked bearer /me: got %d, want 401", afterRev.Code)
+	}
+
+	// OpenAPI 3.1 spec marshals cleanly.
+	specBytes, err := srv2.OpenAPIJSON()
+	if err != nil || !strings.Contains(string(specBytes), "/api/v1/auth/login") {
+		t.Fatalf("OpenAPIJSON: err=%v len=%d", err, len(specBytes))
+	}
+}

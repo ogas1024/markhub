@@ -1,0 +1,26 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+  categories:
+    - title: Features & Slices
+      labels:
+        - slice
+        - enhancement
+    - title: External Agent & Refactoring
+      labels:
+        - agent
+        - refactor
+    - title: Security
+      labels:
+        - security
+    - title: Bug Fixes
+      labels:
+        - bug
+    - title: CI & Dependencies
+      labels:
+        - ci
+        - dependencies
+    - title: Other Changes
+      labels:
+        - "*"

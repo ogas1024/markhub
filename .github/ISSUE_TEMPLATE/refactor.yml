@@ -1,0 +1,11 @@
+name: Structural Refactor
+description: Propose an architectural or deep-module refactor
+labels: ["refactor"]
+body:
+  - type: textarea
+    id: motivation
+    attributes:
+      label: Motivation & Affected Seams
+      placeholder: "Which module seam is being reshaped and what invariant stays intact?"
+    validations:
+      required: true

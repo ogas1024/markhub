@@ -1,0 +1,16 @@
+name: Vertical Slice / Feature
+description: Track a milestone slice or feature with clear acceptance criteria
+labels: ["slice"]
+body:
+  - type: input
+    id: acceptance
+    attributes:
+      label: Acceptance Cases
+      placeholder: "e.g., A01, A04"
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope & Deliverables
+      placeholder: "Concrete behaviors and seams to deliver..."
+    validations:
+      required: true
