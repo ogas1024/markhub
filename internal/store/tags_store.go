@@ -134,7 +134,7 @@ func (s *Store) UpdateTag(ctx context.Context, tag domain.Tag) error {
 	if err != nil {
 		return err
 	}
-	return s.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+	return s.withWriteTxExec(ctx, func(tx *sql.Tx, q *sqlcgen.Queries) error {
 		if err := ensureNoTagNameAliasCollisionTx(ctx, q, tag.ID, tag.NameEN, tag.Aliases); err != nil {
 			return err
 		}
@@ -163,6 +163,13 @@ func (s *Store) UpdateTag(ctx context.Context, tag domain.Tag) error {
 		if err := syncTagAliasesTx(ctx, q, tag.ID, tag.Aliases); err != nil {
 			return err
 		}
+		affectedItems, err := q.ListItemIDsByTagID(ctx, tag.ID)
+		if err != nil {
+			return fmt.Errorf("list items for tag search sync: %w", err)
+		}
+		if err := syncItemsSearchTx(ctx, tx, q, affectedItems); err != nil {
+			return err
+		}
 		if _, err := bumpStructureVersionTx(ctx, q, tag.UpdatedAt); err != nil {
 			return err
 		}
@@ -171,13 +178,20 @@ func (s *Store) UpdateTag(ctx context.Context, tag domain.Tag) error {
 }
 
 func (s *Store) DeleteTag(ctx context.Context, id string, updatedAt time.Time) error {
-	return s.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+	return s.withWriteTxExec(ctx, func(tx *sql.Tx, q *sqlcgen.Queries) error {
+		affectedItems, err := q.ListItemIDsByTagID(ctx, id)
+		if err != nil {
+			return fmt.Errorf("list items before tag delete: %w", err)
+		}
 		n, err := q.DeleteTag(ctx, id)
 		if err != nil {
 			return fmt.Errorf("delete tag: %w", err)
 		}
 		if n == 0 {
 			return domain.ErrNotFound
+		}
+		if err := syncItemsSearchTx(ctx, tx, q, affectedItems); err != nil {
+			return err
 		}
 		if _, err := bumpStructureVersionTx(ctx, q, updatedAt); err != nil {
 			return err
@@ -188,8 +202,20 @@ func (s *Store) DeleteTag(ctx context.Context, id string, updatedAt time.Time) e
 
 func (s *Store) MergeTag(ctx context.Context, sourceID, targetID string, candidateAliases []string, reparentTo *string, updatedAt time.Time) (domain.Tag, error) {
 	var merged domain.Tag
-	err := s.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+	err := s.withWriteTxExec(ctx, func(tx *sql.Tx, q *sqlcgen.Queries) error {
 		ts := formatTime(updatedAt)
+
+		srcItems, err := q.ListItemIDsByTagID(ctx, sourceID)
+		if err != nil {
+			return fmt.Errorf("list source tag items before merge: %w", err)
+		}
+		dstItems, err := q.ListItemIDsByTagID(ctx, targetID)
+		if err != nil {
+			return fmt.Errorf("list target tag items before merge: %w", err)
+		}
+		affectedItems := make([]string, 0, len(srcItems)+len(dstItems))
+		affectedItems = append(affectedItems, srcItems...)
+		affectedItems = append(affectedItems, dstItems...)
 
 		if err := q.MergeItemTags(ctx, sqlcgen.MergeItemTagsParams{
 			TargetTagID: targetID,
@@ -270,6 +296,9 @@ func (s *Store) MergeTag(ctx context.Context, sourceID, targetID string, candida
 			return fmt.Errorf("update merged target tag: %w", err)
 		}
 		if err := syncTagAliasesTx(ctx, q, targetRow.ID, finalAliases); err != nil {
+			return err
+		}
+		if err := syncItemsSearchTx(ctx, tx, q, affectedItems); err != nil {
 			return err
 		}
 		if _, err := bumpStructureVersionTx(ctx, q, updatedAt); err != nil {

@@ -4,11 +4,13 @@ go 1.27
 
 require (
 	github.com/danielgtaylor/huma/v2 v2.41.0
+	github.com/deepteams/webp v1.2.9
 	github.com/go-chi/chi/v5 v5.5.0
 	github.com/oklog/ulid/v2 v2.1.2
 	github.com/pquerna/otp v1.5.0
 	github.com/pressly/goose/v3 v3.30.2
 	golang.org/x/crypto v0.62.0
+	golang.org/x/image v0.49.0
 	modernc.org/sqlite v1.64.0
 )
 

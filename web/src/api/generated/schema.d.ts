@@ -351,6 +351,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/thumbnails/{item_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Serve locally cached WebP thumbnail for an Item with ETag caching (authenticated) */
+        get: operations["getItemThumbnail"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tokens": {
         parameters: {
             query?: never;
@@ -755,6 +772,7 @@ export interface components {
             keywords?: string;
             /** @enum {string} */
             kind: "video" | "repo" | "account" | "link";
+            matches?: components["schemas"]["SearchMatchDTO"][] | null;
             meta: {
                 [key: string]: unknown;
             };
@@ -898,6 +916,12 @@ export interface components {
             readonly $schema?: string;
             ok: boolean;
         };
+        SearchMatchDTO: {
+            /** @enum {string} */
+            field: "title" | "tags" | "tag_alias" | "note" | "keywords" | "readme" | "meta" | "ai_summary" | "url";
+            ranges?: components["schemas"]["TextRangeDTO"][] | null;
+            snippet: string;
+        };
         TOTPDisableInputBody: {
             /**
              * Format: uri
@@ -951,6 +975,18 @@ export interface components {
             total_item_count?: number;
             /** Format: date-time */
             updated_at: string;
+        };
+        TextRangeDTO: {
+            /**
+             * Format: int64
+             * @description Exclusive rune end offset inside snippet
+             */
+            end: number;
+            /**
+             * Format: int64
+             * @description Inclusive rune start offset inside snippet
+             */
+            start: number;
         };
         TombstoneDTO: {
             /**
@@ -1908,6 +1944,40 @@ export interface operations {
                 content: {
                     "application/problem+json": components["schemas"]["ErrorModel"];
                 };
+            };
+        };
+    };
+    getItemThumbnail: {
+        parameters: {
+            query?: never;
+            header?: {
+                "If-None-Match"?: string;
+            };
+            path: {
+                item_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Locally cached WebP thumbnail image */
+            200: {
+                headers: {
+                    "Cache-Control"?: string;
+                    "Content-Type"?: string;
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/webp": string;
+                };
+            };
+            /** @description Thumbnail not modified (ETag matched If-None-Match) */
+            304: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

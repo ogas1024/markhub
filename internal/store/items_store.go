@@ -49,146 +49,11 @@ func (s *Store) FindActiveItemByDuplicateKey(ctx context.Context, platform, exte
 }
 
 func (s *Store) ListItems(ctx context.Context, filter domain.ItemFilter) ([]domain.Item, int64, error) {
-	var (
-		cteSQL     string
-		whereParts []string
-		args       []any
-	)
-
-	if filter.FolderID != "" && filter.IncludeSubfolders {
-		cteSQL = "WITH RECURSIVE folder_tree(id) AS (SELECT ? UNION ALL SELECT f.id FROM folders f JOIN folder_tree ft ON f.parent_id = ft.id) "
-		args = append(args, filter.FolderID)
-		whereParts = append(whereParts, "i.folder_id IN (SELECT id FROM folder_tree)")
-	} else if filter.FolderID != "" {
-		whereParts = append(whereParts, "i.folder_id = ?")
-		args = append(args, filter.FolderID)
-	}
-
-	if filter.Trash {
-		whereParts = append(whereParts, "i.deleted_at IS NOT NULL")
-	} else {
-		whereParts = append(whereParts, "i.deleted_at IS NULL")
-	}
-
-	if filter.Inbox {
-		whereParts = append(whereParts, "i.folder_id IS NULL")
-	}
-	if filter.TagID != "" {
-		whereParts = append(whereParts, "EXISTS (SELECT 1 FROM item_tags it JOIN tags t ON t.id = it.tag_id WHERE it.item_id = i.id AND (t.id = ? OR t.parent_id = ?))")
-		args = append(args, filter.TagID, filter.TagID)
-	}
-	if filter.Platform != "" {
-		whereParts = append(whereParts, "i.platform = ?")
-		args = append(args, filter.Platform)
-	}
-	if filter.Kind != "" {
-		whereParts = append(whereParts, "i.kind = ?")
-		args = append(args, string(filter.Kind))
-	}
-	if q := strings.TrimSpace(filter.Query); q != "" {
-		pat := "%" + escapeLike(strings.ToLower(q)) + "%"
-		whereParts = append(whereParts, `(
-			LOWER(i.title) LIKE ? ESCAPE '\' OR
-			LOWER(i.original_title) LIKE ? ESCAPE '\' OR
-			LOWER(i.url) LIKE ? ESCAPE '\' OR
-			LOWER(i.note) LIKE ? ESCAPE '\' OR
-			LOWER(i.keywords) LIKE ? ESCAPE '\' OR
-			EXISTS (
-				SELECT 1 FROM item_tags it
-				JOIN tags t ON t.id = it.tag_id
-				LEFT JOIN tag_aliases ta ON ta.tag_id = t.id
-				WHERE it.item_id = i.id AND (
-					LOWER(t.name_en) LIKE ? ESCAPE '\' OR
-					LOWER(t.name_zh) LIKE ? ESCAPE '\' OR
-					ta.alias_norm LIKE ? ESCAPE '\'
-				)
-			)
-		)`)
-		args = append(args, pat, pat, pat, pat, pat, pat, pat, pat)
-	}
-
-	whereClause := "WHERE " + strings.Join(whereParts, " AND ")
-
-	countSQL := cteSQL + "SELECT COUNT(*) FROM items i " + whereClause
-	var total int64
-	if err := s.readDB.QueryRowContext(ctx, countSQL, args...).Scan(&total); err != nil {
-		return nil, 0, fmt.Errorf("count filtered items: %w", err)
-	}
-	if total == 0 {
-		return []domain.Item{}, 0, nil
-	}
-
-	orderClause := buildItemOrderClause(filter.SortBy, filter.SortDir)
-	var selectBuf strings.Builder
-	selectBuf.WriteString(cteSQL)
-	selectBuf.WriteString(`SELECT i.id, i.url, i.canonical_key, i.platform, i.kind, i.external_id,
-		i.title, i.original_title, i.note, i.folder_id, COALESCE(f.name, ''),
-		i.thumbnail_path, i.thumbnail_source_url, i.ai_summary, i.keywords, i.meta_json,
-		i.capture_channel, i.source_created_at, i.content_hash,
-		i.created_at, i.updated_at, i.deleted_at
-		FROM items i
-		LEFT JOIN folders f ON f.id = i.folder_id `)
-	selectBuf.WriteString(whereClause)
-	selectBuf.WriteByte(' ')
-	selectBuf.WriteString(orderClause)
-	selectBuf.WriteString(" LIMIT ? OFFSET ?")
-	selectSQL := selectBuf.String()
-
-	pageArgs := make([]any, 0, len(args)+2)
-	pageArgs = append(pageArgs, args...)
-	pageArgs = append(pageArgs, filter.Limit, filter.Offset)
-
-	rows, err := s.readDB.QueryContext(ctx, selectSQL, pageArgs...)
-	if err != nil {
-		return nil, 0, fmt.Errorf("query filtered items: %w", err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	items := make([]domain.Item, 0, min(filter.Limit, int(total)))
-	itemIDs := make([]string, 0, min(filter.Limit, int(total)))
-	for rows.Next() {
-		var (
-			r          sqlcgen.Item
-			folderName string
-		)
-		if err := rows.Scan(
-			&r.ID, &r.Url, &r.CanonicalKey, &r.Platform, &r.Kind, &r.ExternalID,
-			&r.Title, &r.OriginalTitle, &r.Note, &r.FolderID, &folderName,
-			&r.ThumbnailPath, &r.ThumbnailSourceUrl, &r.AiSummary, &r.Keywords, &r.MetaJson,
-			&r.CaptureChannel, &r.SourceCreatedAt, &r.ContentHash,
-			&r.CreatedAt, &r.UpdatedAt, &r.DeletedAt,
-		); err != nil {
-			return nil, 0, fmt.Errorf("scan filtered item: %w", err)
-		}
-		item, err := mapItem(r)
-		if err != nil {
-			return nil, 0, err
-		}
-		item.FolderName = folderName
-		items = append(items, item)
-		itemIDs = append(itemIDs, item.ID)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("iterate filtered items: %w", err)
-	}
-
-	tagsByItem, err := s.loadTagsForItems(ctx, itemIDs)
-	if err != nil {
-		return nil, 0, err
-	}
-	for i := range items {
-		if t := tagsByItem[items[i].ID]; t != nil {
-			items[i].Tags = t
-		} else {
-			items[i].Tags = []domain.Tag{}
-		}
-	}
-
-	return items, total, nil
+	return s.SearchItems(ctx, filter)
 }
 
 func (s *Store) CreateItem(ctx context.Context, item domain.Item, tagIDs []string, clearMatchingTombstone bool) error {
-	return s.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+	return s.withWriteTxExec(ctx, func(tx *sql.Tx, q *sqlcgen.Queries) error {
 		nowStr := formatTime(item.CreatedAt)
 		if err := q.InsertItem(ctx, sqlcgen.InsertItemParams{
 			ID:                 item.ID,
@@ -245,12 +110,12 @@ func (s *Store) CreateItem(ctx context.Context, item domain.Item, tagIDs []strin
 				}
 			}
 		}
-		return nil
+		return syncItemSearchTx(ctx, tx, q, item.ID)
 	})
 }
 
 func (s *Store) UpdateItem(ctx context.Context, item domain.Item, tagIDs []string, replaceTags bool) error {
-	return s.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+	return s.withWriteTxExec(ctx, func(tx *sql.Tx, q *sqlcgen.Queries) error {
 		nowStr := formatTime(item.UpdatedAt)
 		n, err := q.UpdateItem(ctx, sqlcgen.UpdateItemParams{
 			Title:              item.Title,
@@ -292,8 +157,23 @@ func (s *Store) UpdateItem(ctx context.Context, item domain.Item, tagIDs []strin
 				}
 			}
 		}
-		return nil
+		return syncItemSearchTx(ctx, tx, q, item.ID)
 	})
+}
+
+func (s *Store) UpdateItemThumbnailPath(ctx context.Context, itemID, thumbnailPath string, updatedAt time.Time) error {
+	n, err := s.writeQ.UpdateItemThumbnailPath(ctx, sqlcgen.UpdateItemThumbnailPathParams{
+		ThumbnailPath: thumbnailPath,
+		UpdatedAt:     formatTime(updatedAt),
+		ID:            itemID,
+	})
+	if err != nil {
+		return fmt.Errorf("update item thumbnail path: %w", err)
+	}
+	if n == 0 {
+		return domain.ErrNotFound
+	}
+	return nil
 }
 
 func (s *Store) SoftDeleteItem(ctx context.Context, id string, deletedAt time.Time) error {
@@ -347,7 +227,7 @@ func (s *Store) RestoreItem(ctx context.Context, id string, restoredAt time.Time
 
 func (s *Store) PurgeItemAndCreateTombstone(ctx context.Context, itemID string, tomb domain.Tombstone) (domain.Tombstone, error) {
 	var persisted domain.Tombstone
-	err := s.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+	err := s.withWriteTxExec(ctx, func(tx *sql.Tx, q *sqlcgen.Queries) error {
 		row, err := q.GetItemByID(ctx, itemID)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -383,6 +263,9 @@ func (s *Store) PurgeItemAndCreateTombstone(ctx context.Context, itemID string, 
 		}
 		if n == 0 {
 			return domain.ErrNotFound
+		}
+		if err := deleteItemSearchFTSTx(ctx, tx, itemID); err != nil {
+			return err
 		}
 		tRow, err := q.GetTombstoneByCanonicalKey(ctx, tomb.CanonicalKey)
 		if err != nil {
@@ -436,7 +319,7 @@ func (s *Store) ListAllItemsForReclassify(ctx context.Context) ([]domain.ItemCla
 }
 
 func (s *Store) UpdateItemClassification(ctx context.Context, rec domain.ItemClassificationRecord, updatedAt time.Time) error {
-	return s.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+	return s.withWriteTxExec(ctx, func(tx *sql.Tx, q *sqlcgen.Queries) error {
 		n, err := q.UpdateItemClassification(ctx, sqlcgen.UpdateItemClassificationParams{
 			Url:          rec.URL,
 			CanonicalKey: rec.CanonicalKey,
@@ -455,7 +338,7 @@ func (s *Store) UpdateItemClassification(ctx context.Context, rec domain.ItemCla
 		if n == 0 {
 			return domain.ErrNotFound
 		}
-		return nil
+		return syncItemSearchTx(ctx, tx, q, rec.ID)
 	})
 }
 

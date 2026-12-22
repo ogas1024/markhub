@@ -6,27 +6,26 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"time"
 
+	"github.com/ogas1024/markhub/internal/adapter/proxyhttp"
+	"github.com/ogas1024/markhub/internal/domain"
 	"github.com/ogas1024/markhub/internal/urlnorm"
 )
 
 // shortLinkResolver resolves configured short-link hosts (e.g. b23.tv) by inspecting
-// a single HTTP 3xx Location header without following arbitrary private-network redirects.
+// a single HTTP 3xx Location header through MarkHub's SSRF-protected outbound client.
 type shortLinkResolver struct {
 	norm   *urlnorm.Normalizer
-	client *http.Client
+	client *proxyhttp.Client
 }
 
-func newShortLinkResolver(norm *urlnorm.Normalizer) *shortLinkResolver {
+func newShortLinkResolver(norm *urlnorm.Normalizer, client *proxyhttp.Client) *shortLinkResolver {
+	if client == nil {
+		client = proxyhttp.New(proxyhttp.Options{})
+	}
 	return &shortLinkResolver{
-		norm: norm,
-		client: &http.Client{
-			Timeout: 5 * time.Second,
-			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
-		},
+		norm:   norm,
+		client: client,
 	}
 }
 
@@ -38,7 +37,7 @@ func (r *shortLinkResolver) Resolve(ctx context.Context, rawURL string) (string,
 	if err != nil {
 		return "", fmt.Errorf("build short-link head request: %w", err)
 	}
-	resp, err := r.client.Do(req)
+	resp, err := r.client.DoNoRedirect(ctx, domain.ScopeShortLink, req)
 	if err != nil {
 		return "", err
 	}

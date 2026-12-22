@@ -12,4 +12,5 @@ var (
 	ErrTOTPRequired  = errors.New("totp code required")
 	ErrInvalidTOTP   = errors.New("invalid totp code")
 	ErrAlreadyExists = errors.New("already exists")
+	ErrPermanent     = errors.New("permanent failure")
 )
