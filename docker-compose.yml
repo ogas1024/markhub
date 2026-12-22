@@ -1,0 +1,18 @@
+services:
+  markhub:
+    image: ghcr.io/ogas1024/markhub:latest
+    container_name: markhub
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data:/data
+    environment:
+      TZ: Asia/Shanghai
+      MARKHUB_DATA_DIR: /data
+      MARKHUB_LISTEN: ":8080"
+      MARKHUB_PUBLIC_URL: "${MARKHUB_PUBLIC_URL:-https://markhub.ogas.host}"
+      MARKHUB_TRUST_PROXY: "true"
+      MARKHUB_SECRET_KEY: "${MARKHUB_SECRET_KEY:?set a 64-char hex key via openssl rand -hex 32}"
+      MARKHUB_INIT_USER: "${MARKHUB_INIT_USER:-}"
+      MARKHUB_INIT_PASS: "${MARKHUB_INIT_PASS:-}"

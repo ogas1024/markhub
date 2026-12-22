@@ -1,0 +1,202 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/ogas1024/markhub/internal/adapter/crypto"
+	"github.com/ogas1024/markhub/internal/core"
+	"github.com/ogas1024/markhub/internal/store"
+	"github.com/ogas1024/markhub/internal/transport/httpapi"
+)
+
+var version = "dev"
+
+func main() {
+	if len(os.Args) < 2 {
+		printUsage()
+		os.Exit(2)
+	}
+
+	var err error
+	switch os.Args[1] {
+	case "serve":
+		err = runServe(os.Args[2:])
+	case "openapi":
+		err = runOpenAPI()
+	case "admin":
+		err = runAdmin(os.Args[2:])
+	case "version":
+		fmt.Println(version)
+	default:
+		printUsage()
+		os.Exit(2)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func printUsage() {
+	fmt.Fprintln(os.Stderr, "Usage: markhub <serve|openapi|admin|version>")
+}
+
+func runServe(args []string) error {
+	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
+	dataDir := fs.String("data-dir", envOr("MARKHUB_DATA_DIR", "./data"), "Directory for SQLite database and thumbnails")
+	listen := fs.String("listen", envOr("MARKHUB_LISTEN", "127.0.0.1:8080"), "HTTP listen address")
+	publicURL := fs.String("public-url", envOr("MARKHUB_PUBLIC_URL", ""), "Public HTTPS URL (controls Secure cookie flag)")
+	trustProxy := fs.Bool("trust-proxy", strings.EqualFold(os.Getenv("MARKHUB_TRUST_PROXY"), "true"), "Trust X-Forwarded-For / X-Real-IP from reverse proxy")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+
+	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	box, err := loadSecretBox(logger)
+	if err != nil {
+		return err
+	}
+
+	dbPath := filepath.Join(*dataDir, "markhub.db")
+	st, err := store.Open(ctx, dbPath)
+	if err != nil {
+		return fmt.Errorf("open store: %w", err)
+	}
+	defer func() { _ = st.Close() }()
+
+	auth := core.NewAuth(st, box, core.AuthOptions{})
+
+	initUser := os.Getenv("MARKHUB_INIT_USER")
+	initPass := os.Getenv("MARKHUB_INIT_PASS")
+	if initUser != "" || initPass != "" {
+		created, err := auth.EnsureInitialAdmin(ctx, initUser, initPass)
+		if err != nil {
+			return fmt.Errorf("initialize admin user: %w", err)
+		}
+		if created {
+			logger.Info("initialized single admin account", "username", initUser)
+		}
+	}
+
+	secureCookie := strings.HasPrefix(strings.ToLower(*publicURL), "https://")
+	apiSrv := httpapi.NewServer(auth, httpapi.Config{
+		SecureCookie: secureCookie,
+		TrustProxy:   *trustProxy,
+	})
+
+	httpSrv := &http.Server{
+		Addr:              *listen,
+		Handler:           apiSrv.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       120 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("markhub server listening", "addr", *listen, "secure_cookie", secureCookie)
+		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+		close(errCh)
+	}()
+
+	select {
+	case <-ctx.Done():
+		logger.Info("shutting down markhub server")
+		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		return httpSrv.Shutdown(shutCtx)
+	case err := <-errCh:
+		return err
+	}
+}
+
+func runOpenAPI() error {
+	srv := httpapi.NewServer(nil, httpapi.Config{})
+	raw, err := srv.OpenAPIJSON()
+	if err != nil {
+		return fmt.Errorf("marshal openapi: %w", err)
+	}
+	var pretty json.RawMessage = raw
+	indented, err := json.MarshalIndent(pretty, "", "  ")
+	if err != nil {
+		return fmt.Errorf("indent openapi: %w", err)
+	}
+	fmt.Println(string(indented))
+	return nil
+}
+
+func runAdmin(args []string) error {
+	if len(args) < 1 || args[0] != "reset-password" {
+		return errors.New("usage: markhub admin reset-password --data-dir ./data --user <username> --password <new-password>")
+	}
+	fs := flag.NewFlagSet("admin reset-password", flag.ContinueOnError)
+	dataDir := fs.String("data-dir", envOr("MARKHUB_DATA_DIR", "./data"), "Data directory")
+	username := fs.String("user", "", "Admin username (optional if only one admin exists)")
+	password := fs.String("password", "", "New password (min 8 chars)")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	if *password == "" {
+		return errors.New("--password is required")
+	}
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(*dataDir, "markhub.db"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	// Cipher is unused during password reset; pass nil safely.
+	auth := core.NewAuth(st, nil, core.AuthOptions{})
+	if err := auth.ResetAdminPassword(ctx, *username, *password); err != nil {
+		return err
+	}
+	fmt.Println("admin password updated and all active sessions revoked")
+	return nil
+}
+
+func loadSecretBox(logger *slog.Logger) (*crypto.SecretBox, error) {
+	raw := strings.TrimSpace(os.Getenv("MARKHUB_SECRET_KEY"))
+	if raw == "" {
+		if strings.HasPrefix(strings.ToLower(os.Getenv("MARKHUB_PUBLIC_URL")), "https://") {
+			return nil, errors.New("MARKHUB_SECRET_KEY is required when MARKHUB_PUBLIC_URL uses HTTPS")
+		}
+		logger.Warn("MARKHUB_SECRET_KEY not set; generating ephemeral key for local development only")
+		gen, err := crypto.GenerateKeyHex()
+		if err != nil {
+			return nil, err
+		}
+		raw = gen
+	}
+	key, err := crypto.ParseKey(raw)
+	if err != nil {
+		return nil, fmt.Errorf("parse MARKHUB_SECRET_KEY: %w", err)
+	}
+	return crypto.NewSecretBox(key)
+}
+
+func envOr(key, fallback string) string {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		return v
+	}
+	return fallback
+}

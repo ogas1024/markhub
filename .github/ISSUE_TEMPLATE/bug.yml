@@ -1,0 +1,11 @@
+name: Bug Report
+description: Report a defect in server, CLI, MCP, Web UI, or extension
+labels: ["bug"]
+body:
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      placeholder: "What did you do, what happened, and what did you expect?"
+    validations:
+      required: true
