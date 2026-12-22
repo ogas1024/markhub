@@ -15,8 +15,11 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/ogas1024/markhub/internal/adapter/bilibili"
 	"github.com/ogas1024/markhub/internal/adapter/crypto"
+	ghadapter "github.com/ogas1024/markhub/internal/adapter/github"
 	"github.com/ogas1024/markhub/internal/adapter/proxyhttp"
+	"github.com/ogas1024/markhub/internal/adapter/raindrop"
 	"github.com/ogas1024/markhub/internal/adapter/thumbnail"
 	"github.com/ogas1024/markhub/internal/core"
 	"github.com/ogas1024/markhub/internal/domain"
@@ -103,11 +106,21 @@ func runServe(args []string) error {
 
 	auth := core.NewAuth(st, box, core.AuthOptions{})
 	norm := urlnorm.MustDefault()
+	shortLinkResolver := newShortLinkResolver(norm, outboundHTTP)
 	lib := core.NewLibrary(st, core.LibraryOptions{
 		Normalizer:       norm,
-		RedirectResolver: newShortLinkResolver(norm, outboundHTTP),
+		RedirectResolver: shortLinkResolver,
 		Thumbnails:       thumbSvc,
 		Jobs:             jobWorker,
+	})
+	imp := core.NewImporter(st, core.ImporterOptions{
+		Normalizer:       norm,
+		RedirectResolver: shortLinkResolver,
+		Cipher:           box,
+		Jobs:             jobWorker,
+		Raindrop:         raindrop.New(raindrop.Options{HTTP: outboundHTTP}),
+		GitHub:           ghadapter.New(ghadapter.Options{HTTP: outboundHTTP}),
+		Bilibili:         bilibili.New(),
 	})
 
 	jobWorker.Register(domain.JobKindFetchThumbnail, func(jobCtx context.Context, job domain.Job) (string, error) {
@@ -117,6 +130,13 @@ func runServe(args []string) error {
 		}
 		return lib.ProcessThumbnailJob(jobCtx, payload)
 	})
+	for _, importKind := range []string{
+		domain.JobKindImportRaindrop,
+		domain.JobKindImportGitHub,
+		domain.JobKindImportBilibili,
+	} {
+		jobWorker.Register(importKind, imp.ProcessImportJob)
+	}
 	if err := jobWorker.Start(ctx); err != nil {
 		return fmt.Errorf("start background worker: %w", err)
 	}
@@ -137,6 +157,7 @@ func runServe(args []string) error {
 	apiSrv := httpapi.NewServer(auth, lib, httpapi.Config{
 		SecureCookie: secureCookie,
 		TrustProxy:   *trustProxy,
+		Importer:     imp,
 	})
 
 	httpSrv := &http.Server{
