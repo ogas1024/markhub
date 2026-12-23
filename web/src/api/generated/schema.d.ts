@@ -123,6 +123,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/export/digest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export compact library digest as NDJSON (filterable by Folder, Inbox, Platform, Kind, or Tag) */
+        get: operations["exportDigest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/export/structure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export current Folders, bilingual Tags, and active Item assignments as structure.yaml */
+        get: operations["exportStructure"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/folders": {
         parameters: {
             query?: never;
@@ -170,6 +204,24 @@ export interface paths {
         put?: never;
         /** Merge a Folder and its Items/subfolders into a target Folder */
         post: operations["mergeFolder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/guide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the personal Markdown organization Guide */
+        get: operations["getGuide"];
+        /** Update the personal Markdown organization Guide */
+        put: operations["updateGuide"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -296,6 +348,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/items/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Lightweight batch Folder move and Tag update for Items (supports dry_run; never touches Notes or deletes Items) */
+        post: operations["batchUpdateItems"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/canonical-keys": {
         parameters: {
             query?: never;
@@ -377,6 +446,144 @@ export interface paths {
         put?: never;
         /** Restore a soft-deleted Item from Trash */
         post: operations["restoreItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List structure PendingPlans with optional status filter */
+        get: operations["listPlans"];
+        put?: never;
+        /** Validate a target structure.yaml and create a dry-run PendingPlan with tree diff and move samples */
+        post: operations["createPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plans/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get full PendingPlan preview data for /plans/:id (before/after trees, tag changes, move samples) */
+        get: operations["getPlan"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plans/{id}/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically capture a pre-apply StructureSnapshot and apply a PendingPlan */
+        post: operations["applyPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/plans/{id}/discard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discard a pending PendingPlan without modifying the library */
+        post: operations["discardPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List saved StructureSnapshots in reverse chronological order */
+        get: operations["listSnapshots"];
+        put?: never;
+        /** Capture a manual StructureSnapshot of Folders, Tags, Item assignments, and Guide */
+        post: operations["createSnapshot"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/snapshots/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get StructureSnapshot metadata, stats, and archived Guide copy */
+        get: operations["getSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/snapshots/{id}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Compare the current live library structure against a StructureSnapshot */
+        get: operations["diffSnapshot"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/snapshots/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically restore a StructureSnapshot after taking a pre_rollback snapshot (never touches Item Notes) */
+        post: operations["restoreSnapshot"];
         delete?: never;
         options?: never;
         head?: never;
@@ -556,6 +763,70 @@ export interface components {
             scope: "read_only" | "read_write";
             token_prefix: string;
         };
+        ApplyPlanOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ApplyPlanOutputBody.json
+             */
+            readonly $schema?: string;
+            plan: components["schemas"]["PendingPlanDTO"];
+            snapshot: components["schemas"]["SnapshotSummaryDTO"];
+            /** Format: int64 */
+            structure_version: number;
+        };
+        BatchItemChangeDTO: {
+            added_tags?: string[] | null;
+            from_folder_id?: string;
+            from_folder_path: string;
+            item_id: string;
+            removed_tags?: string[] | null;
+            title: string;
+            to_folder_id?: string;
+            to_folder_path: string;
+        };
+        BatchUpdateItemsInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/BatchUpdateItemsInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Add Tags to matched Items. */
+            add_tags?: string[] | null;
+            /** @description When true, unknown tag names in set_tags/add_tags auto-create Draft Tags. */
+            create_draft_tags?: boolean;
+            /** @description Validate and preview changes without mutating the database. */
+            dry_run?: boolean;
+            /** @description Target Folder ID, null for Inbox, or omit to keep Folder unchanged. */
+            folder_id?: string | null;
+            item_ids: string[] | null;
+            /** @description Remove Tags from matched Items. */
+            remove_tags?: string[] | null;
+            /** @description Replace Tags on matched Items (IDs, name_en, name_zh, or aliases). Mutually exclusive with add_tags/remove_tags. */
+            set_tags?: string[];
+        };
+        BatchUpdateItemsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/BatchUpdateItemsOutputBody.json
+             */
+            readonly $schema?: string;
+            changes: components["schemas"]["BatchItemChangeDTO"][] | null;
+            created_draft_tags?: string[] | null;
+            dry_run: boolean;
+            /** Format: int64 */
+            items_moved: number;
+            /** Format: int64 */
+            items_retagged: number;
+            /** Format: int64 */
+            matched_count: number;
+            /** Format: int64 */
+            structure_version: number;
+            /** Format: int64 */
+            updated_count: number;
+        };
         BilibiliFolderInput: {
             /** Format: int64 */
             id?: number;
@@ -715,6 +986,27 @@ export interface components {
             title?: string;
             url: string;
         };
+        CreatePlanInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/CreatePlanInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Optional plan title override; defaults to YAML intent. */
+            title?: string;
+            /** @description Target structure.yaml content. */
+            yaml: string;
+        };
+        CreateSnapshotInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/CreateSnapshotInputBody.json
+             */
+            readonly $schema?: string;
+            label?: string;
+        };
         CreateTagInputBody: {
             /**
              * Format: uri
@@ -751,6 +1043,17 @@ export interface components {
             /** @description Returned once on creation; store securely. */
             raw_token: string;
             token: components["schemas"]["APITokenDTO"];
+        };
+        DiffFolderNodeDTO: {
+            /** @enum {string} */
+            change?: "added" | "removed" | "renamed" | "moved" | "updated";
+            children?: components["schemas"]["DiffFolderNodeDTO"][] | null;
+            icon?: string;
+            id: string;
+            is_private?: boolean;
+            /** Format: int64 */
+            item_count: number;
+            name: string;
         };
         DraftTagStatsDTO: {
             /** Format: int64 */
@@ -810,6 +1113,15 @@ export interface components {
              */
             type: string;
         };
+        FolderChangeDTO: {
+            /** @enum {string} */
+            action: "created" | "renamed" | "moved" | "updated" | "deleted";
+            id: string;
+            new_name?: string;
+            new_path?: string;
+            old_name?: string;
+            old_path?: string;
+        };
         FolderDTO: {
             /**
              * Format: uri
@@ -850,6 +1162,17 @@ export interface components {
             subtree_item_count: number;
             /** Format: date-time */
             updated_at: string;
+        };
+        GuideDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/GuideDTO.json
+             */
+            readonly $schema?: string;
+            markdown: string;
+            /** Format: date-time */
+            updated_at?: string;
         };
         HealthOutputBody: {
             /**
@@ -1048,6 +1371,28 @@ export interface components {
             updated_at: string;
             url: string;
         };
+        ItemMoveGroupDTO: {
+            /** Format: int64 */
+            count: number;
+            from_folder_id?: string;
+            from_folder_path: string;
+            samples: components["schemas"]["ItemMoveSampleDTO"][] | null;
+            to_folder_id?: string;
+            to_folder_path: string;
+        };
+        ItemMoveSampleDTO: {
+            item_id: string;
+            /** @enum {string} */
+            kind: "video" | "repo" | "account" | "link";
+            platform: string;
+            title: string;
+        };
+        ItemRetagSampleDTO: {
+            added_tags?: string[] | null;
+            item_id: string;
+            removed_tags?: string[] | null;
+            title: string;
+        };
         ListFoldersOutputBody: {
             /**
              * Format: uri
@@ -1091,6 +1436,38 @@ export interface components {
             limit: number;
             /** Format: int64 */
             offset: number;
+            /** Format: int64 */
+            total: number;
+        };
+        ListPlansOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ListPlansOutputBody.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            current_structure_version: number;
+            /** Format: int64 */
+            limit: number;
+            /** Format: int64 */
+            offset: number;
+            plans: components["schemas"]["PendingPlanSummaryDTO"][] | null;
+            /** Format: int64 */
+            total: number;
+        };
+        ListSnapshotsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ListSnapshotsOutputBody.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            limit: number;
+            /** Format: int64 */
+            offset: number;
+            snapshots: components["schemas"]["SnapshotSummaryDTO"][] | null;
             /** Format: int64 */
             total: number;
         };
@@ -1190,11 +1567,186 @@ export interface components {
             readonly $schema?: string;
             ok: boolean;
         };
+        PendingPlanDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/PendingPlanDTO.json
+             */
+            readonly $schema?: string;
+            actor: string;
+            /** Format: date-time */
+            applied_at?: string;
+            /** Format: int64 */
+            base_version: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            current_structure_version: number;
+            diff: components["schemas"]["PlanDiffDTO"];
+            id: string;
+            is_stale: boolean;
+            plan_yaml: string;
+            preview_path: string;
+            snapshot_id?: string;
+            /** @enum {string} */
+            status: "pending" | "applied" | "discarded";
+            title: string;
+        };
+        PendingPlanSummaryDTO: {
+            actor: string;
+            /** Format: date-time */
+            applied_at?: string;
+            /** Format: int64 */
+            base_version: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: int64 */
+            current_structure_version: number;
+            id: string;
+            is_stale: boolean;
+            preview_path: string;
+            snapshot_id?: string;
+            /** @enum {string} */
+            status: "pending" | "applied" | "discarded";
+            summary: components["schemas"]["PlanDiffSummaryDTO"];
+            title: string;
+        };
+        PlanDiffDTO: {
+            after_tree: components["schemas"]["DiffFolderNodeDTO"][] | null;
+            before_tree: components["schemas"]["DiffFolderNodeDTO"][] | null;
+            folder_changes: components["schemas"]["FolderChangeDTO"][] | null;
+            intent?: string;
+            /** @enum {string} */
+            item_mode: "partial" | "full";
+            item_moves: components["schemas"]["ItemMoveGroupDTO"][] | null;
+            item_retag_samples?: components["schemas"]["ItemRetagSampleDTO"][] | null;
+            summary: components["schemas"]["PlanDiffSummaryDTO"];
+            tag_changes: components["schemas"]["TagChangeDTO"][] | null;
+        };
+        PlanDiffSummaryDTO: {
+            /** Format: int64 */
+            folders_created: number;
+            /** Format: int64 */
+            folders_deleted: number;
+            /** Format: int64 */
+            folders_updated: number;
+            /** Format: int64 */
+            items_moved: number;
+            /** Format: int64 */
+            items_retagged: number;
+            /** Format: int64 */
+            tags_created: number;
+            /** Format: int64 */
+            tags_deleted: number;
+            /** Format: int64 */
+            tags_merged: number;
+            /** Format: int64 */
+            tags_promoted: number;
+            /** Format: int64 */
+            tags_updated: number;
+            /** Format: int64 */
+            total_item_ops: number;
+        };
+        RestoreSnapshotInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/RestoreSnapshotInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Optional label for the automatic pre_rollback snapshot. */
+            label?: string;
+            /** @description When true, also restores the snapshot's archived Guide Markdown. */
+            restore_guide?: boolean;
+        };
+        RestoreSnapshotOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/RestoreSnapshotOutputBody.json
+             */
+            readonly $schema?: string;
+            guide_restored: boolean;
+            /** Format: int64 */
+            items_missing_count: number;
+            /** Format: int64 */
+            items_preserved_count: number;
+            pre_rollback_snapshot: components["schemas"]["SnapshotSummaryDTO"];
+            restored_snapshot: components["schemas"]["SnapshotSummaryDTO"];
+            /** Format: int64 */
+            structure_version: number;
+            summary: components["schemas"]["PlanDiffSummaryDTO"];
+        };
         SearchMatchDTO: {
             /** @enum {string} */
             field: "title" | "tags" | "tag_alias" | "note" | "keywords" | "readme" | "meta" | "ai_summary" | "url";
             ranges?: components["schemas"]["TextRangeDTO"][] | null;
             snippet: string;
+        };
+        SnapshotDetailDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/SnapshotDetailDTO.json
+             */
+            readonly $schema?: string;
+            /** Format: date-time */
+            created_at: string;
+            guide_markdown: string;
+            id: string;
+            label: string;
+            plan_id?: string;
+            stats: components["schemas"]["SnapshotStatsDTO"];
+            /** Format: int64 */
+            structure_version: number;
+            /** @enum {string} */
+            trigger: "plan_apply" | "manual" | "pre_rollback";
+        };
+        SnapshotDiffOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/SnapshotDiffOutputBody.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            current_structure_version: number;
+            diff: components["schemas"]["PlanDiffDTO"];
+            guide_changed: boolean;
+            /** Format: int64 */
+            items_added_since_count: number;
+            /** Format: int64 */
+            items_missing_count: number;
+            snapshot: components["schemas"]["SnapshotDetailDTO"];
+        };
+        SnapshotStatsDTO: {
+            /** Format: int64 */
+            draft_tag_count: number;
+            /** Format: int64 */
+            folder_count: number;
+            /** Format: int64 */
+            formal_tag_count: number;
+            /** Format: int64 */
+            inbox_item_count: number;
+            /** Format: int64 */
+            item_count: number;
+            /** Format: int64 */
+            smartlist_count: number;
+            /** Format: int64 */
+            tag_count: number;
+        };
+        SnapshotSummaryDTO: {
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            label: string;
+            plan_id?: string;
+            stats: components["schemas"]["SnapshotStatsDTO"];
+            /** Format: int64 */
+            structure_version: number;
+            /** @enum {string} */
+            trigger: "plan_apply" | "manual" | "pre_rollback";
         };
         TOTPDisableInputBody: {
             /**
@@ -1224,6 +1776,23 @@ export interface components {
              */
             readonly $schema?: string;
             code: string;
+        };
+        TagChangeDTO: {
+            /** @enum {string} */
+            action: "created" | "promoted" | "updated" | "merged" | "deleted";
+            add_as_alias?: boolean;
+            /** Format: int64 */
+            affected_items?: number;
+            details?: string[] | null;
+            id: string;
+            into_id?: string;
+            into_name_en?: string;
+            name_en: string;
+            name_zh?: string;
+            new_status?: string;
+            old_name_en?: string;
+            old_name_zh?: string;
+            old_status?: string;
         };
         TagDTO: {
             /**
@@ -1291,6 +1860,16 @@ export interface components {
             parent_id?: string | null;
             /** Format: int64 */
             sort_order?: number;
+        };
+        UpdateGuideInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/UpdateGuideInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Personal organization Guide in Markdown format. */
+            markdown: string;
         };
         UpdateItemInputBody: {
             /**
@@ -1561,6 +2140,77 @@ export interface operations {
             };
         };
     };
+    exportDigest: {
+        parameters: {
+            query?: {
+                folder_id?: string;
+                include_subfolders?: boolean;
+                inbox?: boolean;
+                tag_id?: string;
+                platform?: string;
+                kind?: "video" | "repo" | "account" | "link";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Newline-delimited JSON (NDJSON) library digest */
+            200: {
+                headers: {
+                    "Content-Type"?: string;
+                    "X-Item-Count"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/x-ndjson": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    exportStructure: {
+        parameters: {
+            query?: {
+                include_items?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Declarative structure.yaml snapshot of the current library */
+            200: {
+                headers: {
+                    "Content-Type"?: string;
+                    "X-Structure-Version"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/yaml": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     listFolders: {
         parameters: {
             query?: never;
@@ -1711,6 +2361,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FolderDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getGuide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateGuide: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateGuideInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GuideDTO"];
                 };
             };
             /** @description Error */
@@ -1994,6 +2706,39 @@ export interface operations {
             };
         };
     };
+    batchUpdateItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BatchUpdateItemsInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BatchUpdateItemsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     listCanonicalKeys: {
         parameters: {
             query?: never;
@@ -2202,6 +2947,327 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listPlans: {
+        parameters: {
+            query?: {
+                status?: "pending" | "applied" | "discarded";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListPlansOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreatePlanInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingPlanDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingPlanDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    applyPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplyPlanOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    discardPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingPlanDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listSnapshots: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListSnapshotsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSnapshotInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotDetailDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotDetailDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    diffSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotDiffOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    restoreSnapshot: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RestoreSnapshotInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreSnapshotOutputBody"];
                 };
             };
             /** @description Error */

@@ -31,16 +31,18 @@ type Config struct {
 	SecureCookie bool
 	TrustProxy   bool
 	Importer     *core.Importer
+	Structure    *core.Structure
 }
 
 // Server wraps the Chi router and Huma OpenAPI 3.1 API surface.
 type Server struct {
-	router chi.Router
-	api    huma.API
-	auth   *core.Auth
-	lib    *core.Library
-	imp    *core.Importer
-	cfg    Config
+	router    chi.Router
+	api       huma.API
+	auth      *core.Auth
+	lib       *core.Library
+	imp       *core.Importer
+	structure *core.Structure
+	cfg       Config
 }
 
 // NewServer builds the thin HTTP transport adapter over core modules.
@@ -71,12 +73,13 @@ func NewServer(auth *core.Auth, lib *core.Library, cfg Config) *Server {
 
 	api := humachi.New(r, humaCfg)
 	s := &Server{
-		router: r,
-		api:    api,
-		auth:   auth,
-		lib:    lib,
-		imp:    cfg.Importer,
-		cfg:    cfg,
+		router:    r,
+		api:       api,
+		auth:      auth,
+		lib:       lib,
+		imp:       cfg.Importer,
+		structure: cfg.Structure,
+		cfg:       cfg,
 	}
 
 	s.registerHealth()
@@ -86,6 +89,7 @@ func NewServer(auth *core.Auth, lib *core.Library, cfg Config) *Server {
 	s.registerItemRoutes()
 	s.registerThumbnailRoutes()
 	s.registerImportRoutes()
+	s.registerStructureRoutes()
 
 	// Serve embedded SPA for all non-API routes (returns minimal login view when unauthenticated).
 	spa := newSPAHandler()

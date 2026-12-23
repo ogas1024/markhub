@@ -9,18 +9,17 @@
 
 ### 首要任务（默认执行）
 
-- **#1 `S4a`（Issue `#4`）** — 结构即代码 YAML、Dry-run 变更计划与自动结构快照回滚
-  - 分支：`feat/s4a-structure-snapshots` · 验收：`A06`、`A07` · 依赖：`S2a`（已满足）
+- **#1 `S4b`（Issue `#8`）** — 外部 Agent 双端入口（远程 `markhub` CLI + 官方 Go MCP Server）
+  - 分支：`feat/s4b-cli-mcp` · 验收：`A06`、`A07`（端到端） · 依赖：`S4a`、`S2b`（已满足）
 
 ### 其他已解锁（可指定执行或并行）
 
-- 暂无（`S4a` 合并后将同时解锁 `S4b` 与 `S5a`）
+- **`S5a`（Issue `#5`）** — 版本化全量导出恢复、坚果云 WebDAV 自动备份与设置 API
+  - 分支：`feat/s5a-backup-settings` · 验收：`A08` · 依赖：`S2b`、`S4a`（已满足）
 
 ### 后续待解锁队列（M1）
 
-1. **`S4b`（Issue `#8`）** — 远程 `markhub` CLI + 官方 Go MCP Server（待 `S4a` 合并）
-2. **`S5a`（Issue `#5`）** — 版本化全量导出恢复 + 坚果云 WebDAV 自动备份 + 设置 API（待 `S4a` 合并）
-3. **`S5b`（Issue `#9`）** — 优雅 React Web 主工作台、`/plans/:id` 与设置页（待 `S4a` + `S5a` 合并，完成后即达成 **M1 `v0.1.0`**）
+1. **`S5b`（Issue `#9`）** — 优雅 React Web 主工作台、`/plans/:id` 与设置页（待 `S5a` 合并，完成后即达成 **M1 `v0.1.0`**）
 
 ### 已完成
 
@@ -30,6 +29,7 @@
 | **S2a** | `#2` | `#21` | 共享 `url-rules.json`（Go/TS 一致性）、Folder/双语 Tag/Item/Tombstone CRUD、`reclassify` |
 | **S2b** | `#7` | `#22` | 混合中文检索高亮（FTS5 trigram + 1–2 字回退）、防 SSRF 代理客户端、异步队列、纯 Go WebP 封面缓存 |
 | **S3** | `#3` | `#24` | 幂等导入引擎（墓碑拦截、凭据加密与清理、原分组一次性转草稿标签）+ Raindrop API/导出 + GitHub GraphQL（16KB README）+ B 站统一 JSON |
+| **S4a** | `#4` | `#25` | `Guide` + NDJSON 紧凑摘要 + `structure.yaml` 严格校验/Dry-run 变更计划 + 自动 gzipped 结构快照回滚 + 安全轻量批量更新 |
 
 ---
 
@@ -121,9 +121,9 @@ flowchart LR
 
 ---
 
-### 会话 4 — S4a：结构即代码 YAML、Dry-run 变更计划与自动结构快照回滚
+### [已完成] 会话 4 — S4a：结构即代码 YAML、Dry-run 变更计划与自动结构快照回滚
 
-- **GitHub Issue**：`#4` · **分支**：`feat/s4a-structure-snapshots` · **前置**：`S2a (#2)` 已合并
+- **GitHub Issue**：`#4`（PR `#25`） · **分支**：`feat/s4a-structure-snapshots` · **前置**：`S2a (#2)` 已合并
 - **交付范围**：
   1. `Guide` 读写（`GET / PUT /api/v1/guide`）与全库紧凑摘要导出（`GET /api/v1/export/digest` NDJSON，支持按文件夹/Inbox/平台/标签筛选）。
   2. `internal/core/structure.go`：
