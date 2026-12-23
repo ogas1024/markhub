@@ -1044,6 +1044,349 @@
         },
         "type": "object"
       },
+      "ExportFolderDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_private": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": "string"
+          },
+          "sort_order": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "sort_order",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "ExportItemDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "ai_summary": {
+            "type": "string"
+          },
+          "canonical_key": {
+            "type": "string"
+          },
+          "capture_channel": {
+            "enum": [
+              "web",
+              "extension",
+              "import",
+              "tg_bot",
+              "api"
+            ],
+            "type": "string"
+          },
+          "content_hash": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deleted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "external_id": {
+            "type": "string"
+          },
+          "folder_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "keywords": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "video",
+              "repo",
+              "account",
+              "link"
+            ],
+            "type": "string"
+          },
+          "meta_json": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "original_title": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "source_created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "tag_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "thumbnail_path": {
+            "type": "string"
+          },
+          "thumbnail_source_url": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "url",
+          "canonical_key",
+          "platform",
+          "kind",
+          "title",
+          "original_title",
+          "capture_channel",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "ExportSmartListDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": "string"
+          },
+          "query_ast_json": {
+            "type": "string"
+          },
+          "sort_by": {
+            "type": "string"
+          },
+          "sort_dir": {
+            "type": "string"
+          },
+          "sort_order": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "view_mode": {
+            "enum": [
+              "list",
+              "card",
+              "table"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "query_ast_json",
+          "view_mode",
+          "sort_by",
+          "sort_dir",
+          "sort_order",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "ExportStructureSnapshotDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "guide_markdown": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "payload_gzip": {
+            "contentEncoding": "base64",
+            "type": "string"
+          },
+          "plan_id": {
+            "type": "string"
+          },
+          "stats": {
+            "$ref": "#/components/schemas/SnapshotStatsDTO"
+          },
+          "structure_version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "trigger": {
+            "enum": [
+              "plan_apply",
+              "manual",
+              "pre_rollback"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "trigger",
+          "structure_version",
+          "payload_gzip",
+          "stats",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "ExportTagDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name_en": {
+            "type": "string"
+          },
+          "name_zh": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "formal",
+              "draft"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name_en",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "ExportTombstoneDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "canonical_key": {
+            "type": "string"
+          },
+          "deleted_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "external_id": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "platform": {
+            "type": "string"
+          },
+          "title_snapshot": {
+            "type": "string"
+          },
+          "url_snapshot": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "canonical_key",
+          "platform",
+          "title_snapshot",
+          "url_snapshot",
+          "deleted_at"
+        ],
+        "type": "object"
+      },
       "FolderChangeDTO": {
         "additionalProperties": false,
         "properties": {
@@ -1202,6 +1545,94 @@
         ],
         "type": "object"
       },
+      "FullExportDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/FullExportDTO.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "exported_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/ExportFolderDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "guide": {
+            "$ref": "#/components/schemas/GuideExportDTO"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ExportItemDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "schema_version": {
+            "format": "int64",
+            "minimum": 1,
+            "type": "integer"
+          },
+          "smartlists": {
+            "items": {
+              "$ref": "#/components/schemas/ExportSmartListDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "structure_snapshots": {
+            "items": {
+              "$ref": "#/components/schemas/ExportStructureSnapshotDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "structure_version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/ExportTagDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tombstones": {
+            "items": {
+              "$ref": "#/components/schemas/ExportTombstoneDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "schema_version"
+        ],
+        "type": "object"
+      },
       "GuideDTO": {
         "additionalProperties": false,
         "properties": {
@@ -1214,6 +1645,22 @@
             "readOnly": true,
             "type": "string"
           },
+          "markdown": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "markdown"
+        ],
+        "type": "object"
+      },
+      "GuideExportDTO": {
+        "additionalProperties": false,
+        "properties": {
           "markdown": {
             "type": "string"
           },
@@ -2209,6 +2656,65 @@
         ],
         "type": "object"
       },
+      "ListWebDAVBackupHistoryOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/ListWebDAVBackupHistoryOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "cron": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "next_run_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "offset": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "retention_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/WebDAVBackupRunDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "runs",
+          "total",
+          "limit",
+          "offset",
+          "enabled",
+          "cron",
+          "retention_count"
+        ],
+        "type": "object"
+      },
       "LoginInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -2657,6 +3163,104 @@
         ],
         "type": "object"
       },
+      "ProxyConfigDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "default_url": {
+            "description": "Fallback outbound proxy URL (http/https/socks5/socks5h or direct).",
+            "type": "string"
+          },
+          "no_proxy": {
+            "description": "Hostnames or domain suffixes that bypass outbound proxy.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "scopes": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Per-scope proxy overrides (keys: default, thumbnail, github, raindrop, ai, webdav, short_link, telegram).",
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "RestoreReportDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/RestoreReportDTO.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "folders_restored": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "guide_restored": {
+            "type": "boolean"
+          },
+          "items_restored": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "schema_version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "search_indexed": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "smartlists_restored": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "snapshots_restored": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "structure_version": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tags_restored": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tombstones_restored": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "trashed_items_restored": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "schema_version",
+          "structure_version",
+          "folders_restored",
+          "tags_restored",
+          "items_restored",
+          "trashed_items_restored",
+          "smartlists_restored",
+          "snapshots_restored",
+          "tombstones_restored",
+          "search_indexed",
+          "guide_restored"
+        ],
+        "type": "object"
+      },
       "RestoreSnapshotInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -2762,6 +3366,35 @@
         "required": [
           "field",
           "snippet"
+        ],
+        "type": "object"
+      },
+      "SettingsDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/SettingsDTO.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "proxy": {
+            "$ref": "#/components/schemas/ProxyConfigDTO"
+          },
+          "ui": {
+            "$ref": "#/components/schemas/UIPrefsDTO"
+          },
+          "webdav": {
+            "$ref": "#/components/schemas/WebDAVSettingsDTO"
+          }
+        },
+        "required": [
+          "proxy",
+          "webdav",
+          "ui"
         ],
         "type": "object"
       },
@@ -3230,6 +3863,40 @@
         ],
         "type": "object"
       },
+      "UIPrefsDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "enum": [
+              "system",
+              "zh-CN",
+              "en"
+            ],
+            "type": "string"
+          },
+          "tag_display": {
+            "enum": [
+              "en",
+              "zh"
+            ],
+            "type": "string"
+          },
+          "theme": {
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "tag_display",
+          "theme"
+        ],
+        "type": "object"
+      },
       "UpdateFolderInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3377,6 +4044,30 @@
         },
         "type": "object"
       },
+      "UpdateSettingsInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/UpdateSettingsInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "proxy": {
+            "$ref": "#/components/schemas/ProxyConfigDTO"
+          },
+          "ui": {
+            "$ref": "#/components/schemas/UpdateUIPrefsDTO"
+          },
+          "webdav": {
+            "$ref": "#/components/schemas/UpdateWebDAVSettingsDTO"
+          }
+        },
+        "type": "object"
+      },
       "UpdateTagInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3422,6 +4113,266 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "UpdateUIPrefsDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "language": {
+            "enum": [
+              "system",
+              "zh-CN",
+              "en"
+            ],
+            "type": "string"
+          },
+          "tag_display": {
+            "enum": [
+              "en",
+              "zh"
+            ],
+            "type": "string"
+          },
+          "theme": {
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateWebDAVSettingsDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "clear_password": {
+            "description": "Set true to clear the stored WebDAV password.",
+            "type": "boolean"
+          },
+          "cron": {
+            "description": "Standard 5-field cron schedule expression (defaults to 0 4 * * *).",
+            "maxLength": 64,
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "password": {
+            "description": "Optional WebDAV app password. Omit or leave empty to keep the existing stored password.",
+            "maxLength": 512,
+            "type": "string"
+          },
+          "remote_path": {
+            "maxLength": 512,
+            "type": "string"
+          },
+          "retention_count": {
+            "format": "int64",
+            "maximum": 365,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "url": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "username": {
+            "maxLength": 256,
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "url",
+          "username",
+          "remote_path"
+        ],
+        "type": "object"
+      },
+      "WebDAVBackupResultDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "completed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "db_size_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "duration_ms": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "export_json_size_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "folder_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "item_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "pruned_files": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "remote_path": {
+            "type": "string"
+          },
+          "retained_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "size_bytes": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "snapshot_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tag_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "tombstone_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "trigger": {
+            "enum": [
+              "manual",
+              "scheduled"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "trigger"
+        ],
+        "type": "object"
+      },
+      "WebDAVBackupRunDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/WebDAVBackupRunDTO.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "attempts": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "max_attempts": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "result": {
+            "$ref": "#/components/schemas/WebDAVBackupResultDTO"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "running",
+              "done",
+              "failed"
+            ],
+            "type": "string"
+          },
+          "trigger": {
+            "enum": [
+              "manual",
+              "scheduled"
+            ],
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "trigger",
+          "attempts",
+          "max_attempts",
+          "result",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "WebDAVSettingsDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "cron": {
+            "description": "Standard 5-field cron schedule expression (e.g. 0 4 * * *).",
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "next_run_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "password_set": {
+            "description": "Indicates whether a WebDAV password is stored (plaintext password is never returned).",
+            "type": "boolean"
+          },
+          "remote_path": {
+            "type": "string"
+          },
+          "retention_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "enabled",
+          "url",
+          "username",
+          "password_set",
+          "remote_path",
+          "cron",
+          "retention_count"
+        ],
         "type": "object"
       }
     },
@@ -3755,6 +4706,103 @@
         ]
       }
     },
+    "/api/v1/backups/webdav/history": {
+      "get": {
+        "operationId": "listWebDAVBackupHistory",
+        "parameters": [
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 20,
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListWebDAVBackupHistoryOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "List WebDAV backup execution history and current schedule status (Web session only)",
+        "tags": [
+          "Backups"
+        ]
+      }
+    },
+    "/api/v1/backups/webdav/run": {
+      "post": {
+        "operationId": "runWebDAVBackup",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WebDAVBackupRunDTO"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Trigger a manual WebDAV backup job immediately (Web session only)",
+        "tags": [
+          "Backups"
+        ]
+      }
+    },
     "/api/v1/export/digest": {
       "get": {
         "operationId": "exportDigest",
@@ -3860,6 +4908,85 @@
         "summary": "Export compact library digest as NDJSON (filterable by Folder, Inbox, Platform, Kind, or Tag)",
         "tags": [
           "Structure"
+        ]
+      }
+    },
+    "/api/v1/export/full": {
+      "get": {
+        "operationId": "exportFull",
+        "parameters": [
+          {
+            "description": "Export format: json (versioned full export), html (Netscape bookmarks), or csv.",
+            "explode": false,
+            "in": "query",
+            "name": "format",
+            "schema": {
+              "default": "json",
+              "description": "Export format: json (versioned full export), html (Netscape bookmarks), or csv.",
+              "enum": [
+                "json",
+                "html",
+                "csv"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Portable library export payload in JSON, HTML, or CSV format",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Content-Type": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Export full library as versioned JSON (excluding sessions/tokens/secrets), Netscape HTML bookmarks, or CSV",
+        "tags": [
+          "Backups"
         ]
       }
     },
@@ -4262,6 +5389,52 @@
         "summary": "Update the personal Markdown organization Guide",
         "tags": [
           "Structure"
+        ]
+      }
+    },
+    "/api/v1/import/restore": {
+      "post": {
+        "operationId": "restoreFullExport",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FullExportDTO"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreReportDTO"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Atomically restore a versioned FullExport JSON into an empty library and rebuild search indexes (Web session only)",
+        "tags": [
+          "Backups"
         ]
       }
     },
@@ -5447,6 +6620,86 @@
         "summary": "Discard a pending PendingPlan without modifying the library",
         "tags": [
           "Plans"
+        ]
+      }
+    },
+    "/api/v1/settings": {
+      "get": {
+        "operationId": "getSettings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsDTO"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Read system settings (outbound proxy, masked WebDAV backup config, UI preferences; Web session only)",
+        "tags": [
+          "Settings"
+        ]
+      },
+      "put": {
+        "operationId": "updateSettings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSettingsInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingsDTO"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Update outbound proxy, encrypted WebDAV backup schedule/credentials, or UI preferences (Web session only)",
+        "tags": [
+          "Settings"
         ]
       }
     },

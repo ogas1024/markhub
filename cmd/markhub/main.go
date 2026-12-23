@@ -21,6 +21,7 @@ import (
 	"github.com/ogas1024/markhub/internal/adapter/proxyhttp"
 	"github.com/ogas1024/markhub/internal/adapter/raindrop"
 	"github.com/ogas1024/markhub/internal/adapter/thumbnail"
+	"github.com/ogas1024/markhub/internal/adapter/webdav"
 	"github.com/ogas1024/markhub/internal/core"
 	"github.com/ogas1024/markhub/internal/domain"
 	"github.com/ogas1024/markhub/internal/store"
@@ -113,6 +114,12 @@ func runServe(args []string) error {
 	})
 	defer outboundHTTP.CloseIdleConnections()
 
+	webdavHTTP := proxyhttp.New(proxyhttp.Options{
+		ConfigProvider: st.GetProxyConfig,
+		Timeout:        2 * time.Minute,
+	})
+	defer webdavHTTP.CloseIdleConnections()
+
 	thumbSvc, err := thumbnail.New(thumbnail.Options{
 		Dir:  filepath.Join(*dataDir, "thumbnails"),
 		HTTP: outboundHTTP,
@@ -144,6 +151,12 @@ func runServe(args []string) error {
 		Bilibili:         bilibili.New(),
 	})
 	structSvc := core.NewStructure(st, core.StructureOptions{})
+	backupSvc := core.NewBackup(st, core.BackupOptions{
+		Cipher:    box,
+		WebDAV:    webdav.New(webdav.Options{HTTP: webdavHTTP}),
+		Jobs:      jobWorker,
+		Scheduler: jobWorker,
+	})
 
 	jobWorker.Register(domain.JobKindFetchThumbnail, func(jobCtx context.Context, job domain.Job) (string, error) {
 		var payload domain.FetchThumbnailPayload
@@ -159,6 +172,11 @@ func runServe(args []string) error {
 	} {
 		jobWorker.Register(importKind, imp.ProcessImportJob)
 	}
+	jobWorker.Register(domain.JobKindBackupWebDAV, backupSvc.ProcessWebDAVBackupJob)
+	jobWorker.RegisterCron("webdav_backup", backupSvc.WebDAVCronSpec, func(cronCtx context.Context, scheduledAt time.Time) error {
+		_, err := backupSvc.EnqueueScheduledWebDAVBackup(cronCtx, scheduledAt)
+		return err
+	})
 	if err := jobWorker.Start(ctx); err != nil {
 		return fmt.Errorf("start background worker: %w", err)
 	}
@@ -187,6 +205,7 @@ func runServe(args []string) error {
 		TrustProxy:   *trustProxy,
 		Importer:     imp,
 		Structure:    structSvc,
+		Backup:       backupSvc,
 		MCPHandler:   mcpHandler,
 	})
 

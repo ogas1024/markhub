@@ -3,6 +3,7 @@ package crypto_test
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"testing"
 
 	"github.com/ogas1024/markhub/internal/adapter/crypto"
@@ -64,5 +65,11 @@ func TestSecretBoxRoundTripAndTamperDetection(t *testing.T) {
 	otherBox, _ := crypto.NewSecretBox(otherKey)
 	if _, err := otherBox.Decrypt(ct1); err == nil {
 		t.Fatal("expected error when decrypting with wrong key")
+	}
+
+	// Oversized plaintext rejected to prevent allocation overflow / abuse
+	oversized := make([]byte, (1<<20)+1)
+	if _, err := box.Encrypt(oversized); !errors.Is(err, crypto.ErrPlaintextTooLarge) {
+		t.Fatalf("expected ErrPlaintextTooLarge, got %v", err)
 	}
 }

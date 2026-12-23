@@ -30,6 +30,8 @@ const (
 	JobKindImportGitHub = "import_github"
 	// JobKindImportBilibili executes an idempotent Bilibili unified JSON import.
 	JobKindImportBilibili = "import_bilibili"
+	// JobKindBackupWebDAV executes an online SQLite + full JSON backup archive upload and retention prune via WebDAV.
+	JobKindBackupWebDAV = "backup_webdav" //nolint:gosec // Job kind identifier, not a credential.
 )
 
 // IsImportJobKind reports whether kind is one of the supported platform import job kinds.

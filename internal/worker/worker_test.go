@@ -236,3 +236,91 @@ func TestWorkerAsyncProcessingDedupCrashRecoveryAndGracefulStop(t *testing.T) {
 		t.Fatalf("expected recovered job done, got %+v err=%v", recAfter, err)
 	}
 }
+
+func TestWorkerDynamicCronSchedulingAndReload(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := openTestStore(t)
+
+	var (
+		mu      sync.Mutex
+		now     = time.Date(2026, 12, 23, 3, 55, 0, 0, time.UTC)
+		enabled = true
+		expr    = "0 4 * * *"
+		firedAt []time.Time
+	)
+	getNow := func() time.Time {
+		mu.Lock()
+		defer mu.Unlock()
+		return now
+	}
+	advance := func(d time.Duration) {
+		mu.Lock()
+		now = now.Add(d)
+		mu.Unlock()
+	}
+
+	r := worker.New(st, worker.Options{
+		CronLocation: time.UTC,
+		Now:          getNow,
+	})
+	r.RegisterCron("webdav_backup", func(_ context.Context) (bool, string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return enabled, expr, nil
+	}, func(_ context.Context, scheduledAt time.Time) error {
+		mu.Lock()
+		firedAt = append(firedAt, scheduledAt)
+		mu.Unlock()
+		return nil
+	})
+
+	// Initial tick at 03:55 sets nextRun=04:00 without firing.
+	if n, _ := r.TickSchedules(ctx); n != 0 {
+		t.Fatalf("expected 0 fired at 03:55, got %d", n)
+	}
+	// Still 03:59 -> no fire.
+	advance(4 * time.Minute)
+	if n, _ := r.TickSchedules(ctx); n != 0 {
+		t.Fatalf("expected 0 fired at 03:59, got %d", n)
+	}
+	// Reach 04:00 -> fires once.
+	advance(1 * time.Minute)
+	if n, _ := r.TickSchedules(ctx); n != 1 {
+		t.Fatalf("expected 1 fired at 04:00, got %d", n)
+	}
+	// Re-tick at 04:00:30 -> must not double fire.
+	advance(30 * time.Second)
+	if n, _ := r.TickSchedules(ctx); n != 0 {
+		t.Fatalf("expected 0 fired at 04:00:30, got %d", n)
+	}
+
+	// Dynamically change cron to 04:15 at 04:01 -> recomputes nextRun to 04:15 and fires when reached.
+	advance(30 * time.Second) // 04:01
+	mu.Lock()
+	expr = "15 4 * * *"
+	mu.Unlock()
+	r.ReloadSchedules()
+	if n, _ := r.TickSchedules(ctx); n != 0 {
+		t.Fatalf("expected 0 fired immediately after changing cron to 04:15, got %d", n)
+	}
+	advance(14 * time.Minute) // 04:15
+	if n, _ := r.TickSchedules(ctx); n != 1 {
+		t.Fatalf("expected 1 fired at 04:15 after dynamic reload, got %d", n)
+	}
+
+	// Disable schedule -> must not fire even after advancing 24h.
+	mu.Lock()
+	enabled = false
+	mu.Unlock()
+	advance(24 * time.Hour)
+	if n, _ := r.TickSchedules(ctx); n != 0 {
+		t.Fatalf("expected 0 fired when disabled, got %d", n)
+	}
+
+	if len(firedAt) != 2 ||
+		!firedAt[0].Equal(time.Date(2026, 12, 23, 4, 0, 0, 0, time.UTC)) ||
+		!firedAt[1].Equal(time.Date(2026, 12, 23, 4, 15, 0, 0, time.UTC)) {
+		t.Fatalf("unexpected fired timestamps: %v", firedAt)
+	}
+}
