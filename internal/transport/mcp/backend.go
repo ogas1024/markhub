@@ -31,22 +31,6 @@ func requestBaseURLFromCtx(ctx context.Context) string {
 	return v
 }
 
-// Backend is the thin seam shared by both in-process /mcp (core) and local --stdio (remote REST).
-type Backend interface {
-	GetGuide(ctx context.Context) (GuideOutput, error)
-	UpdateGuide(ctx context.Context, markdown string) (GuideOutput, error)
-	ExportLibraryDigest(ctx context.Context, in ExportDigestInput) (ExportDigestOutput, error)
-	ExportStructureYAML(ctx context.Context, includeItems bool) (ExportStructureOutput, error)
-	SearchItems(ctx context.Context, in SearchItemsInput) (SearchItemsOutput, error)
-	GetItemDetail(ctx context.Context, itemID string) (ItemDetailOutput, error)
-	ListDraftTags(ctx context.Context, in ListDraftTagsInput) (ListDraftTagsOutput, error)
-	ProposeStructurePlan(ctx context.Context, in ProposePlanInput) (ProposePlanOutput, cli.PendingPlan, error)
-	ApplyPlan(ctx context.Context, planID string) (ApplyPlanOutput, error)
-	ListSnapshots(ctx context.Context, limit, offset int) (ListSnapshotsOutput, error)
-	RestoreSnapshot(ctx context.Context, in RestoreSnapshotInput) (RestoreSnapshotOutput, error)
-	BatchUpdateItems(ctx context.Context, in BatchUpdateResolvedInput) (BatchUpdateOutput, error)
-}
-
 // ---------- Tool Input & Output Types ----------
 
 type EmptyInput struct{}

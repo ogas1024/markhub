@@ -146,7 +146,7 @@ flowchart LR
      - `markhub snapshots list|diff|restore` / `markhub tags list --draft` / `markhub search <query>`
   2. `internal/transport/mcp`：引入官方 `github.com/modelcontextprotocol/go-sdk/mcp`，暴露架构文档 §6.3 的 **10 个高杠杆深度工具**：
      - 在 `markhub serve` 挂载受 Bearer Token 鉴权的远程 Streamable HTTP `/mcp`；
-     - 提供本机 `markhub mcp --stdio` 桥接模式（通过 HTTPS 调远程 VPS，兼容任何本地 Stdio MCP 客户端）；
+     - 提供本机 `markhub mcp --stdio` 桥接模式（通过 HTTPS 透明桥接远程 VPS `/mcp`，兼容任何本地 Stdio MCP 客户端且工具定义单一真源）；
      - 严格校验 `read_only` Token 拒绝写工具调用。
   3. 补充 CLI 与 MCP 端到端测试（验证 `read_only` / `read_write` 权限隔离与完整重构链路），更新 `README.md` 中的外部 Agent 接入示例。
 

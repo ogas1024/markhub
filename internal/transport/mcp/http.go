@@ -21,10 +21,10 @@ type HTTPOptions struct {
 
 // NewHTTPHandler constructs a Bearer-Token-authenticated Streamable HTTP MCP handler suitable for mounting at /mcp.
 func NewHTTPHandler(auth *core.Auth, lib *core.Library, structure *core.Structure, opts HTTPOptions) http.Handler {
-	backend := NewCoreBackend(lib, structure, opts.PublicURL)
-	srv := NewServer(backend, ServerOptions{
-		Version: opts.Version,
-		Logger:  opts.Logger,
+	srv := NewServer(lib, structure, ServerOptions{
+		PublicURL: opts.PublicURL,
+		Version:   opts.Version,
+		Logger:    opts.Logger,
 	})
 
 	streamable := sdkmcp.NewStreamableHTTPHandler(func(_ *http.Request) *sdkmcp.Server {

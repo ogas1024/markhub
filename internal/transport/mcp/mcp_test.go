@@ -19,7 +19,6 @@ import (
 	"github.com/ogas1024/markhub/internal/core"
 	"github.com/ogas1024/markhub/internal/domain"
 	"github.com/ogas1024/markhub/internal/store"
-	"github.com/ogas1024/markhub/internal/transport/cli"
 	"github.com/ogas1024/markhub/internal/transport/httpapi"
 	mcptransport "github.com/ogas1024/markhub/internal/transport/mcp"
 )
@@ -186,25 +185,23 @@ func connectStreamableMCP(t *testing.T, endpoint, token, customHost string) *sdk
 
 func connectStdioBridgeMCP(t *testing.T, serverURL, token string) *sdkmcp.ClientSession {
 	t.Helper()
-	apiClient, err := cli.NewClient(cli.ClientConfig{
-		BaseURL: serverURL,
-		Token:   token,
-	})
-	if err != nil {
-		t.Fatalf("cli.NewClient: %v", err)
-	}
 
-	// Wire an in-process io.Pipe pair simulating stdin/stdout for `markhub mcp --stdio`.
+	// Wire an in-process io.Pipe pair simulating stdin/stdout for `markhub mcp --stdio`
+	// bridging transparently to the remote Streamable HTTP /mcp endpoint.
 	c2sReader, c2sWriter := io.Pipe()
 	s2cReader, s2cWriter := io.Pipe()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	srvDone := make(chan error, 1)
+	bridgeDone := make(chan error, 1)
 	go func() {
-		srvDone <- mcptransport.RunTransport(ctx, mcptransport.NewRemoteBackend(apiClient), &sdkmcp.IOTransport{
+		bridgeDone <- mcptransport.BridgeTransports(ctx, &sdkmcp.IOTransport{
 			Reader: c2sReader,
 			Writer: s2cWriter,
-		}, mcptransport.ServerOptions{Version: "0.1.0-test"})
+		}, mcptransport.BridgeConfig{
+			BaseURL:   serverURL,
+			Token:     token,
+			UserAgent: "markhub-mcp-stdio/test",
+		})
 	}()
 
 	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "test-stdio-agent", Version: "1.0.0"}, nil)
@@ -214,14 +211,17 @@ func connectStdioBridgeMCP(t *testing.T, serverURL, token string) *sdkmcp.Client
 	}, nil)
 	if err != nil {
 		cancel()
-		t.Fatalf("Connect stdio bridge MCP: %v", err)
+		_ = c2sWriter.Close()
+		_ = s2cReader.Close()
+		bridgeErr := <-bridgeDone
+		t.Fatalf("Connect stdio bridge MCP: %v (bridgeErr=%v)", err, bridgeErr)
 	}
 	t.Cleanup(func() {
 		_ = session.Close()
 		cancel()
 		_ = c2sWriter.Close()
 		_ = s2cReader.Close()
-		if runErr := <-srvDone; runErr != nil && ctx.Err() == nil {
+		if runErr := <-bridgeDone; runErr != nil && ctx.Err() == nil {
 			t.Errorf("stdio bridge exited unexpectedly: %v", runErr)
 		}
 	})
@@ -404,6 +404,58 @@ func TestStreamableHTTPMCPConcurrentPrincipalIsolation(t *testing.T) {
 	}
 	if !sawSamples {
 		t.Fatalf("expected default sample_limit to populate sample_items, got %+v", defOut)
+	}
+}
+
+func TestStdioBridgeConfigAndAuthFailure(t *testing.T) {
+	t.Parallel()
+	env := setupMCPTestEnv(t, "https://markhub.ogas.host")
+
+	// Endpoint resolution handles both root URL and explicit /mcp URL.
+	if got, err := mcptransport.ResolveEndpoint("https://markhub.ogas.host/"); err != nil || got != "https://markhub.ogas.host/mcp" {
+		t.Fatalf("ResolveEndpoint root: got %q err=%v", got, err)
+	}
+	if got, err := mcptransport.ResolveEndpoint("https://markhub.ogas.host/mcp"); err != nil || got != "https://markhub.ogas.host/mcp" {
+		t.Fatalf("ResolveEndpoint /mcp: got %q err=%v", got, err)
+	}
+	if _, err := mcptransport.ResolveEndpoint("ftp://invalid"); err == nil {
+		t.Fatal("expected error for non-http URL")
+	}
+
+	// Missing URL or token fails fast before blocking on stdio.
+	c2sR, c2sW := io.Pipe()
+	s2cR, s2cW := io.Pipe()
+	defer func() {
+		_ = c2sR.Close()
+		_ = c2sW.Close()
+		_ = s2cR.Close()
+		_ = s2cW.Close()
+	}()
+	if err := mcptransport.BridgeTransports(context.Background(), &sdkmcp.IOTransport{Reader: c2sR, Writer: s2cW}, mcptransport.BridgeConfig{BaseURL: env.server.URL}); err == nil {
+		t.Fatal("expected error when token is missing")
+	}
+
+	// Invalid Bearer token surfaces failure promptly instead of hanging.
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	bridgeErrCh := make(chan error, 1)
+	go func() {
+		bridgeErrCh <- mcptransport.BridgeTransports(ctx, &sdkmcp.IOTransport{
+			Reader: c2sR,
+			Writer: s2cW,
+		}, mcptransport.BridgeConfig{
+			BaseURL: env.server.URL,
+			Token:   "mh_invalid_token",
+		})
+	}()
+
+	client := sdkmcp.NewClient(&sdkmcp.Implementation{Name: "bad-token-agent", Version: "1.0.0"}, nil)
+	if _, err := client.Connect(ctx, &sdkmcp.IOTransport{Reader: s2cR, Writer: c2sW}, nil); err == nil {
+		t.Fatal("expected stdio bridge connect to fail with invalid token")
+	}
+	_ = c2sW.Close()
+	if err := <-bridgeErrCh; err == nil || !strings.Contains(strings.ToLower(err.Error()), "unauthorized") {
+		t.Fatalf("expected bridge to report Unauthorized auth failure, got %v", err)
 	}
 }
 

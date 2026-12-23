@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	sdkmcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/ogas1024/markhub/internal/core"
 	"github.com/ogas1024/markhub/internal/transport/cli"
 )
 
@@ -23,12 +24,14 @@ Safety redlines: MCP tools never hard-delete (purge) Items, never overwrite pers
 
 // ServerOptions configures the MarkHub MCP Server instance.
 type ServerOptions struct {
-	Version string
-	Logger  *slog.Logger
+	PublicURL string
+	Version   string
+	Logger    *slog.Logger
 }
 
-// NewServer constructs an official go-sdk MCP Server exposing MarkHub's high-leverage Agent tools.
-func NewServer(backend Backend, opts ServerOptions) *sdkmcp.Server {
+// NewServer constructs an official go-sdk MCP Server backed directly by internal/core.
+func NewServer(lib *core.Library, structure *core.Structure, opts ServerOptions) *sdkmcp.Server {
+	backend := newCoreBackend(lib, structure, opts.PublicURL)
 	ver := strings.TrimSpace(opts.Version)
 	if ver == "" {
 		ver = "dev"
@@ -256,18 +259,6 @@ func NewServer(backend Backend, opts ServerOptions) *sdkmcp.Server {
 	})
 
 	return srv
-}
-
-// RunStdio runs the local MCP stdio bridge backed by a remote MarkHub REST client.
-func RunStdio(ctx context.Context, client *cli.Client, opts ServerOptions) error {
-	srv := NewServer(NewRemoteBackend(client), opts)
-	return srv.Run(ctx, &sdkmcp.StdioTransport{})
-}
-
-// RunTransport connects an MCP Server backed by backend to an arbitrary go-sdk Transport.
-func RunTransport(ctx context.Context, backend Backend, transport sdkmcp.Transport, opts ServerOptions) error {
-	srv := NewServer(backend, opts)
-	return srv.Run(ctx, transport)
 }
 
 var allowedBatchArgKeys = map[string]struct{}{
