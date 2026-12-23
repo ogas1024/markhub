@@ -122,6 +122,7 @@ func runServe(args []string) error {
 		GitHub:           ghadapter.New(ghadapter.Options{HTTP: outboundHTTP}),
 		Bilibili:         bilibili.New(),
 	})
+	structSvc := core.NewStructure(st, core.StructureOptions{})
 
 	jobWorker.Register(domain.JobKindFetchThumbnail, func(jobCtx context.Context, job domain.Job) (string, error) {
 		var payload domain.FetchThumbnailPayload
@@ -158,6 +159,7 @@ func runServe(args []string) error {
 		SecureCookie: secureCookie,
 		TrustProxy:   *trustProxy,
 		Importer:     imp,
+		Structure:    structSvc,
 	})
 
 	httpSrv := &http.Server{
