@@ -51,7 +51,7 @@ flowchart LR
 **关键拓扑决策**：
 1. **单二进制多角色**：同一个 `markhub` Go 二进制支持：
    - `markhub serve`（VPS 容器入口）：启动 Web UI、REST API `/api/v1/*`、远程 Streamable HTTP MCP `/mcp` 及进程内 `worker`。
-   - `markhub <subcommand>` & `markhub mcp --stdio`（本机运行）：通过 `MARKHUB_URL` + `MARKHUB_TOKEN` 调用 VPS 的 REST API，让本机任何只支持 stdio MCP 或终端命令的外部 Agent 无缝操控远程库。
+   - `markhub <subcommand>` & `markhub mcp --stdio`（本机运行）：通过 `MARKHUB_URL` + `MARKHUB_TOKEN` 分别调用 VPS 的 REST `/api/v1/*` 与透传桥接远程 Streamable HTTP `/mcp`，所有业务逻辑与 MCP 工具定义单一真源驻留在 VPS `internal/core`，本机任何只支持 stdio MCP 或终端命令的外部 Agent 均可零漂移操控远程库。
    - `markhub admin reset-password` / `markhub admin reclassify`（容器内运维命令）：直连本地 SQLite 执行运维任务。
 2. **端口与反代**：Docker Compose 仅绑定 `127.0.0.1:8080:8080`，由你现有的 Caddy 反代至 `markhub.ogas.host:443`（不内置第二个 Caddy）。
 

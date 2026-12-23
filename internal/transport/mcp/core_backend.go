@@ -12,23 +12,22 @@ import (
 	"github.com/ogas1024/markhub/internal/transport/cli"
 )
 
-// CoreBackend executes MCP tools directly against in-process core services.
-type CoreBackend struct {
+// coreBackend executes MCP tools directly against in-process core services.
+type coreBackend struct {
 	lib       *core.Library
 	structure *core.Structure
 	publicURL string
 }
 
-// NewCoreBackend returns an in-process MCP Backend backed by core.Library and core.Structure.
-func NewCoreBackend(lib *core.Library, structure *core.Structure, publicURL string) *CoreBackend {
-	return &CoreBackend{
+func newCoreBackend(lib *core.Library, structure *core.Structure, publicURL string) *coreBackend {
+	return &coreBackend{
 		lib:       lib,
 		structure: structure,
 		publicURL: strings.TrimRight(strings.TrimSpace(publicURL), "/"),
 	}
 }
 
-func (b *CoreBackend) requireRead(ctx context.Context) (domain.Principal, error) {
+func (b *coreBackend) requireRead(ctx context.Context) (domain.Principal, error) {
 	p, ok := principalFromCtx(ctx)
 	if !ok || !p.CanRead() {
 		return domain.Principal{}, errors.New("unauthorized: valid API token required")
@@ -36,7 +35,7 @@ func (b *CoreBackend) requireRead(ctx context.Context) (domain.Principal, error)
 	return p, nil
 }
 
-func (b *CoreBackend) requireWrite(ctx context.Context, tool string) (domain.Principal, error) {
+func (b *coreBackend) requireWrite(ctx context.Context, tool string) (domain.Principal, error) {
 	p, ok := principalFromCtx(ctx)
 	if !ok || !p.CanRead() {
 		return domain.Principal{}, errors.New("unauthorized: valid API token required")
@@ -47,14 +46,14 @@ func (b *CoreBackend) requireWrite(ctx context.Context, tool string) (domain.Pri
 	return p, nil
 }
 
-func (b *CoreBackend) baseURLForCtx(ctx context.Context) string {
+func (b *coreBackend) baseURLForCtx(ctx context.Context) string {
 	if b.publicURL != "" {
 		return b.publicURL
 	}
 	return requestBaseURLFromCtx(ctx)
 }
 
-func (b *CoreBackend) GetGuide(ctx context.Context) (GuideOutput, error) {
+func (b *coreBackend) GetGuide(ctx context.Context) (GuideOutput, error) {
 	p, err := b.requireRead(ctx)
 	if err != nil {
 		return GuideOutput{}, err
@@ -66,7 +65,7 @@ func (b *CoreBackend) GetGuide(ctx context.Context) (GuideOutput, error) {
 	return GuideOutput{Markdown: g.Markdown, UpdatedAt: g.UpdatedAt}, nil
 }
 
-func (b *CoreBackend) UpdateGuide(ctx context.Context, markdown string) (GuideOutput, error) {
+func (b *coreBackend) UpdateGuide(ctx context.Context, markdown string) (GuideOutput, error) {
 	p, err := b.requireWrite(ctx, "update_guide")
 	if err != nil {
 		return GuideOutput{}, err
@@ -78,7 +77,7 @@ func (b *CoreBackend) UpdateGuide(ctx context.Context, markdown string) (GuideOu
 	return GuideOutput{Markdown: g.Markdown, UpdatedAt: g.UpdatedAt}, nil
 }
 
-func (b *CoreBackend) ExportLibraryDigest(ctx context.Context, in ExportDigestInput) (ExportDigestOutput, error) {
+func (b *coreBackend) ExportLibraryDigest(ctx context.Context, in ExportDigestInput) (ExportDigestOutput, error) {
 	p, err := b.requireRead(ctx)
 	if err != nil {
 		return ExportDigestOutput{}, err
@@ -104,7 +103,7 @@ func (b *CoreBackend) ExportLibraryDigest(ctx context.Context, in ExportDigestIn
 	}, nil
 }
 
-func (b *CoreBackend) ExportStructureYAML(ctx context.Context, includeItems bool) (ExportStructureOutput, error) {
+func (b *coreBackend) ExportStructureYAML(ctx context.Context, includeItems bool) (ExportStructureOutput, error) {
 	p, err := b.requireRead(ctx)
 	if err != nil {
 		return ExportStructureOutput{}, err
@@ -119,7 +118,7 @@ func (b *CoreBackend) ExportStructureYAML(ctx context.Context, includeItems bool
 	}, nil
 }
 
-func (b *CoreBackend) SearchItems(ctx context.Context, in SearchItemsInput) (SearchItemsOutput, error) {
+func (b *coreBackend) SearchItems(ctx context.Context, in SearchItemsInput) (SearchItemsOutput, error) {
 	p, err := b.requireRead(ctx)
 	if err != nil {
 		return SearchItemsOutput{}, err
@@ -175,7 +174,7 @@ func (b *CoreBackend) SearchItems(ctx context.Context, in SearchItemsInput) (Sea
 	}, nil
 }
 
-func (b *CoreBackend) GetItemDetail(ctx context.Context, itemID string) (ItemDetailOutput, error) {
+func (b *coreBackend) GetItemDetail(ctx context.Context, itemID string) (ItemDetailOutput, error) {
 	p, err := b.requireRead(ctx)
 	if err != nil {
 		return ItemDetailOutput{}, err
@@ -187,7 +186,7 @@ func (b *CoreBackend) GetItemDetail(ctx context.Context, itemID string) (ItemDet
 	return ItemDetailOutput{Item: toCLIItem(it)}, nil
 }
 
-func (b *CoreBackend) ListDraftTags(ctx context.Context, in ListDraftTagsInput) (ListDraftTagsOutput, error) {
+func (b *coreBackend) ListDraftTags(ctx context.Context, in ListDraftTagsInput) (ListDraftTagsOutput, error) {
 	p, err := b.requireRead(ctx)
 	if err != nil {
 		return ListDraftTagsOutput{}, err
@@ -266,7 +265,7 @@ func (b *CoreBackend) ListDraftTags(ctx context.Context, in ListDraftTagsInput) 
 	}, nil
 }
 
-func (b *CoreBackend) ProposeStructurePlan(ctx context.Context, in ProposePlanInput) (ProposePlanOutput, cli.PendingPlan, error) {
+func (b *coreBackend) ProposeStructurePlan(ctx context.Context, in ProposePlanInput) (ProposePlanOutput, cli.PendingPlan, error) {
 	p, err := b.requireWrite(ctx, "propose_structure_plan")
 	if err != nil {
 		return ProposePlanOutput{}, cli.PendingPlan{}, err
@@ -299,7 +298,7 @@ func (b *CoreBackend) ProposeStructurePlan(ctx context.Context, in ProposePlanIn
 	return out, cliPlan, nil
 }
 
-func (b *CoreBackend) ApplyPlan(ctx context.Context, planID string) (ApplyPlanOutput, error) {
+func (b *coreBackend) ApplyPlan(ctx context.Context, planID string) (ApplyPlanOutput, error) {
 	p, err := b.requireWrite(ctx, "apply_plan")
 	if err != nil {
 		return ApplyPlanOutput{}, err
@@ -319,7 +318,7 @@ func (b *CoreBackend) ApplyPlan(ctx context.Context, planID string) (ApplyPlanOu
 	}, nil
 }
 
-func (b *CoreBackend) ListSnapshots(ctx context.Context, limit, offset int) (ListSnapshotsOutput, error) {
+func (b *coreBackend) ListSnapshots(ctx context.Context, limit, offset int) (ListSnapshotsOutput, error) {
 	p, err := b.requireRead(ctx)
 	if err != nil {
 		return ListSnapshotsOutput{}, err
@@ -340,7 +339,7 @@ func (b *CoreBackend) ListSnapshots(ctx context.Context, limit, offset int) (Lis
 	}, nil
 }
 
-func (b *CoreBackend) RestoreSnapshot(ctx context.Context, in RestoreSnapshotInput) (RestoreSnapshotOutput, error) {
+func (b *coreBackend) RestoreSnapshot(ctx context.Context, in RestoreSnapshotInput) (RestoreSnapshotOutput, error) {
 	p, err := b.requireWrite(ctx, "restore_snapshot")
 	if err != nil {
 		return RestoreSnapshotOutput{}, err
@@ -363,7 +362,7 @@ func (b *CoreBackend) RestoreSnapshot(ctx context.Context, in RestoreSnapshotInp
 	}, nil
 }
 
-func (b *CoreBackend) BatchUpdateItems(ctx context.Context, in BatchUpdateResolvedInput) (BatchUpdateOutput, error) {
+func (b *coreBackend) BatchUpdateItems(ctx context.Context, in BatchUpdateResolvedInput) (BatchUpdateOutput, error) {
 	p, err := b.requireWrite(ctx, "batch_update_items")
 	if err != nil {
 		return BatchUpdateOutput{}, err

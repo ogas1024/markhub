@@ -84,7 +84,7 @@ markhub snapshots restore snp_01J...
 
 ### 方式 3：本机 Stdio MCP 桥接（`markhub mcp --stdio`）
 
-若外部 Agent 仅支持本地 Stdio MCP，可直接运行本机 `markhub` 二进制桥接至远程 VPS（零本地数据库，全部通过 HTTPS + Bearer Token 转发）：
+若外部 Agent 仅支持本地 Stdio MCP，可直接运行本机 `markhub` 二进制作为轻量传输桥接，将 Stdio JSON-RPC 直接透传至远程 VPS 的 `/mcp` 端点（零本地数据库、零工具定义重复，VPS 升级后本机自动同步新工具）：
 
 ```json
 {

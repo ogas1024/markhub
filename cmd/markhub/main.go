@@ -226,7 +226,7 @@ func runServe(args []string) error {
 
 func runMCP(args []string) error {
 	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
-	stdio := fs.Bool("stdio", true, "Serve MCP over stdin/stdout bridging to a remote MarkHub server")
+	stdio := fs.Bool("stdio", true, "Bridge local MCP stdio directly to remote MarkHub /mcp endpoint")
 	rawURL := fs.String("url", envOr("MARKHUB_URL", ""), "MarkHub server URL (defaults to MARKHUB_URL)")
 	token := fs.String("token", envOr("MARKHUB_TOKEN", ""), "MarkHub Bearer API Token (defaults to MARKHUB_TOKEN)")
 	if err := fs.Parse(args); err != nil {
@@ -236,22 +236,13 @@ func runMCP(args []string) error {
 		return errors.New("only --stdio transport is supported for local MCP bridge (VPS Streamable HTTP is served at /mcp by `markhub serve`)")
 	}
 
-	client, err := cli.NewClient(cli.ClientConfig{
-		BaseURL:   *rawURL,
-		Token:     *token,
-		UserAgent: "markhub-mcp-stdio/" + version,
-	})
-	if err != nil {
-		return err
-	}
-
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	return mcptransport.RunStdio(ctx, client, mcptransport.ServerOptions{
-		Version: version,
-		Logger:  logger,
+	return mcptransport.RunStdioBridge(ctx, mcptransport.BridgeConfig{
+		BaseURL:   *rawURL,
+		Token:     *token,
+		UserAgent: "markhub-mcp-stdio/" + version,
 	})
 }
 
