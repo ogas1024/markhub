@@ -32,6 +32,7 @@ type Config struct {
 	TrustProxy   bool
 	Importer     *core.Importer
 	Structure    *core.Structure
+	Backup       *core.Backup
 	MCPHandler   http.Handler
 }
 
@@ -43,6 +44,7 @@ type Server struct {
 	lib       *core.Library
 	imp       *core.Importer
 	structure *core.Structure
+	backup    *core.Backup
 	cfg       Config
 }
 
@@ -80,6 +82,7 @@ func NewServer(auth *core.Auth, lib *core.Library, cfg Config) *Server {
 		lib:       lib,
 		imp:       cfg.Importer,
 		structure: cfg.Structure,
+		backup:    cfg.Backup,
 		cfg:       cfg,
 	}
 
@@ -91,6 +94,7 @@ func NewServer(auth *core.Auth, lib *core.Library, cfg Config) *Server {
 	s.registerThumbnailRoutes()
 	s.registerImportRoutes()
 	s.registerStructureRoutes()
+	s.registerBackupRoutes()
 	if cfg.MCPHandler != nil {
 		r.Handle("/mcp", cfg.MCPHandler)
 	}

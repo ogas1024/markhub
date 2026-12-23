@@ -123,6 +123,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backups/webdav/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List WebDAV backup execution history and current schedule status (Web session only) */
+        get: operations["listWebDAVBackupHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/webdav/run": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Trigger a manual WebDAV backup job immediately (Web session only) */
+        post: operations["runWebDAVBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/export/digest": {
         parameters: {
             query?: never;
@@ -132,6 +166,23 @@ export interface paths {
         };
         /** Export compact library digest as NDJSON (filterable by Folder, Inbox, Platform, Kind, or Tag) */
         get: operations["exportDigest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/export/full": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Export full library as versioned JSON (excluding sessions/tokens/secrets), Netscape HTML bookmarks, or CSV */
+        get: operations["exportFull"];
         put?: never;
         post?: never;
         delete?: never;
@@ -222,6 +273,23 @@ export interface paths {
         /** Update the personal Markdown organization Guide */
         put: operations["updateGuide"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/import/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically restore a versioned FullExport JSON into an empty library and rebuild search indexes (Web session only) */
+        post: operations["restoreFullExport"];
         delete?: never;
         options?: never;
         head?: never;
@@ -515,6 +583,24 @@ export interface paths {
         put?: never;
         /** Discard a pending PendingPlan without modifying the library */
         post: operations["discardPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read system settings (outbound proxy, masked WebDAV backup config, UI preferences; Web session only) */
+        get: operations["getSettings"];
+        /** Update outbound proxy, encrypted WebDAV backup schedule/credentials, or UI preferences (Web session only) */
+        put: operations["updateSettings"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1113,6 +1199,104 @@ export interface components {
              */
             type: string;
         };
+        ExportFolderDTO: {
+            /** Format: date-time */
+            created_at: string;
+            icon?: string;
+            id: string;
+            is_private?: boolean;
+            name: string;
+            parent_id?: string;
+            /** Format: int64 */
+            sort_order: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ExportItemDTO: {
+            ai_summary?: string;
+            canonical_key: string;
+            /** @enum {string} */
+            capture_channel: "web" | "extension" | "import" | "tg_bot" | "api";
+            content_hash?: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            deleted_at?: string;
+            external_id?: string;
+            folder_id?: string;
+            id: string;
+            keywords?: string;
+            /** @enum {string} */
+            kind: "video" | "repo" | "account" | "link";
+            meta_json?: string;
+            note?: string;
+            original_title: string;
+            platform: string;
+            /** Format: date-time */
+            source_created_at?: string;
+            tag_ids?: string[] | null;
+            thumbnail_path?: string;
+            thumbnail_source_url?: string;
+            title: string;
+            /** Format: date-time */
+            updated_at: string;
+            url: string;
+        };
+        ExportSmartListDTO: {
+            /** Format: date-time */
+            created_at: string;
+            icon?: string;
+            id: string;
+            name: string;
+            parent_id?: string;
+            query_ast_json: string;
+            sort_by: string;
+            sort_dir: string;
+            /** Format: int64 */
+            sort_order: number;
+            /** Format: date-time */
+            updated_at: string;
+            /** @enum {string} */
+            view_mode: "list" | "card" | "table";
+        };
+        ExportStructureSnapshotDTO: {
+            /** Format: date-time */
+            created_at: string;
+            guide_markdown?: string;
+            id: string;
+            label: string;
+            payload_gzip: string;
+            plan_id?: string;
+            stats: components["schemas"]["SnapshotStatsDTO"];
+            /** Format: int64 */
+            structure_version: number;
+            /** @enum {string} */
+            trigger: "plan_apply" | "manual" | "pre_rollback";
+        };
+        ExportTagDTO: {
+            aliases?: string[] | null;
+            /** Format: date-time */
+            created_at: string;
+            description?: string;
+            id: string;
+            name_en: string;
+            name_zh?: string;
+            parent_id?: string;
+            /** @enum {string} */
+            status: "formal" | "draft";
+            /** Format: date-time */
+            updated_at: string;
+        };
+        ExportTombstoneDTO: {
+            canonical_key: string;
+            /** Format: date-time */
+            deleted_at: string;
+            external_id?: string;
+            id: string;
+            platform: string;
+            title_snapshot: string;
+            url_snapshot: string;
+        };
         FolderChangeDTO: {
             /** @enum {string} */
             action: "created" | "renamed" | "moved" | "updated" | "deleted";
@@ -1163,6 +1347,27 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        FullExportDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/FullExportDTO.json
+             */
+            readonly $schema?: string;
+            /** Format: date-time */
+            exported_at?: string;
+            folders?: components["schemas"]["ExportFolderDTO"][] | null;
+            guide?: components["schemas"]["GuideExportDTO"];
+            items?: components["schemas"]["ExportItemDTO"][] | null;
+            /** Format: int64 */
+            schema_version: number;
+            smartlists?: components["schemas"]["ExportSmartListDTO"][] | null;
+            structure_snapshots?: components["schemas"]["ExportStructureSnapshotDTO"][] | null;
+            /** Format: int64 */
+            structure_version?: number;
+            tags?: components["schemas"]["ExportTagDTO"][] | null;
+            tombstones?: components["schemas"]["ExportTombstoneDTO"][] | null;
+        };
         GuideDTO: {
             /**
              * Format: uri
@@ -1170,6 +1375,11 @@ export interface components {
              * @example https://example.com/GuideDTO.json
              */
             readonly $schema?: string;
+            markdown: string;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        GuideExportDTO: {
             markdown: string;
             /** Format: date-time */
             updated_at?: string;
@@ -1505,6 +1715,27 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        ListWebDAVBackupHistoryOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ListWebDAVBackupHistoryOutputBody.json
+             */
+            readonly $schema?: string;
+            cron: string;
+            enabled: boolean;
+            /** Format: int64 */
+            limit: number;
+            /** Format: date-time */
+            next_run_at?: string;
+            /** Format: int64 */
+            offset: number;
+            /** Format: int64 */
+            retention_count: number;
+            runs: components["schemas"]["WebDAVBackupRunDTO"][] | null;
+            /** Format: int64 */
+            total: number;
+        };
         LoginInputBody: {
             /**
              * Format: uri
@@ -1648,6 +1879,45 @@ export interface components {
             /** Format: int64 */
             total_item_ops: number;
         };
+        ProxyConfigDTO: {
+            /** @description Fallback outbound proxy URL (http/https/socks5/socks5h or direct). */
+            default_url?: string;
+            /** @description Hostnames or domain suffixes that bypass outbound proxy. */
+            no_proxy?: string[] | null;
+            /** @description Per-scope proxy overrides (keys: default, thumbnail, github, raindrop, ai, webdav, short_link, telegram). */
+            scopes?: {
+                [key: string]: string;
+            };
+        };
+        RestoreReportDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/RestoreReportDTO.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            folders_restored: number;
+            guide_restored: boolean;
+            /** Format: int64 */
+            items_restored: number;
+            /** Format: int64 */
+            schema_version: number;
+            /** Format: int64 */
+            search_indexed: number;
+            /** Format: int64 */
+            smartlists_restored: number;
+            /** Format: int64 */
+            snapshots_restored: number;
+            /** Format: int64 */
+            structure_version: number;
+            /** Format: int64 */
+            tags_restored: number;
+            /** Format: int64 */
+            tombstones_restored: number;
+            /** Format: int64 */
+            trashed_items_restored: number;
+        };
         RestoreSnapshotInputBody: {
             /**
              * Format: uri
@@ -1683,6 +1953,17 @@ export interface components {
             field: "title" | "tags" | "tag_alias" | "note" | "keywords" | "readme" | "meta" | "ai_summary" | "url";
             ranges?: components["schemas"]["TextRangeDTO"][] | null;
             snippet: string;
+        };
+        SettingsDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/SettingsDTO.json
+             */
+            readonly $schema?: string;
+            proxy: components["schemas"]["ProxyConfigDTO"];
+            ui: components["schemas"]["UIPrefsDTO"];
+            webdav: components["schemas"]["WebDAVSettingsDTO"];
         };
         SnapshotDetailDTO: {
             /**
@@ -1847,6 +2128,14 @@ export interface components {
             title_snapshot: string;
             url_snapshot: string;
         };
+        UIPrefsDTO: {
+            /** @enum {string} */
+            language: "system" | "zh-CN" | "en";
+            /** @enum {string} */
+            tag_display: "en" | "zh";
+            /** @enum {string} */
+            theme: "system" | "light" | "dark";
+        };
         UpdateFolderInputBody: {
             /**
              * Format: uri
@@ -1894,6 +2183,17 @@ export interface components {
             thumbnail_source_url?: string;
             title?: string;
         };
+        UpdateSettingsInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/UpdateSettingsInputBody.json
+             */
+            readonly $schema?: string;
+            proxy?: components["schemas"]["ProxyConfigDTO"];
+            ui?: components["schemas"]["UpdateUIPrefsDTO"];
+            webdav?: components["schemas"]["UpdateWebDAVSettingsDTO"];
+        };
         UpdateTagInputBody: {
             /**
              * Format: uri
@@ -1908,6 +2208,94 @@ export interface components {
             parent_id?: string | null;
             /** @enum {string} */
             status?: "formal" | "draft";
+        };
+        UpdateUIPrefsDTO: {
+            /** @enum {string} */
+            language?: "system" | "zh-CN" | "en";
+            /** @enum {string} */
+            tag_display?: "en" | "zh";
+            /** @enum {string} */
+            theme?: "system" | "light" | "dark";
+        };
+        UpdateWebDAVSettingsDTO: {
+            /** @description Set true to clear the stored WebDAV password. */
+            clear_password?: boolean;
+            /** @description Standard 5-field cron schedule expression (defaults to 0 4 * * *). */
+            cron?: string;
+            enabled: boolean;
+            /** @description Optional WebDAV app password. Omit or leave empty to keep the existing stored password. */
+            password?: string;
+            remote_path: string;
+            /** Format: int64 */
+            retention_count?: number;
+            url: string;
+            username: string;
+        };
+        WebDAVBackupResultDTO: {
+            /** Format: date-time */
+            completed_at?: string;
+            /** Format: int64 */
+            db_size_bytes?: number;
+            /** Format: int64 */
+            duration_ms?: number;
+            /** Format: int64 */
+            export_json_size_bytes?: number;
+            filename?: string;
+            /** Format: int64 */
+            folder_count?: number;
+            /** Format: int64 */
+            item_count?: number;
+            pruned_files?: string[] | null;
+            remote_path?: string;
+            /** Format: int64 */
+            retained_count?: number;
+            /** Format: int64 */
+            size_bytes?: number;
+            /** Format: int64 */
+            snapshot_count?: number;
+            /** Format: int64 */
+            tag_count?: number;
+            /** Format: int64 */
+            tombstone_count?: number;
+            /** @enum {string} */
+            trigger: "manual" | "scheduled";
+        };
+        WebDAVBackupRunDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/WebDAVBackupRunDTO.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            attempts: number;
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            last_error?: string;
+            /** Format: int64 */
+            max_attempts: number;
+            result: components["schemas"]["WebDAVBackupResultDTO"];
+            /** @enum {string} */
+            status: "queued" | "running" | "done" | "failed";
+            /** @enum {string} */
+            trigger: "manual" | "scheduled";
+            /** Format: date-time */
+            updated_at: string;
+        };
+        WebDAVSettingsDTO: {
+            /** @description Standard 5-field cron schedule expression (e.g. 0 4 * * *). */
+            cron: string;
+            enabled: boolean;
+            /** Format: date-time */
+            next_run_at?: string;
+            /** @description Indicates whether a WebDAV password is stored (plaintext password is never returned). */
+            password_set: boolean;
+            remote_path: string;
+            /** Format: int64 */
+            retention_count: number;
+            url: string;
+            username: string;
         };
     };
     responses: never;
@@ -2140,6 +2528,67 @@ export interface operations {
             };
         };
     };
+    listWebDAVBackupHistory: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListWebDAVBackupHistoryOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    runWebDAVBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WebDAVBackupRunDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     exportDigest: {
         parameters: {
             query?: {
@@ -2165,6 +2614,42 @@ export interface operations {
                 };
                 content: {
                     "application/x-ndjson": string;
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    exportFull: {
+        parameters: {
+            query?: {
+                /** @description Export format: json (versioned full export), html (Netscape bookmarks), or csv. */
+                format?: "json" | "html" | "csv";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Portable library export payload in JSON, HTML, or CSV format */
+            200: {
+                headers: {
+                    "Content-Disposition"?: string;
+                    "Content-Type"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string;
+                    "text/csv": string;
+                    "text/html": string;
                 };
             };
             /** @description Error */
@@ -2423,6 +2908,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GuideDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    restoreFullExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FullExportDTO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreReportDTO"];
                 };
             };
             /** @description Error */
@@ -3106,6 +3624,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PendingPlanDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSettingsInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SettingsDTO"];
                 };
             };
             /** @description Error */

@@ -9,16 +9,16 @@
 
 ### 首要任务（默认执行）
 
-- **#1 `S5a`（Issue `#5`）** — 版本化全量导出恢复、坚果云 WebDAV 自动备份与设置 API
-  - 分支：`feat/s5a-backup-settings` · 验收：`A08` · 依赖：`S2b`、`S4a`（已满足）
+- **#1 `S5b`（Issue `#9`）** — 克制优雅的 React Web 主工作台、Plan 预览与设置页
+  - 分支：`feat/s5b-web-workbench` · 验收：M1 端到端 Web UI（完成后即达成 **M1 `v0.1.0`**） · 依赖：`S3`、`S4a`、`S5a`（已满足）
 
 ### 其他已解锁（可指定执行或并行）
 
-- 暂无（`S5a` 合并后将解锁 M1 最终切片 `S5b`）
+- 暂无（`S5b` 为 M1 最终切片，合并后即可发布 **`v0.1.0`** 并进入 M2）
 
 ### 后续待解锁队列（M1）
 
-1. **`S5b`（Issue `#9`）** — 优雅 React Web 主工作台、`/plans/:id` 与设置页（待 `S5a` 合并，完成后即达成 **M1 `v0.1.0`**）
+- 暂无（M1 剩余切片仅 `S5b`；合并后解锁 M2：`M2-1` SmartList、`M2-2` 内置轻量 AI 推荐与中文摘要）
 
 ### 已完成
 
@@ -30,6 +30,7 @@
 | **S3** | `#3` | `#24` | 幂等导入引擎（墓碑拦截、凭据加密与清理、原分组一次性转草稿标签）+ Raindrop API/导出 + GitHub GraphQL（16KB README）+ B 站统一 JSON |
 | **S4a** | `#4` | `#25` | `Guide` + NDJSON 紧凑摘要 + `structure.yaml` 严格校验/Dry-run 变更计划 + 自动 gzipped 结构快照回滚 + 安全轻量批量更新 |
 | **S4b** | `#8` | `#27` | 远程 `markhub` CLI + 官方 Go MCP Server（VPS Streamable HTTP `/mcp` + 本机 `markhub mcp --stdio` 桥接，10 组工具，RO/RW 权限隔离） |
+| **S5a** | `#5` | `TBD` | 版本化全量 JSON 导出恢复（含 HTML/CSV，严排凭据/Session/Token）、SQLite `VACUUM INTO` 热备打包、坚果云 WebDAV 自动/手动备份与保留清理、动态 Cron 调度及加密设置 API |
 
 ---
 
@@ -152,9 +153,9 @@ flowchart LR
 
 ---
 
-### 会话 6 — S5a：版本化全量导出恢复、坚果云 WebDAV 自动备份与设置 API
+### [已完成] 会话 6 — S5a：版本化全量导出恢复、坚果云 WebDAV 自动备份与设置 API
 
-- **GitHub Issue**：`#5` · **分支**：`feat/s5a-backup-settings` · **前置**：`S2b (#7)` 与 `S4a (#4)` 已合并
+- **GitHub Issue**：`#5`（PR `TBD`） · **分支**：`feat/s5a-backup-settings` · **前置**：`S2b (#7)` 与 `S4a (#4)` 已合并
 - **交付范围**：
   1. `internal/core/backup.go`：
      - 版本化全量 JSON 导出（条目、文件夹树、双语标签、SmartList、Guide、结构快照、墓碑；**严格排除 Sessions、API Tokens 与明文第三方密钥**）+ HTML 书签 + CSV 导出；
