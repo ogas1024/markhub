@@ -30,6 +30,79 @@ mise run check        # 运行与 CI 一致的完整静态检查与测试
 mise run gen          # 重新生成 sqlc、openapi/openapi.json 与前端 TS 客户端
 ```
 
+## 外部 Agent 接入（CLI & MCP）
+
+MarkHub 支持在你的本机（Mac / Linux）通过 **API Token** 安全操控部署在 VPS 上的私有库。建议先在 Web 设置页签发独立 Token：
+- **`read_only`**：仅允许检索、读取 `Guide`、导出摘要与 `structure.yaml`、查看草稿标签与快照；所有写操作均被服务端严格拒绝（403 / MCP 工具报错）。
+- **`read_write`**：额外允许修订 `Guide`、提交 Dry-run 重构计划、应用计划（自动打结构快照）、回滚快照与轻量批量调整文件夹/标签；**仍从结构上禁止硬删除（Purge）、覆写条目个人 `Note` 与管理凭据/Token**。
+
+### 方式 1：远程 `markhub` CLI
+
+配置环境变量后即可在终端或任意支持 Shell 的 Agent 中直接操作：
+
+```bash
+export MARKHUB_URL="https://markhub.ogas.host"
+export MARKHUB_TOKEN="mh_your_api_token"
+
+# 1. 验证连接与 Token 权限、阅读整理规则与草稿标签积压
+markhub whoami
+markhub guide get
+markhub tags list --draft
+
+# 2. 导出紧凑 NDJSON 摘要或当前结构 YAML，或带高亮检索条目
+markhub digest --inbox > inbox.ndjson
+markhub export-structure > structure.yaml
+markhub search "软路由" --platform bilibili
+
+# 3. 编辑 structure.yaml 后提交 Dry-run 变更计划（终端打印 Diff 摘要 + Web /plans/:id 预览链接）
+markhub plan apply structure.yaml
+
+# 4. 审核无误后原子应用（自动保存结构快照）；随时可对比或一键回滚（绝不动个人 Note）
+markhub apply pln_01J...
+markhub snapshots list
+markhub snapshots diff snp_01J...
+markhub snapshots restore snp_01J...
+```
+
+### 方式 2：远程 Streamable HTTP MCP（`/mcp`）
+
+`markhub serve` 直接在 `/mcp` 挂载受 Bearer Token 鉴权的官方 Go MCP Server（无状态 Streamable HTTP），适用于支持远程 HTTP MCP 的客户端（如 Claude Code / Codex / OpenCode / Antigravity）：
+
+```json
+{
+  "mcpServers": {
+    "markhub": {
+      "type": "http",
+      "url": "https://markhub.ogas.host/mcp",
+      "headers": {
+        "Authorization": "Bearer mh_your_api_token"
+      }
+    }
+  }
+}
+```
+
+### 方式 3：本机 Stdio MCP 桥接（`markhub mcp --stdio`）
+
+若外部 Agent 仅支持本地 Stdio MCP，可直接运行本机 `markhub` 二进制桥接至远程 VPS（零本地数据库，全部通过 HTTPS + Bearer Token 转发）：
+
+```json
+{
+  "mcpServers": {
+    "markhub": {
+      "command": "markhub",
+      "args": ["mcp", "--stdio"],
+      "env": {
+        "MARKHUB_URL": "https://markhub.ogas.host",
+        "MARKHUB_TOKEN": "mh_your_api_token"
+      }
+    }
+  }
+}
+```
+
+MCP 暴露的 10 组高杠杆深度工具：`get_guide` / `update_guide`、`export_library_digest`、`export_structure_yaml`、`search_items`、`get_item_detail`、`list_draft_tags`、`propose_structure_plan`、`apply_plan`、`list_snapshots` / `restore_snapshot`、`batch_update_items`。
+
 ## 生产部署（Docker Compose + Caddy）
 
 生产镜像由 GitHub Actions 自动构建并推送至公开 GHCR，VPS 无需源码与编译环境：

@@ -24,7 +24,9 @@ import (
 	"github.com/ogas1024/markhub/internal/core"
 	"github.com/ogas1024/markhub/internal/domain"
 	"github.com/ogas1024/markhub/internal/store"
+	"github.com/ogas1024/markhub/internal/transport/cli"
 	"github.com/ogas1024/markhub/internal/transport/httpapi"
+	mcptransport "github.com/ogas1024/markhub/internal/transport/mcp"
 	"github.com/ogas1024/markhub/internal/urlnorm"
 	"github.com/ogas1024/markhub/internal/worker"
 )
@@ -41,15 +43,27 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		err = runServe(os.Args[2:])
+	case "mcp":
+		err = runMCP(os.Args[2:])
 	case "openapi":
 		err = runOpenAPI()
 	case "admin":
 		err = runAdmin(os.Args[2:])
 	case "version":
 		fmt.Println(version)
-	default:
+	case "-h", "--help", "help":
 		printUsage()
-		os.Exit(2)
+		return
+	default:
+		if cli.IsRemoteCommand(os.Args[1]) || strings.HasPrefix(os.Args[1], "--url") || strings.HasPrefix(os.Args[1], "--token") {
+			ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+			defer stop()
+			runner := cli.NewRunner(cli.Runner{Version: version})
+			err = runner.Run(ctx, os.Args[1:])
+		} else {
+			printUsage()
+			os.Exit(2)
+		}
 	}
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -58,7 +72,14 @@ func main() {
 }
 
 func printUsage() {
-	fmt.Fprintln(os.Stderr, "Usage: markhub <serve|openapi|admin|version>")
+	fmt.Fprintln(os.Stderr, `Usage:
+  markhub serve [--data-dir DIR] [--listen ADDR] [--public-url URL] [--trust-proxy]
+  markhub mcp --stdio [--url URL] [--token TOKEN]
+  markhub admin <reset-password|reclassify|reindex> [flags]
+  markhub openapi
+  markhub version`)
+	fmt.Fprintln(os.Stderr)
+	cli.NewRunner(cli.Runner{Version: version}).PrintUsage()
 }
 
 func runServe(args []string) error {
@@ -155,11 +176,18 @@ func runServe(args []string) error {
 	}
 
 	secureCookie := strings.HasPrefix(strings.ToLower(*publicURL), "https://")
+	mcpHandler := mcptransport.NewHTTPHandler(auth, lib, structSvc, mcptransport.HTTPOptions{
+		PublicURL:  *publicURL,
+		TrustProxy: *trustProxy,
+		Version:    version,
+		Logger:     logger,
+	})
 	apiSrv := httpapi.NewServer(auth, lib, httpapi.Config{
 		SecureCookie: secureCookie,
 		TrustProxy:   *trustProxy,
 		Importer:     imp,
 		Structure:    structSvc,
+		MCPHandler:   mcpHandler,
 	})
 
 	httpSrv := &http.Server{
@@ -194,6 +222,37 @@ func runServe(args []string) error {
 		_ = jobWorker.Stop(shutCtx)
 		return err
 	}
+}
+
+func runMCP(args []string) error {
+	fs := flag.NewFlagSet("mcp", flag.ContinueOnError)
+	stdio := fs.Bool("stdio", true, "Serve MCP over stdin/stdout bridging to a remote MarkHub server")
+	rawURL := fs.String("url", envOr("MARKHUB_URL", ""), "MarkHub server URL (defaults to MARKHUB_URL)")
+	token := fs.String("token", envOr("MARKHUB_TOKEN", ""), "MarkHub Bearer API Token (defaults to MARKHUB_TOKEN)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if !*stdio {
+		return errors.New("only --stdio transport is supported for local MCP bridge (VPS Streamable HTTP is served at /mcp by `markhub serve`)")
+	}
+
+	client, err := cli.NewClient(cli.ClientConfig{
+		BaseURL:   *rawURL,
+		Token:     *token,
+		UserAgent: "markhub-mcp-stdio/" + version,
+	})
+	if err != nil {
+		return err
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	return mcptransport.RunStdio(ctx, client, mcptransport.ServerOptions{
+		Version: version,
+		Logger:  logger,
+	})
 }
 
 func runOpenAPI() error {
