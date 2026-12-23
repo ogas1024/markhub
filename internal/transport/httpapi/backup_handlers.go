@@ -169,12 +169,12 @@ type WebDAVSettingsDTO struct {
 
 type UpdateWebDAVSettingsDTO struct {
 	Enabled        bool    `json:"enabled"`
-	URL            string  `json:"url"`
-	Username       string  `json:"username"`
-	Password       *string `json:"password,omitempty" doc:"Optional WebDAV app password. Omit or leave empty to keep the existing stored password."`
+	URL            string  `json:"url" maxLength:"2048"`
+	Username       string  `json:"username" maxLength:"256"`
+	Password       *string `json:"password,omitempty" maxLength:"512" doc:"Optional WebDAV app password. Omit or leave empty to keep the existing stored password."`
 	ClearPassword  bool    `json:"clear_password,omitempty" doc:"Set true to clear the stored WebDAV password."`
-	RemotePath     string  `json:"remote_path"`
-	Cron           string  `json:"cron,omitempty" doc:"Standard 5-field cron schedule expression (defaults to 0 4 * * *)."`
+	RemotePath     string  `json:"remote_path" maxLength:"512"`
+	Cron           string  `json:"cron,omitempty" maxLength:"64" doc:"Standard 5-field cron schedule expression (defaults to 0 4 * * *)."`
 	RetentionCount int     `json:"retention_count,omitempty" minimum:"0" maximum:"365"`
 }
 

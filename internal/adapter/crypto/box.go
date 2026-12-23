@@ -12,11 +12,15 @@ import (
 	"strings"
 )
 
-const cipherVersion byte = 1
+const (
+	cipherVersion     byte = 1
+	maxPlaintextBytes      = 1 << 20 // 1 MiB cap; SecretBox is for small credentials/configs.
+)
 
 var (
 	ErrInvalidKey        = errors.New("secret key must be 32 bytes (64 hex chars or 44-char base64)")
 	ErrInvalidCiphertext = errors.New("invalid or corrupted ciphertext")
+	ErrPlaintextTooLarge = errors.New("plaintext exceeds maximum secret size")
 )
 
 // SecretBox encrypts and decrypts DB-stored third-party credentials using AES-256-GCM.
@@ -72,6 +76,9 @@ func NewSecretBox(key []byte) (*SecretBox, error) {
 
 // Encrypt encrypts plaintext into: [version(1B) || nonce(12B) || ciphertext+tag].
 func (b *SecretBox) Encrypt(plaintext []byte) ([]byte, error) {
+	if len(plaintext) > maxPlaintextBytes {
+		return nil, ErrPlaintextTooLarge
+	}
 	nonce := make([]byte, b.aead.NonceSize())
 	if _, err := io.ReadFull(rand.Reader, nonce); err != nil {
 		return nil, fmt.Errorf("read nonce: %w", err)

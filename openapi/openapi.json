@@ -4153,6 +4153,7 @@
           },
           "cron": {
             "description": "Standard 5-field cron schedule expression (defaults to 0 4 * * *).",
+            "maxLength": 64,
             "type": "string"
           },
           "enabled": {
@@ -4160,9 +4161,11 @@
           },
           "password": {
             "description": "Optional WebDAV app password. Omit or leave empty to keep the existing stored password.",
+            "maxLength": 512,
             "type": "string"
           },
           "remote_path": {
+            "maxLength": 512,
             "type": "string"
           },
           "retention_count": {
@@ -4172,9 +4175,11 @@
             "type": "integer"
           },
           "url": {
+            "maxLength": 2048,
             "type": "string"
           },
           "username": {
+            "maxLength": 256,
             "type": "string"
           }
         },
