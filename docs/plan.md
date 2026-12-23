@@ -29,7 +29,7 @@
 | **S2a** | `#2` | `#21` | 共享 `url-rules.json`（Go/TS 一致性）、Folder/双语 Tag/Item/Tombstone CRUD、`reclassify` |
 | **S2b** | `#7` | `#22` | 混合中文检索高亮（FTS5 trigram + 1–2 字回退）、防 SSRF 代理客户端、异步队列、纯 Go WebP 封面缓存 |
 | **S3** | `#3` | `#24` | 幂等导入引擎（墓碑拦截、凭据加密与清理、原分组一次性转草稿标签）+ Raindrop API/导出 + GitHub GraphQL（16KB README）+ B 站统一 JSON |
-| **S4a** | `#4` | 待合并 | `Guide` + NDJSON 紧凑摘要 + `structure.yaml` 严格校验/Dry-run 变更计划 + 自动 gzipped 结构快照回滚 + 安全轻量批量更新 |
+| **S4a** | `#4` | `#25` | `Guide` + NDJSON 紧凑摘要 + `structure.yaml` 严格校验/Dry-run 变更计划 + 自动 gzipped 结构快照回滚 + 安全轻量批量更新 |
 
 ---
 
@@ -123,7 +123,7 @@ flowchart LR
 
 ### [已完成] 会话 4 — S4a：结构即代码 YAML、Dry-run 变更计划与自动结构快照回滚
 
-- **GitHub Issue**：`#4` · **分支**：`feat/s4a-structure-snapshots` · **前置**：`S2a (#2)` 已合并
+- **GitHub Issue**：`#4`（PR `#25`） · **分支**：`feat/s4a-structure-snapshots` · **前置**：`S2a (#2)` 已合并
 - **交付范围**：
   1. `Guide` 读写（`GET / PUT /api/v1/guide`）与全库紧凑摘要导出（`GET /api/v1/export/digest` NDJSON，支持按文件夹/Inbox/平台/标签筛选）。
   2. `internal/core/structure.go`：
