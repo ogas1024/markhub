@@ -32,6 +32,7 @@ type Config struct {
 	TrustProxy   bool
 	Importer     *core.Importer
 	Structure    *core.Structure
+	MCPHandler   http.Handler
 }
 
 // Server wraps the Chi router and Huma OpenAPI 3.1 API surface.
@@ -90,6 +91,9 @@ func NewServer(auth *core.Auth, lib *core.Library, cfg Config) *Server {
 	s.registerThumbnailRoutes()
 	s.registerImportRoutes()
 	s.registerStructureRoutes()
+	if cfg.MCPHandler != nil {
+		r.Handle("/mcp", cfg.MCPHandler)
+	}
 
 	// Serve embedded SPA for all non-API routes (returns minimal login view when unauthenticated).
 	spa := newSPAHandler()

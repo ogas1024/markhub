@@ -9,13 +9,12 @@
 
 ### 首要任务（默认执行）
 
-- **#1 `S4b`（Issue `#8`）** — 外部 Agent 双端入口（远程 `markhub` CLI + 官方 Go MCP Server）
-  - 分支：`feat/s4b-cli-mcp` · 验收：`A06`、`A07`（端到端） · 依赖：`S4a`、`S2b`（已满足）
+- **#1 `S5a`（Issue `#5`）** — 版本化全量导出恢复、坚果云 WebDAV 自动备份与设置 API
+  - 分支：`feat/s5a-backup-settings` · 验收：`A08` · 依赖：`S2b`、`S4a`（已满足）
 
 ### 其他已解锁（可指定执行或并行）
 
-- **`S5a`（Issue `#5`）** — 版本化全量导出恢复、坚果云 WebDAV 自动备份与设置 API
-  - 分支：`feat/s5a-backup-settings` · 验收：`A08` · 依赖：`S2b`、`S4a`（已满足）
+- 暂无（`S5a` 合并后将解锁 M1 最终切片 `S5b`）
 
 ### 后续待解锁队列（M1）
 
@@ -30,6 +29,7 @@
 | **S2b** | `#7` | `#22` | 混合中文检索高亮（FTS5 trigram + 1–2 字回退）、防 SSRF 代理客户端、异步队列、纯 Go WebP 封面缓存 |
 | **S3** | `#3` | `#24` | 幂等导入引擎（墓碑拦截、凭据加密与清理、原分组一次性转草稿标签）+ Raindrop API/导出 + GitHub GraphQL（16KB README）+ B 站统一 JSON |
 | **S4a** | `#4` | `#25` | `Guide` + NDJSON 紧凑摘要 + `structure.yaml` 严格校验/Dry-run 变更计划 + 自动 gzipped 结构快照回滚 + 安全轻量批量更新 |
+| **S4b** | `#8` | `#27` | 远程 `markhub` CLI + 官方 Go MCP Server（VPS Streamable HTTP `/mcp` + 本机 `markhub mcp --stdio` 桥接，10 组工具，RO/RW 权限隔离） |
 
 ---
 
@@ -136,9 +136,9 @@ flowchart LR
 
 ---
 
-### 会话 5 — S4b：外部 Agent 双端入口（远程 `markhub` CLI + 官方 Go MCP Server）
+### [已完成] 会话 5 — S4b：外部 Agent 双端入口（远程 `markhub` CLI + 官方 Go MCP Server）
 
-- **GitHub Issue**：`#8` · **分支**：`feat/s4b-cli-mcp` · **前置**：`S4a (#4)` 与 `S2b (#7)` 已合并
+- **GitHub Issue**：`#8`（PR `#27`） · **分支**：`feat/s4b-cli-mcp` · **前置**：`S4a (#4)` 与 `S2b (#7)` 已合并
 - **交付范围**：
   1. `internal/transport/cli`：基于 `MARKHUB_URL` + `MARKHUB_TOKEN` 远程调用 VPS REST API 的完整子命令：
      - `markhub digest` / `markhub export-structure` / `markhub guide get|set`
