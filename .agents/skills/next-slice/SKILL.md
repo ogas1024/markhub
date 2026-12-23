@@ -19,10 +19,11 @@ Execute one planned roadmap slice from `docs/plan.md` end-to-end and leave `main
 2. Read `docs/plan.md` (`## 0. 当前状态与待办队列`) and cross-check open issues via `GH_PAGER=cat gh issue list --state open --json number,title`.
 3. Select the task:
    - **Status only** (e.g. "看看进度"): summarize completed slices, current primary task, and unlocked slices, then stop.
-   - **Explicit target** (e.g. `S4a`, `#4`, "做导入器"): match it in `docs/plan.md`; if any DAG prerequisite is still open, report the blocker and stop.
+   - **Explicit target** (e.g. `S4b`, `#5`, "做备份"): match it in `docs/plan.md`; if any DAG prerequisite is still open, report the blocker and stop.
    - **No target specified** (e.g. `/next-slice`, "继续", "下一步"): immediately select the **#1 首要任务** from `docs/plan.md` without asking for confirmation.
+4. **Auto-title session (Antigravity)**: if `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CONVERSATION_ID` are set, use the built-in `conversations` skill (`UpdateConversation`) to rename `$ANTIGRAVITY_CONVERSATION_ID` to `<SliceID> (#<N>) <短标题>` (keep concise so the sidebar does not truncate, e.g. `S4b (#8) 远程 CLI 与 MCP`). Best-effort: skip without failing if unavailable.
 
-**Done when**: one unblocked slice (with its Issue `#N` and branch name) is locked in.
+**Done when**: one unblocked slice (with its Issue `#N` and branch name) is locked in and the session title reflects it when running in Antigravity.
 
 ### 2. Load slice context and cut branch
 1. Read `AGENTS.md`, `GLOSSARY.md`, `docs/architecture.md`, and the target slice brief in `docs/plan.md`.
