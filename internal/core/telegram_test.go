@@ -157,9 +157,9 @@ func TestTelegramURLOnlyRejectsPlainTextAndArchivesViaInlineButtons(t *testing.T
 		t.Fatalf("create private folder: %v", err)
 	}
 	formalTag, err := lib.CreateTag(ctx, admin, core.CreateTagInput{
-		NameEN: "tech/soft-router",
-		NameZH: "软路由",
-		Status: domain.TagStatusFormal,
+		Name:    "tech/soft-router",
+		Aliases: []string{"软路由"},
+		Status:  domain.TagStatusFormal,
 	})
 	if err != nil {
 		t.Fatalf("create formal tag: %v", err)
@@ -170,7 +170,7 @@ func TestTelegramURLOnlyRejectsPlainTextAndArchivesViaInlineButtons(t *testing.T
 		res: domain.AIRecommendResult{
 			Available: true,
 			Folder:    &domain.AIFolderSuggestion{ID: techFolder.ID, Name: techFolder.Name, Path: "技术", Reason: "开源项目"},
-			Tags:      []domain.AITagSuggestion{{ID: formalTag.ID, NameEN: formalTag.NameEN, NameZH: formalTag.NameZH}},
+			Tags:      []domain.AITagSuggestion{{ID: formalTag.ID, Name: formalTag.Name}},
 		},
 	}
 

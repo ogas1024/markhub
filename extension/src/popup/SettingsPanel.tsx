@@ -8,7 +8,7 @@ import type {
   SyncCacheResponse,
   TestConnectionResponse,
 } from "../shared/messages";
-import type { ExtensionSettings, PlatformIndicatorMode, TagDisplayMode } from "../shared/types";
+import type { ExtensionSettings, PlatformIndicatorMode } from "../shared/types";
 
 export interface SettingsPanelProps {
   initialSettings: ExtensionSettings;
@@ -33,9 +33,6 @@ export function SettingsPanel({
   const [aiRecommendEnabled, setAiRecommendEnabled] = useState(initialSettings.aiRecommendEnabled);
   const [platformIndicatorMode, setPlatformIndicatorMode] = useState<PlatformIndicatorMode>(
     initialSettings.platformIndicatorMode,
-  );
-  const [tagDisplayMode, setTagDisplayMode] = useState<TagDisplayMode>(
-    initialSettings.tagDisplayMode,
   );
   const [syncIntervalMinutes, setSyncIntervalMinutes] = useState(
     initialSettings.syncIntervalMinutes,
@@ -99,7 +96,6 @@ export function SettingsPanel({
           apiToken: trimmedToken,
           aiRecommendEnabled,
           platformIndicatorMode,
-          tagDisplayMode,
           syncIntervalMinutes,
         },
         triggerSync: Boolean(trimmedUrl && trimmedToken),
@@ -254,36 +250,19 @@ export function SettingsPanel({
           </select>
         </div>
 
-        <div className="mh-row" style={{ gap: 10 }}>
-          <div className="mh-field" style={{ flex: 1 }}>
-            <label htmlFor="mh-tag-display" className="mh-label">
-              标签主显示
-            </label>
-            <select
-              id="mh-tag-display"
-              className="mh-select"
-              value={tagDisplayMode}
-              onChange={(e) => setTagDisplayMode(e.target.value as TagDisplayMode)}
-            >
-              <option value="en">英文规范名（name_en）</option>
-              <option value="zh">中文名优先（name_zh）</option>
-            </select>
-          </div>
-
-          <div className="mh-field" style={{ flex: 1 }}>
-            <label htmlFor="mh-sync-interval" className="mh-label">
-              自动同步周期（分钟）
-            </label>
-            <input
-              id="mh-sync-interval"
-              type="number"
-              min={0}
-              max={1440}
-              className="mh-input mh-mono mh-nums"
-              value={syncIntervalMinutes}
-              onChange={(e) => setSyncIntervalMinutes(Number(e.target.value) || 0)}
-            />
-          </div>
+        <div className="mh-field">
+          <label htmlFor="mh-sync-interval" className="mh-label">
+            自动同步周期（分钟）
+          </label>
+          <input
+            id="mh-sync-interval"
+            type="number"
+            min={0}
+            max={1440}
+            className="mh-input mh-mono mh-nums"
+            value={syncIntervalMinutes}
+            onChange={(e) => setSyncIntervalMinutes(Number(e.target.value) || 0)}
+          />
         </div>
       </div>
     </form>

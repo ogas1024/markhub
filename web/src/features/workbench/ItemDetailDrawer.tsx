@@ -27,13 +27,12 @@ import {
   safeExternalHref,
   type FlatFolderOption,
 } from "../../lib/format";
-import type { ItemDTO, TagDTO, TagDisplayMode } from "../../lib/types";
+import type { ItemDTO, TagDTO } from "../../lib/types";
 
 export function ItemDetailDrawer({
   item,
   folderOptions,
   allTags,
-  tagDisplay,
   aiConfigured = false,
   onClose,
   onUpdated,
@@ -42,7 +41,6 @@ export function ItemDetailDrawer({
   item: ItemDTO;
   folderOptions: FlatFolderOption[];
   allTags: TagDTO[];
-  tagDisplay: TagDisplayMode;
   aiConfigured?: boolean;
   onClose: () => void;
   onUpdated: (updated: ItemDTO) => void;
@@ -54,8 +52,7 @@ export function ItemDetailDrawer({
   const [selectedTags, setSelectedTags] = useState<SelectedTagChip[]>(() =>
     (item.tags ?? []).map((t) => ({
       id: t.id,
-      name_en: t.name_en,
-      name_zh: t.name_zh,
+      name: t.name,
       status: t.status,
       aliases: t.aliases ?? [],
     })),
@@ -112,7 +109,7 @@ export function ItemDetailDrawer({
   const saveMutation = useMutation({
     mutationFn: async () => {
       const tagIds = selectedTags.map((t) => t.id).filter((id): id is string => Boolean(id));
-      const tagNames = selectedTags.filter((t) => !t.id).map((t) => t.name_en);
+      const tagNames = selectedTags.filter((t) => !t.id).map((t) => t.name);
       const { data, error } = await api.PATCH("/api/v1/items/{id}", {
         params: { path: { id: item.id } },
         body: {
@@ -133,8 +130,7 @@ export function ItemDetailDrawer({
       setSelectedTags(
         (updated.tags ?? []).map((t) => ({
           id: t.id,
-          name_en: t.name_en,
-          name_zh: t.name_zh,
+          name: t.name,
           status: t.status,
           aliases: t.aliases ?? [],
         })),
@@ -331,14 +327,13 @@ export function ItemDetailDrawer({
             htmlFor="detail-tags"
             className="mb-1 block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
           >
-            双语标签（虚线为草稿标签，输入新词回车即创建）
+            标签（虚线为草稿标签，输入新词回车即创建）
           </label>
           <TagInput
             inputId="detail-tags"
             allTags={allTags}
             selected={selectedTags}
             onChange={setSelectedTags}
-            displayMode={tagDisplay}
             disabled={isTrashed}
           />
         </div>

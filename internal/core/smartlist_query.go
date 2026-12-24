@@ -469,7 +469,7 @@ type smartListRefResolver struct {
 	foldersByPath map[string]string // lower(path) -> id
 	foldersByName map[string][]string
 	tagsByID      map[string]domain.Tag
-	tagsByKey     map[string]string // lower(name_en/name_zh/alias) -> id
+	tagsByKey     map[string]string // lower(name/alias) -> id
 }
 
 func newSmartListRefResolver(folders []domain.Folder, tags []domain.Tag) smartListRefResolver {
@@ -479,7 +479,7 @@ func newSmartListRefResolver(folders []domain.Folder, tags []domain.Tag) smartLi
 		foldersByPath: make(map[string]string, len(folders)),
 		foldersByName: make(map[string][]string, len(folders)),
 		tagsByID:      make(map[string]domain.Tag, len(tags)),
-		tagsByKey:     make(map[string]string, len(tags)*3),
+		tagsByKey:     make(map[string]string, len(tags)*2),
 	}
 	for _, f := range folders {
 		r.foldersByID[f.ID] = f
@@ -494,9 +494,9 @@ func newSmartListRefResolver(folders []domain.Folder, tags []domain.Tag) smartLi
 	for _, t := range tags {
 		r.tagsByID[t.ID] = t
 	}
-	// Populate name_en first, then aliases, then name_zh so canonical names take priority.
+	// Populate primary name first, then aliases so canonical names take priority.
 	for _, t := range tags {
-		if k := strings.ToLower(strings.TrimSpace(t.NameEN)); k != "" {
+		if k := strings.ToLower(strings.TrimSpace(t.Name)); k != "" {
 			r.tagsByKey[k] = t.ID
 		}
 	}
@@ -506,13 +506,6 @@ func newSmartListRefResolver(folders []domain.Folder, tags []domain.Tag) smartLi
 				if _, exists := r.tagsByKey[k]; !exists {
 					r.tagsByKey[k] = t.ID
 				}
-			}
-		}
-	}
-	for _, t := range tags {
-		if k := strings.ToLower(strings.TrimSpace(t.NameZH)); k != "" {
-			if _, exists := r.tagsByKey[k]; !exists {
-				r.tagsByKey[k] = t.ID
 			}
 		}
 	}
@@ -1052,8 +1045,8 @@ func formatASTNode(n *domain.SmartListNode, res smartListRefResolver, wrapGroup 
 		vals := domain.ExtractStringSlice(n.Value)
 		labels := make([]string, 0, len(vals))
 		for _, id := range vals {
-			if t, ok := res.tagsByID[id]; ok && t.NameEN != "" {
-				labels = append(labels, quoteExprValue(t.NameEN))
+			if t, ok := res.tagsByID[id]; ok && t.Name != "" {
+				labels = append(labels, quoteExprValue(t.Name))
 			} else {
 				labels = append(labels, quoteExprValue(id))
 			}

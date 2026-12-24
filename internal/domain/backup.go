@@ -1,6 +1,10 @@
 package domain
 
-import "time"
+import (
+	"encoding/json"
+	"strings"
+	"time"
+)
 
 // FullExportSchemaVersion is the current versioned schema for full JSON library export/restore.
 const FullExportSchemaVersion = 1
@@ -39,17 +43,36 @@ type ExportFolder struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// ExportTag is the portable representation of a bilingual Tag row.
+// ExportTag is the portable representation of a Tag row.
 type ExportTag struct {
-	ID          string    `json:"id"`
-	ParentID    *string   `json:"parent_id,omitempty"`
-	NameEN      string    `json:"name_en"`
-	NameZH      string    `json:"name_zh,omitempty"`
-	Aliases     []string  `json:"aliases,omitempty"`
-	Status      TagStatus `json:"status"`
-	Description string    `json:"description,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID           string    `json:"id"`
+	ParentID     *string   `json:"parent_id,omitempty"`
+	Name         string    `json:"name"`
+	LegacyNameZH string    `json:"-"`
+	Aliases      []string  `json:"aliases,omitempty"`
+	Status       TagStatus `json:"status"`
+	Description  string    `json:"description,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// UnmarshalJSON accepts both current (name) and pre-v0.4 (name_en/name_zh) export.json tags.
+func (et *ExportTag) UnmarshalJSON(data []byte) error {
+	type alias ExportTag
+	var raw struct {
+		alias
+		LegacyNameEN string `json:"name_en"`
+		LegacyNameZH string `json:"name_zh"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*et = ExportTag(raw.alias)
+	if strings.TrimSpace(et.Name) == "" {
+		et.Name = strings.TrimSpace(raw.LegacyNameEN)
+	}
+	et.LegacyNameZH = strings.TrimSpace(raw.LegacyNameZH)
+	return nil
 }
 
 // ExportItem is the portable representation of an Item row (active or trashed) and its Tag IDs.

@@ -308,12 +308,9 @@ func buildItemSearchDocTx(ctx context.Context, q *sqlcgen.Queries, itemID string
 		if mapErr != nil {
 			return itemSearchDoc{}, false, mapErr
 		}
-		fields := make([]string, 0, 2+len(t.Aliases))
-		if t.NameEN != "" {
-			fields = append(fields, t.NameEN)
-		}
-		if t.NameZH != "" && !strings.EqualFold(t.NameZH, t.NameEN) {
-			fields = append(fields, t.NameZH)
+		fields := make([]string, 0, 1+len(t.Aliases))
+		if t.Name != "" {
+			fields = append(fields, t.Name)
 		}
 		fields = append(fields, t.Aliases...)
 		if len(fields) > 0 {

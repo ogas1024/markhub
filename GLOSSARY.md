@@ -37,7 +37,7 @@ _Avoid_: Collection, Directory, Group, Bucket
 _Avoid_: Unsorted, Uncategorized
 
 **Tag（标签）**:
-独立维护的双语横切维度（含英文名、中文名与别名），支持浅层 2 级分面与父级汇总，分为 **Formal Tag** 与 **Draft Tag** 两种状态。
+独立维护的横切维度（含单一主名 `name` 与可选别名数组 `aliases`，主名不限语言且全局大小写不敏感唯一），支持浅层 2 级分面与父级汇总，分为 **Formal Tag** 与 **Draft Tag** 两种状态。
 _Avoid_: Label, Category
 
 **Formal Tag（正式标签）**:

@@ -196,15 +196,12 @@ export function TagChangesTable({ changes }: { changes?: TagChangeDTO[] | null }
                       </span>
                     </td>
                     <td className="px-4 py-2.5">
-                      <span className="font-mono text-zinc-900 dark:text-zinc-100">{tc.name_en}</span>
-                      {tc.name_zh && (
-                        <span className="ml-1.5 text-zinc-500 dark:text-zinc-400">{tc.name_zh}</span>
-                      )}
+                      <span className="font-mono text-zinc-900 dark:text-zinc-100">{tc.name}</span>
                     </td>
                     <td className="px-4 py-2.5 text-zinc-600 dark:text-zinc-400">
-                      {tc.action === "merged" && tc.into_name_en && (
+                      {tc.action === "merged" && tc.into_name && (
                         <span className="inline-flex items-center gap-1">
-                          合并至 <code className="font-mono text-zinc-900 dark:text-zinc-100">{tc.into_name_en}</code>
+                          合并至 <code className="font-mono text-zinc-900 dark:text-zinc-100">{tc.into_name}</code>
                           {tc.add_as_alias && <span className="text-[11px] text-zinc-400">（保留原名为别名）</span>}
                         </span>
                       )}

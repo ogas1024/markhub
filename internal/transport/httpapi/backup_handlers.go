@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -41,15 +42,16 @@ type ExportFolderDTO struct {
 }
 
 type ExportTagDTO struct {
-	ID          string    `json:"id"`
-	ParentID    *string   `json:"parent_id,omitempty"`
-	NameEN      string    `json:"name_en"`
-	NameZH      string    `json:"name_zh,omitempty"`
-	Aliases     []string  `json:"aliases,omitempty"`
-	Status      string    `json:"status" enum:"formal,draft"`
-	Description string    `json:"description,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID           string    `json:"id"`
+	ParentID     *string   `json:"parent_id,omitempty"`
+	Name         string    `json:"name,omitempty"`
+	LegacyNameEN string    `json:"name_en,omitempty" doc:"Deprecated pre-v0.4 field accepted on restore."`
+	LegacyNameZH string    `json:"name_zh,omitempty" doc:"Deprecated pre-v0.4 field folded into aliases on restore."`
+	Aliases      []string  `json:"aliases,omitempty"`
+	Status       string    `json:"status" enum:"formal,draft"`
+	Description  string    `json:"description,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
 }
 
 type ExportItemDTO struct {
@@ -215,15 +217,13 @@ type UpdateAISettingsDTO struct {
 }
 
 type UIPrefsDTO struct {
-	Language   string `json:"language" enum:"system,zh-CN,en"`
-	TagDisplay string `json:"tag_display" enum:"en,zh"`
-	Theme      string `json:"theme" enum:"system,light,dark"`
+	Language string `json:"language" enum:"system,zh-CN,en"`
+	Theme    string `json:"theme" enum:"system,light,dark"`
 }
 
 type UpdateUIPrefsDTO struct {
-	Language   string `json:"language,omitempty" enum:"system,zh-CN,en"`
-	TagDisplay string `json:"tag_display,omitempty" enum:"en,zh"`
-	Theme      string `json:"theme,omitempty" enum:"system,light,dark"`
+	Language string `json:"language,omitempty" enum:"system,zh-CN,en"`
+	Theme    string `json:"theme,omitempty" enum:"system,light,dark"`
 }
 
 type SettingsDTO struct {
@@ -439,9 +439,8 @@ func (s *Server) registerBackupRoutes() {
 		}
 		if in.Body.UI != nil {
 			u := domain.UIPrefs{
-				Language:   in.Body.UI.Language,
-				TagDisplay: in.Body.UI.TagDisplay,
-				Theme:      in.Body.UI.Theme,
+				Language: in.Body.UI.Language,
+				Theme:    in.Body.UI.Theme,
 			}
 			coreIn.UI = &u
 		}
@@ -545,9 +544,8 @@ func toSettingsDTO(s domain.AppSettings) SettingsDTO {
 		},
 		Telegram: toTelegramSettingsDTO(s.Telegram),
 		UI: UIPrefsDTO{
-			Language:   s.UI.Language,
-			TagDisplay: s.UI.TagDisplay,
-			Theme:      s.UI.Theme,
+			Language: s.UI.Language,
+			Theme:    s.UI.Theme,
 		},
 	}
 }
@@ -598,16 +596,20 @@ func fromFullExportDTO(in FullExportDTO) domain.FullExport {
 	}
 	tags := make([]domain.ExportTag, 0, len(in.Tags))
 	for _, t := range in.Tags {
+		name := strings.TrimSpace(t.Name)
+		if name == "" {
+			name = strings.TrimSpace(t.LegacyNameEN)
+		}
 		tags = append(tags, domain.ExportTag{
-			ID:          t.ID,
-			ParentID:    t.ParentID,
-			NameEN:      t.NameEN,
-			NameZH:      t.NameZH,
-			Aliases:     t.Aliases,
-			Status:      domain.TagStatus(t.Status),
-			Description: t.Description,
-			CreatedAt:   t.CreatedAt,
-			UpdatedAt:   t.UpdatedAt,
+			ID:           t.ID,
+			ParentID:     t.ParentID,
+			Name:         name,
+			LegacyNameZH: strings.TrimSpace(t.LegacyNameZH),
+			Aliases:      t.Aliases,
+			Status:       domain.TagStatus(t.Status),
+			Description:  t.Description,
+			CreatedAt:    t.CreatedAt,
+			UpdatedAt:    t.UpdatedAt,
 		})
 	}
 	items := make([]domain.ExportItem, 0, len(in.Items))

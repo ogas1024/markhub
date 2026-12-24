@@ -601,7 +601,7 @@ func TestMCPEndToEndBothTransports(t *testing.T) {
 			}
 			var foundRawRouter bool
 			for _, dt := range draftOut.DraftTags {
-				if dt.NameEN == "raw-router" {
+				if dt.Name == "raw-router" {
 					foundRawRouter = true
 					if dt.TotalItemCount != 2 || len(dt.SampleItems) != 2 {
 						t.Fatalf("expected raw-router count=2 and 2 sample_items, got %+v", dt)
@@ -660,7 +660,7 @@ folders:
     name: 待整理
 tags:
   - id: %s
-    name_en: raw-router
+    name: raw-router
     status: draft
 items:
   %s:
@@ -704,9 +704,8 @@ folders:
         name: 家庭网络
 tags:
   - id: %s
-    name_en: tech/soft-router
-    name_zh: 软路由
-    aliases: [openwrt, raw-router]
+    name: tech/soft-router
+    aliases: [软路由, openwrt, raw-router]
     status: formal
 item_mode: partial
 items:
@@ -799,7 +798,7 @@ items:
 			if afterDetail.Item.FolderName != "待整理" {
 				t.Fatalf("expected folder rolled back to 待整理, got %q", afterDetail.Item.FolderName)
 			}
-			if len(afterDetail.Item.Tags) != 1 || afterDetail.Item.Tags[0].NameEN != "raw-router" || afterDetail.Item.Tags[0].Status != "draft" {
+			if len(afterDetail.Item.Tags) != 1 || afterDetail.Item.Tags[0].Name != "raw-router" || afterDetail.Item.Tags[0].Status != "draft" {
 				t.Fatalf("expected draft tag raw-router restored, got %+v", afterDetail.Item.Tags)
 			}
 			if afterDetail.Item.Note != newNote {

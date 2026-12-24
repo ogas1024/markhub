@@ -27,20 +27,19 @@ func TestHybridSearchCJKShortLongTermsAndHighlighting(t *testing.T) {
 		t.Fatalf("create net folder: %v", err)
 	}
 
-	// Create 2-level bilingual Tag hierarchy: tech -> tech/soft-router (软路由, aliases: openwrt, 旁路由)
+	// Create 2-level Tag hierarchy: tech -> tech/soft-router (aliases: 软路由, openwrt, 旁路由)
 	techTag, err := lib.CreateTag(ctx, admin, core.CreateTagInput{
-		NameEN: "tech",
-		NameZH: "技术",
-		Status: domain.TagStatusFormal,
+		Name:    "tech",
+		Aliases: []string{"技术"},
+		Status:  domain.TagStatusFormal,
 	})
 	if err != nil {
 		t.Fatalf("create tech tag: %v", err)
 	}
 	routerTag, err := lib.CreateTag(ctx, admin, core.CreateTagInput{
 		ParentID: &techTag.ID,
-		NameEN:   "tech/soft-router",
-		NameZH:   "软路由",
-		Aliases:  []string{"openwrt", "旁路由"},
+		Name:     "tech/soft-router",
+		Aliases:  []string{"软路由", "openwrt", "旁路由"},
 		Status:   domain.TagStatusFormal,
 	})
 	if err != nil {
@@ -105,12 +104,12 @@ func TestHybridSearchCJKShortLongTermsAndHighlighting(t *testing.T) {
 		t.Fatalf("expected match field=%q containing %q, got matches=%+v", wantField, wantSubstr, item.Matches)
 	}
 
-	// 1. Single Chinese character ("软") -> 1-rune LIKE fallback hits repoItem via bilingual tag.
+	// 1. Single Chinese character ("软") -> 1-rune LIKE fallback hits repoItem via tag alias.
 	res, err := lib.ListItems(ctx, admin, domain.ItemFilter{Query: "软"})
 	if err != nil || res.Total != 1 || res.Items[0].ID != repoItem.Item.ID {
 		t.Fatalf("1-char CJK search '软': total=%d err=%v", res.Total, err)
 	}
-	assertMatchField(t, res.Items[0], "tags", "软路由")
+	assertMatchField(t, res.Items[0], "tag_alias", "tech/soft-router (软路由)")
 
 	// 2. Two-char ASCII ("AI", case-insensitive "ai") and mixed ("b站") -> 2-rune LIKE fallback.
 	res, err = lib.ListItems(ctx, admin, domain.ItemFilter{Query: "ai"})
@@ -137,7 +136,7 @@ func TestHybridSearchCJKShortLongTermsAndHighlighting(t *testing.T) {
 	if err != nil || res.Total != 1 || res.Items[0].ID != repoItem.Item.ID {
 		t.Fatalf("hybrid multi-term 'AI 软路由': total=%d err=%v", res.Total, err)
 	}
-	assertMatchField(t, res.Items[0], "tags", "tech/soft-router (软路由)")
+	assertMatchField(t, res.Items[0], "tag_alias", "tech/soft-router (软路由)")
 	assertMatchField(t, res.Items[0], "note", "AI")
 
 	// Non-matching second term in AND must return 0.
@@ -146,12 +145,12 @@ func TestHybridSearchCJKShortLongTermsAndHighlighting(t *testing.T) {
 		t.Fatalf("hybrid AND mismatch expected 0, got total=%d err=%v", res.Total, err)
 	}
 
-	// 5. Tag alias search ("openwrt") -> highlights as "tag_alias" AND "readme".
+	// 5. Tag alias search ("openwrt") -> highlights as "tag_alias" with parentheses AND "readme".
 	res, err = lib.ListItems(ctx, admin, domain.ItemFilter{Query: "openwrt"})
 	if err != nil || res.Total != 1 || res.Items[0].ID != repoItem.Item.ID {
 		t.Fatalf("alias search 'openwrt': total=%d err=%v", res.Total, err)
 	}
-	assertMatchField(t, res.Items[0], "tag_alias", "openwrt")
+	assertMatchField(t, res.Items[0], "tag_alias", "tech/soft-router (openwrt)")
 	assertMatchField(t, res.Items[0], "readme", "OpenWrt")
 
 	// 6. Special FTS5 syntax characters ("tech/soft-router", "C++", "AND", "foo:bar") must not break SQLite FTS5!
@@ -198,7 +197,7 @@ func TestHybridSearchCJKShortLongTermsAndHighlighting(t *testing.T) {
 
 	// 9. Transactional search index sync: updating Tag aliases & Item note immediately reflects in search!
 	if _, err := lib.UpdateTag(ctx, admin, routerTag.ID, core.UpdateTagInput{
-		Aliases:    []string{"openwrt", "旁路由", "immortalwrt"},
+		Aliases:    []string{"软路由", "openwrt", "旁路由", "immortalwrt"},
 		AliasesSet: true,
 	}); err != nil {
 		t.Fatalf("UpdateTag add alias: %v", err)
@@ -225,8 +224,7 @@ func TestHybridSearchCJKShortLongTermsAndHighlighting(t *testing.T) {
 
 	// 10. MergeTag + DeleteTag keep items_search & items_fts in sync!
 	draftTag, err := lib.CreateTag(ctx, admin, core.CreateTagInput{
-		NameEN: "草稿标签词",
-		NameZH: "草稿标签词",
+		Name:   "草稿标签词",
 		Status: domain.TagStatusDraft,
 	})
 	if err != nil {

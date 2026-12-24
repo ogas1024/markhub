@@ -2,6 +2,8 @@ package core_test
 
 import (
 	"bufio"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -90,18 +92,17 @@ func TestGuideAndDigestExportFilters(t *testing.T) {
 		t.Fatalf("CreateFolder net: %v", err)
 	}
 	tParent, err := lib.CreateTag(ctx, rw, core.CreateTagInput{
-		NameEN: "tech",
-		NameZH: "技术",
-		Status: domain.TagStatusFormal,
+		Name:    "tech",
+		Aliases: []string{"技术"},
+		Status:  domain.TagStatusFormal,
 	})
 	if err != nil {
 		t.Fatalf("CreateTag parent: %v", err)
 	}
 	tChild, err := lib.CreateTag(ctx, rw, core.CreateTagInput{
 		ParentID: &tParent.ID,
-		NameEN:   "tech/soft-router",
-		NameZH:   "软路由",
-		Aliases:  []string{"openwrt"},
+		Name:     "tech/soft-router",
+		Aliases:  []string{"软路由", "openwrt"},
 		Status:   domain.TagStatusFormal,
 	})
 	if err != nil {
@@ -210,8 +211,8 @@ func TestExportStructureYAMLRoundTripIsZeroDiff(t *testing.T) {
 		t.Fatalf("CreateFolder child: %v", err)
 	}
 	tRoot, err := lib.CreateTag(ctx, rw, core.CreateTagInput{
-		NameEN:      "lang",
-		NameZH:      "编程语言",
+		Name:        "lang",
+		Aliases:     []string{"编程语言"},
 		Status:      domain.TagStatusFormal,
 		Description: "Programming languages",
 	})
@@ -220,9 +221,8 @@ func TestExportStructureYAMLRoundTripIsZeroDiff(t *testing.T) {
 	}
 	tGo, err := lib.CreateTag(ctx, rw, core.CreateTagInput{
 		ParentID: &tRoot.ID,
-		NameEN:   "lang/go",
-		NameZH:   "Go语言",
-		Aliases:  []string{"golang"},
+		Name:     "lang/go",
+		Aliases:  []string{"Go语言", "golang"},
 		Status:   domain.TagStatusFormal,
 	})
 	if err != nil {
@@ -270,8 +270,8 @@ func TestStructureYAMLValidationInvariants(t *testing.T) {
 
 	f1, _ := lib.CreateFolder(ctx, rw, core.CreateFolderInput{Name: "Alpha"})
 	f2, _ := lib.CreateFolder(ctx, rw, core.CreateFolderInput{Name: "Beta"})
-	tRoot, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{NameEN: "tech", Status: domain.TagStatusFormal})
-	tChild, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{ParentID: &tRoot.ID, NameEN: "tech/go", Status: domain.TagStatusFormal})
+	tRoot, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{Name: "tech", Status: domain.TagStatusFormal})
+	tChild, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{ParentID: &tRoot.ID, Name: "tech/go", Status: domain.TagStatusFormal})
 	it1, _ := lib.CreateItem(ctx, rw, core.CreateItemInput{
 		URL:      "https://example.com/1",
 		Title:    "Item 1",
@@ -298,11 +298,11 @@ folders:
     name: Beta
 tags:
   - id: %s
-    name_en: tech
+    name: tech
     status: formal
   - id: %s
     parent_id: %s
-    name_en: tech/go
+    name: tech/go
     status: formal
 items:
   %s:
@@ -323,11 +323,11 @@ folders:
     name: Beta
 tags:
   - id: %s
-    name_en: tech
+    name: tech
     status: formal
   - id: %s
     parent_id: %s
-    name_en: tech/go
+    name: tech/go
     status: formal
 items:
   %s:
@@ -347,11 +347,11 @@ folders:
     name: Beta
 tags:
   - id: %s
-    name_en: tech
+    name: tech
     status: formal
   - id: %s
     parent_id: %s
-    name_en: tech/go
+    name: tech/go
     status: formal
 `, ver+99, f1.ID, f2.ID, tRoot.ID, tChild.ID, tRoot.ID),
 			wantErr: domain.ErrConflict,
@@ -366,11 +366,11 @@ folders:
     name: Beta
 tags:
   - id: %s
-    name_en: tech
+    name: tech
     status: formal
   - id: %s
     parent_id: %s
-    name_en: tech/go
+    name: tech/go
     status: formal
 `, ver, f2.ID, tRoot.ID, tChild.ID, tRoot.ID),
 			wantErr: domain.ErrInvalidInput,
@@ -387,22 +387,22 @@ folders:
     name: Beta
 tags:
   - id: %s
-    name_en: tech
+    name: tech
     status: formal
   - id: %s
     parent_id: %s
-    name_en: tech/go
+    name: tech/go
     status: formal
   - id: new:grandchild
     parent_id: %s
-    name_en: tech/go/generics
+    name: tech/go/generics
     status: formal
 `, ver, f1.ID, f2.ID, tRoot.ID, tChild.ID, tRoot.ID, tChild.ID),
 			wantErr: domain.ErrInvalidInput,
 			substr:  "max 2-level tag depth",
 		},
 		{
-			name: "reject duplicate case-insensitive tag name_en",
+			name: "reject duplicate case-insensitive tag name",
 			yaml: fmt.Sprintf(`schema_version: 1
 base_version: %d
 folders:
@@ -412,14 +412,14 @@ folders:
     name: Beta
 tags:
   - id: %s
-    name_en: tech
+    name: tech
     status: formal
   - id: %s
-    name_en: TECH
+    name: TECH
     status: formal
 `, ver, f1.ID, f2.ID, tRoot.ID, tChild.ID),
 			wantErr: domain.ErrInvalidInput,
-			substr:  "duplicate tag name_en",
+			substr:  "duplicate tag name",
 		},
 		{
 			name: "reject duplicate sibling folder names",
@@ -432,11 +432,11 @@ folders:
     name: Same
 tags:
   - id: %s
-    name_en: tech
+    name: tech
     status: formal
   - id: %s
     parent_id: %s
-    name_en: tech/go
+    name: tech/go
     status: formal
 `, ver, f1.ID, f2.ID, tRoot.ID, tChild.ID, tRoot.ID),
 			wantErr: domain.ErrInvalidInput,
@@ -448,7 +448,7 @@ tags:
 base_version: %d
 tags:
   - id: %s
-    name_en: tech
+    name: tech
     status: formal
 `, ver, tRoot.ID),
 			wantErr: domain.ErrInvalidInput,
@@ -465,11 +465,11 @@ folders:
     name: Beta
 tags:
   - id: %s
-    name_en: tech
+    name: tech
     status: formal
   - id: %s
     parent_id: %s
-    name_en: tech/go
+    name: tech/go
     status: formal
 items:
   %s:
@@ -502,11 +502,11 @@ folders:
     name: Beta
 tags:
   - id: %s
-    name_en: tech
+    name: tech
     status: formal
   - id: %s
     parent_id: %s
-    name_en: tech/go
+    name: tech/go
     status: formal
 items:
   %s:
@@ -543,22 +543,21 @@ func TestApplyPlanSmartListCascadeFolderSwapAndA07Rollback(t *testing.T) {
 
 	// Seed tags: formal target + draft tag to merge into formal + draft tag to promote + draft tag to delete.
 	tFormal, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{
-		NameEN:  "tech/soft-router",
-		NameZH:  "软路由",
-		Aliases: []string{"openwrt"},
+		Name:    "tech/soft-router",
+		Aliases: []string{"软路由", "openwrt"},
 		Status:  domain.TagStatusFormal,
 	})
 	tMergeSrc, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{
-		NameEN: "draft-gateway",
-		NameZH: "旁路由草稿",
-		Status: domain.TagStatusDraft,
+		Name:    "draft-gateway",
+		Aliases: []string{"旁路由草稿"},
+		Status:  domain.TagStatusDraft,
 	})
 	tPromote, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{
-		NameEN: "ai-draft",
+		Name:   "ai-draft",
 		Status: domain.TagStatusDraft,
 	})
 	tUnused, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{
-		NameEN: "junk-tag",
+		Name:   "junk-tag",
 		Status: domain.TagStatusDraft,
 	})
 
@@ -607,18 +606,16 @@ folders:
     name: PromotedChild
 tags:
   - id: %s
-    name_en: tech/soft-router
-    name_zh: 软路由
-    aliases: [openwrt]
+    name: tech/soft-router
+    aliases: [软路由, openwrt]
     status: formal
   - id: %s
-    name_en: topic/ai
-    name_zh: 人工智能
-    aliases: [llm]
+    name: topic/ai
+    aliases: [人工智能, llm]
     status: formal
   - id: new:format-guide
-    name_en: format/guide
-    name_zh: 指南
+    name: format/guide
+    aliases: [指南]
     status: formal
 tag_merges:
   - from: %s
@@ -828,13 +825,12 @@ func TestBatchUpdateItemsDryRunAndApply(t *testing.T) {
 
 	fDest, _ := lib.CreateFolder(ctx, rw, core.CreateFolderInput{Name: "归档"})
 	tGo, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{
-		NameEN:  "lang/go",
-		NameZH:  "Go语言",
-		Aliases: []string{"golang"},
+		Name:    "lang/go",
+		Aliases: []string{"Go语言", "golang"},
 		Status:  domain.TagStatusFormal,
 	})
 	tOld, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{
-		NameEN: "draft-old",
+		Name:   "draft-old",
 		Status: domain.TagStatusDraft,
 	})
 	it1, _ := lib.CreateItem(ctx, rw, core.CreateItemInput{
@@ -1118,4 +1114,144 @@ func hasTagID(tags []domain.Tag, id string) bool {
 		}
 	}
 	return false
+}
+
+func TestStructureSameTagSwapAndLegacySnapshotRestore(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc, lib, st, dbPath := setupStructureTest(t)
+	rw := readWritePrincipal()
+
+	tag, err := lib.CreateTag(ctx, rw, core.CreateTagInput{
+		Name:    "tech/soft-router",
+		Aliases: []string{"软路由", "openwrt"},
+		Status:  domain.TagStatusFormal,
+	})
+	if err != nil {
+		t.Fatalf("CreateTag: %v", err)
+	}
+	item, err := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL:    "https://example.com/swap-test",
+		Title:  "Swap Test",
+		Note:   "Sacred note",
+		TagIDs: []string{tag.ID},
+	})
+	if err != nil {
+		t.Fatalf("CreateItem: %v", err)
+	}
+
+	// 1. Same-tag atomic name <-> alias swap via structure.yaml.
+	ver, _ := st.GetStructureVersion(ctx)
+	swapYAML := fmt.Sprintf(`schema_version: 1
+base_version: %d
+intent: "Swap tag primary name and alias atomically"
+folders: []
+tags:
+  - id: %s
+    name: 软路由
+    aliases: [tech/soft-router, openwrt]
+    status: formal
+`, ver, tag.ID)
+
+	plan, err := svc.ProposePlan(ctx, rw, core.ProposePlanInput{YAML: swapYAML})
+	if err != nil {
+		t.Fatalf("ProposePlan swap: %v", err)
+	}
+	if plan.Diff.Summary.TagsUpdated != 1 {
+		t.Fatalf("expected 1 tag update in diff, got %+v", plan.Diff.Summary)
+	}
+	if _, err := svc.ApplyPlan(ctx, rw, plan.ID); err != nil {
+		t.Fatalf("ApplyPlan swap: %v", err)
+	}
+
+	swapped, err := st.GetTagByID(ctx, tag.ID)
+	if err != nil {
+		t.Fatalf("GetTagByID after swap: %v", err)
+	}
+	if swapped.Name != "软路由" || len(swapped.Aliases) != 2 || swapped.Aliases[0] != "tech/soft-router" {
+		t.Fatalf("unexpected swapped tag: %+v", swapped)
+	}
+	if found, err := lib.ListItems(ctx, rw, domain.ItemFilter{Query: "soft-router"}); err != nil || len(found.Items) != 1 || found.Items[0].ID != item.Item.ID {
+		t.Fatalf("search by swapped alias failed: len=%d err=%v", len(found.Items), err)
+	}
+
+	// 2. Restore a pre-v0.4 StructureSnapshot whose gzipped JSON payload contains name_en/name_zh.
+	legacySnapJSON := fmt.Sprintf(`{
+		"schema_version": 1,
+		"folders": [],
+		"tags": [
+			{
+				"id": %q,
+				"name_en": "tech/soft-router",
+				"name_zh": "软路由",
+				"aliases": ["openwrt"],
+				"status": "formal"
+			},
+			{
+				"id": "tag_01LEGACY_DUP",
+				"name_en": "router-dup",
+				"name_zh": "软路由",
+				"aliases": [],
+				"status": "draft"
+			}
+		],
+		"item_assignments": [
+			{"item_id": %q, "tag_ids": [%q]}
+		],
+		"smartlist_asts": []
+	}`, tag.ID, item.Item.ID, tag.ID)
+
+	var gzBuf bytes.Buffer
+	gzw := gzip.NewWriter(&gzBuf)
+	if _, err := gzw.Write([]byte(legacySnapJSON)); err != nil {
+		t.Fatal(err)
+	}
+	if err := gzw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		t.Fatalf("open sqlite for legacy snapshot seed: %v", err)
+	}
+	defer func() { _ = db.Close() }()
+	nowStr := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := db.Exec(
+		`INSERT INTO structure_snapshots (id, label, trigger, structure_ver, payload_gzip, guide_markdown, stats_json, created_at)
+		 VALUES ('snp_01LEGACYV03', 'Pre-v0.4 Snapshot', 'manual', 1, ?, '', '{}', ?)`,
+		gzBuf.Bytes(), nowStr,
+	); err != nil {
+		t.Fatalf("insert legacy snapshot: %v", err)
+	}
+
+	diffRes, err := svc.DiffSnapshot(ctx, rw, "snp_01LEGACYV03")
+	if err != nil {
+		t.Fatalf("DiffSnapshot legacy: %v", err)
+	}
+	if diffRes.Snapshot.ID != "snp_01LEGACYV03" {
+		t.Fatalf("unexpected diff snapshot ID: %+v", diffRes.Snapshot)
+	}
+
+	if _, err := svc.RestoreSnapshot(ctx, rw, "snp_01LEGACYV03", core.RestoreSnapshotInput{}); err != nil {
+		t.Fatalf("RestoreSnapshot legacy: %v", err)
+	}
+
+	restoredTag, err := st.GetTagByID(ctx, tag.ID)
+	if err != nil {
+		t.Fatalf("GetTagByID restored legacy tag: %v", err)
+	}
+	if restoredTag.Name != "tech/soft-router" || len(restoredTag.Aliases) != 2 || restoredTag.Aliases[0] != "openwrt" || restoredTag.Aliases[1] != "软路由" {
+		t.Fatalf("expected legacy snapshot name_zh folded into aliases, got %+v", restoredTag)
+	}
+	dupTag, err := st.GetTagByID(ctx, "tag_01LEGACY_DUP")
+	if err != nil {
+		t.Fatalf("GetTagByID restored legacy dup tag: %v", err)
+	}
+	if dupTag.Name != "router-dup" || len(dupTag.Aliases) != 0 {
+		t.Fatalf("expected colliding legacy snapshot name_zh skipped safely, got %+v", dupTag)
+	}
+	restoredItem, err := lib.GetItem(ctx, rw, item.Item.ID)
+	if err != nil || restoredItem.Note != "Sacred note" {
+		t.Fatalf("restored item note damaged: %+v err=%v", restoredItem, err)
+	}
 }

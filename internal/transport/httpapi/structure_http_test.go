@@ -169,7 +169,7 @@ folders:
     name: 待整理
 tags:
   - id: %s
-    name_en: raw-router
+    name: raw-router
     status: draft
 items:
   %s:
@@ -216,9 +216,8 @@ folders:
         name: 家庭网络
 tags:
   - id: %s
-    name_en: tech/soft-router
-    name_zh: 软路由
-    aliases: [openwrt, raw-router]
+    name: tech/soft-router
+    aliases: [软路由, openwrt, raw-router]
     status: formal
 item_mode: partial
 items:
@@ -333,8 +332,8 @@ folders:
     name: 新目录
 tags:
   - id: %s
-    name_en: media/video
-    name_zh: 视频
+    name: media/video
+    aliases: [视频]
     status: formal
 items:
   %s:
@@ -410,7 +409,7 @@ items:
 		FolderName string  `json:"folder_name"`
 		Note       string  `json:"note"`
 		Tags       []struct {
-			NameEN string `json:"name_en"`
+			Name   string `json:"name"`
 			Status string `json:"status"`
 		} `json:"tags"`
 	}
@@ -418,7 +417,7 @@ items:
 	if got.FolderID == nil || *got.FolderID != folder.ID || got.FolderName != "原始目录" {
 		t.Fatalf("expected rolled back folder 原始目录, got %+v", got)
 	}
-	if len(got.Tags) != 1 || got.Tags[0].NameEN != "old-tag" || got.Tags[0].Status != "draft" {
+	if len(got.Tags) != 1 || got.Tags[0].Name != "old-tag" || got.Tags[0].Status != "draft" {
 		t.Fatalf("expected rolled back draft tag old-tag, got %+v", got.Tags)
 	}
 	if got.Note != updatedNote {

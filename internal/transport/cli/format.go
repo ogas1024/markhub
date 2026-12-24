@@ -73,34 +73,30 @@ func writePlanDiffDetails(b *strings.Builder, diff PlanDiff) {
 	if len(diff.TagChanges) > 0 {
 		b.WriteString("\nTag Changes:\n")
 		for _, tc := range diff.TagChanges {
-			zh := ""
-			if tc.NameZH != "" {
-				zh = " (" + tc.NameZH + ")"
-			}
 			switch tc.Action {
 			case "created":
-				fmt.Fprintf(b, "  + %s%s [%s]\n", tc.NameEN, zh, tc.NewStatus)
+				fmt.Fprintf(b, "  + %s [%s]\n", tc.Name, tc.NewStatus)
 			case "promoted":
-				old := tc.OldNameEN
-				if old != "" && old != tc.NameEN {
-					fmt.Fprintf(b, "  ^ %s -> %s%s [draft -> formal]\n", old, tc.NameEN, zh)
+				old := tc.OldName
+				if old != "" && old != tc.Name {
+					fmt.Fprintf(b, "  ^ %s -> %s [draft -> formal]\n", old, tc.Name)
 				} else {
-					fmt.Fprintf(b, "  ^ %s%s [draft -> formal]\n", tc.NameEN, zh)
+					fmt.Fprintf(b, "  ^ %s [draft -> formal]\n", tc.Name)
 				}
 			case "merged":
 				alias := ""
 				if tc.AddAsAlias {
 					alias = " (+alias)"
 				}
-				fmt.Fprintf(b, "  -> %s merged into %s%s (%d items)\n", tc.NameEN, tc.IntoNameEN, alias, tc.AffectedItems)
+				fmt.Fprintf(b, "  -> %s merged into %s%s (%d items)\n", tc.Name, tc.IntoName, alias, tc.AffectedItems)
 			case "deleted":
-				fmt.Fprintf(b, "  - %s%s (%d items detached)\n", tc.NameEN, zh, tc.AffectedItems)
+				fmt.Fprintf(b, "  - %s (%d items detached)\n", tc.Name, tc.AffectedItems)
 			default:
 				detail := ""
 				if len(tc.Details) > 0 {
 					detail = " (" + strings.Join(tc.Details, ", ") + ")"
 				}
-				fmt.Fprintf(b, "  ~ %s%s%s\n", tc.NameEN, zh, detail)
+				fmt.Fprintf(b, "  ~ %s%s\n", tc.Name, detail)
 			}
 		}
 	}
@@ -219,7 +215,7 @@ func FormatRestoreSnapshotResult(res RestoreSnapshotResponse) string {
 	return b.String()
 }
 
-// FormatTagList renders bilingual Tags and Draft Tag reminder statistics.
+// FormatTagList renders Tags and Draft Tag reminder statistics.
 func FormatTagList(res ListTagsResponse) string {
 	var b strings.Builder
 	cleanup := ""
@@ -233,11 +229,15 @@ func FormatTagList(res ListTagsResponse) string {
 		return b.String()
 	}
 	tw := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(tw, "ID\tSTATUS\tNAME_EN\tNAME_ZH\tITEMS(TOTAL)\tALIASES")
+	_, _ = fmt.Fprintln(tw, "ID\tSTATUS\tNAME\tITEMS(TOTAL)\tALIASES")
 	for _, t := range res.Tags {
 		counts := fmt.Sprintf("%d(%d)", t.ItemCount, t.TotalItemCount)
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\n",
-			t.ID, t.Status, t.NameEN, t.NameZH, counts, strings.Join(t.Aliases, ", "))
+		nameCol := t.Name
+		if t.MatchedBy == "alias" && len(t.MatchedAliases) > 0 {
+			nameCol = fmt.Sprintf("%s (%s)", t.Name, strings.Join(t.MatchedAliases, ", "))
+		}
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n",
+			t.ID, t.Status, nameCol, counts, strings.Join(t.Aliases, ", "))
 	}
 	_ = tw.Flush()
 	return b.String()
@@ -267,9 +267,9 @@ func FormatSearchResults(res ListItemsResponse, query string) string {
 		tagNames := make([]string, 0, len(it.Tags))
 		for _, tg := range it.Tags {
 			if tg.Status == "draft" {
-				tagNames = append(tagNames, tg.NameEN+"(draft)")
+				tagNames = append(tagNames, tg.Name+"(draft)")
 			} else {
-				tagNames = append(tagNames, tg.NameEN)
+				tagNames = append(tagNames, tg.Name)
 			}
 		}
 		if len(tagNames) > 0 {
@@ -302,10 +302,7 @@ func FormatItemDetail(it Item) string {
 	if len(it.Tags) > 0 {
 		tags := make([]string, 0, len(it.Tags))
 		for _, t := range it.Tags {
-			label := t.NameEN
-			if t.NameZH != "" {
-				label += " (" + t.NameZH + ")"
-			}
+			label := t.Name
 			if t.Status == "draft" {
 				label += " [draft]"
 			}

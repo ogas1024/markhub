@@ -134,9 +134,9 @@ func TestA02_IdempotentImportsPreservePersonalFieldsAndResumeAfterInterruption(t
 		t.Fatalf("CreateFolder: %v", err)
 	}
 	formalTag, err := lib.CreateTag(ctx, rw, core.CreateTagInput{
-		NameEN: "status/active",
-		NameZH: "进行中",
-		Status: domain.TagStatusFormal,
+		Name:    "status/active",
+		Aliases: []string{"进行中"},
+		Status:  domain.TagStatusFormal,
 	})
 	if err != nil {
 		t.Fatalf("CreateTag: %v", err)
@@ -217,7 +217,7 @@ func TestA02_IdempotentImportsPreservePersonalFieldsAndResumeAfterInterruption(t
 		t.Fatalf("expected FTS5 search on imported README to match openwrt, total=%d err=%v", openwrtList.Total, err)
 	}
 	openwrtItem := openwrtList.Items[0]
-	if len(openwrtItem.Tags) != 1 || openwrtItem.Tags[0].NameEN != "Networking" || openwrtItem.Tags[0].Status != domain.TagStatusDraft {
+	if len(openwrtItem.Tags) != 1 || openwrtItem.Tags[0].Name != "Networking" || openwrtItem.Tags[0].Status != domain.TagStatusDraft {
 		t.Fatalf("expected one-shot draft tag Networking, got %+v", openwrtItem.Tags)
 	}
 

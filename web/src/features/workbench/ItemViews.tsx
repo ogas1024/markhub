@@ -27,7 +27,7 @@ import {
   platformLabel,
   safeExternalHref,
 } from "../../lib/format";
-import type { ItemDTO, TagDisplayMode, ViewMode } from "../../lib/types";
+import type { ItemDTO, ViewMode } from "../../lib/types";
 
 function ItemThumb({
   item,
@@ -75,7 +75,6 @@ interface ItemViewsProps {
   onToggleSelectId: (id: string) => void;
   onSelectItem: (item: ItemDTO) => void;
   onClickTag: (tagId: string) => void;
-  tagDisplay: TagDisplayMode;
   isTrash?: boolean;
   onRestoreItem?: (item: ItemDTO) => void;
   onPurgeItem?: (item: ItemDTO) => void;
@@ -89,7 +88,6 @@ export function ItemViews({
   onToggleSelectId,
   onSelectItem,
   onClickTag,
-  tagDisplay,
   isTrash = false,
   onRestoreItem,
   onPurgeItem,
@@ -202,7 +200,6 @@ export function ItemViews({
                         key={t.id}
                         tag={t}
                         compact
-                        displayMode={tagDisplay}
                         onClick={() => onClickTag(t.id)}
                       />
                     ))}
@@ -342,7 +339,6 @@ export function ItemViews({
                             key={t.id}
                             tag={t}
                             compact
-                            displayMode={tagDisplay}
                             onClick={() => onClickTag(t.id)}
                           />
                         ))}
@@ -487,7 +483,6 @@ export function ItemViews({
                       key={t.id}
                       tag={t}
                       compact
-                      displayMode={tagDisplay}
                       onClick={() => onClickTag(t.id)}
                     />
                   ))}

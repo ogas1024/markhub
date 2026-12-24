@@ -91,12 +91,12 @@ type FolderTreeResponse struct {
 	Tree             []FolderTreeNode
 }
 
-// Tag is an independent bilingual taxonomy entry supporting shallow 2-level faceting and formal/draft states.
+// Tag is an independent taxonomy entry with a single primary name and aliases,
+// supporting optional shallow 2-level faceting and formal/draft states.
 type Tag struct {
 	ID          string
 	ParentID    *string
-	NameEN      string
-	NameZH      string
+	Name        string
 	Aliases     []string
 	Status      TagStatus
 	Description string
@@ -104,12 +104,13 @@ type Tag struct {
 	UpdatedAt   time.Time
 }
 
-// TagSummary enriches a Tag with direct and 2-level rollup active item counts plus search match reason.
+// TagSummary enriches a Tag with direct and 2-level rollup active item counts plus search match details.
 type TagSummary struct {
 	Tag
 	ItemCount      int64
 	TotalItemCount int64
 	MatchedBy      string
+	MatchedAliases []string
 }
 
 // DraftTagStats summarizes Draft Tag backlog for sidebar reminder badges.

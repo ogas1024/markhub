@@ -141,7 +141,7 @@ export function StartPageEditorModal({
       modules: {
         search: {
           enabled: true,
-          placeholder: "检索书签标题、笔记、双语标签或 README…",
+          placeholder: "检索书签标题、笔记、标签或 README…",
           autofocus: true,
         },
         quick_links: {

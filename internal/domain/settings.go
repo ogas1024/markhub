@@ -73,17 +73,15 @@ type WebDAVSettingsView struct {
 
 // UIPrefs stores user interface display preferences under app_settings["ui_prefs"].
 type UIPrefs struct {
-	Language   string `json:"language"`    // "system" | "zh-CN" | "en"
-	TagDisplay string `json:"tag_display"` // "en" | "zh"
-	Theme      string `json:"theme"`       // "system" | "light" | "dark"
+	Language string `json:"language"` // "system" | "zh-CN" | "en"
+	Theme    string `json:"theme"`    // "system" | "light" | "dark"
 }
 
 // DefaultUIPrefs returns the baseline UI preferences.
 func DefaultUIPrefs() UIPrefs {
 	return UIPrefs{
-		Language:   "system",
-		TagDisplay: "en",
-		Theme:      "system",
+		Language: "system",
+		Theme:    "system",
 	}
 }
 

@@ -10,7 +10,7 @@ import {
   Settings,
   Sparkles,
 } from "lucide-react";
-import { kindLabel, platformLabel, tagPrimaryName } from "../shared/format";
+import { kindLabel, platformLabel } from "../shared/format";
 import type {
   AIRecommendResponse,
   ExtMessage,
@@ -117,8 +117,7 @@ export function SavePanel({
           setSelectedTags(
             (res.item.tags ?? []).map((t) => ({
               id: t.id,
-              name_en: t.name_en,
-              name_zh: t.name_zh ?? "",
+              name: t.name,
               status: t.status,
               aliases: t.aliases ?? [],
             })),
@@ -239,8 +238,7 @@ export function SavePanel({
       ...selectedTags,
       {
         id: suggestion.id,
-        name_en: full?.name_en ?? suggestion.name_en,
-        name_zh: full?.name_zh ?? suggestion.name_zh ?? "",
+        name: full?.name ?? suggestion.name,
         status: "formal",
         aliases: full?.aliases ?? [],
       },
@@ -259,8 +257,7 @@ export function SavePanel({
         const full = tagsById.get(s.id);
         next.push({
           id: s.id,
-          name_en: full?.name_en ?? s.name_en,
-          name_zh: full?.name_zh ?? s.name_zh ?? "",
+          name: full?.name ?? s.name,
           status: "formal",
           aliases: full?.aliases ?? [],
         });
@@ -301,7 +298,7 @@ export function SavePanel({
     setFeedback("");
 
     const tagIds = selectedTags.map((t) => t.id).filter((id): id is string => Boolean(id));
-    const tagNames = selectedTags.filter((t) => !t.id).map((t) => t.name_en);
+    const tagNames = selectedTags.filter((t) => !t.id).map((t) => t.name);
 
     try {
       if (isSaved && effectiveItemId) {
@@ -355,8 +352,7 @@ export function SavePanel({
       setSelectedTags(
         (item.tags ?? []).map((t) => ({
           id: t.id,
-          name_en: t.name_en,
-          name_zh: t.name_zh ?? "",
+          name: t.name,
           status: t.status,
           aliases: t.aliases ?? [],
         })),
@@ -551,13 +547,7 @@ export function SavePanel({
                     {aiSuggestion.tags.map((s) => {
                       const active = selectedTags.some((t) => t.id === s.id);
                       const full = tagsById.get(s.id);
-                      const label = tagPrimaryName(
-                        {
-                          name_en: full?.name_en ?? s.name_en,
-                          name_zh: full?.name_zh ?? s.name_zh ?? "",
-                        },
-                        settings.tagDisplayMode,
-                      );
+                      const label = full?.name ?? s.name;
                       return (
                         <button
                           key={s.id}
@@ -579,7 +569,7 @@ export function SavePanel({
 
       <div className="mh-field">
         <label htmlFor="mh-save-tags" className="mh-label">
-          <span>双语标签</span>
+          <span>标签</span>
           <span className="mh-muted">虚线为草稿标签</span>
         </label>
         <TagInput
@@ -587,7 +577,6 @@ export function SavePanel({
           allTags={tags}
           selected={selectedTags}
           onChange={setSelectedTags}
-          displayMode={settings.tagDisplayMode}
         />
       </div>
 

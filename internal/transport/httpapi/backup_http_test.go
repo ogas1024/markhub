@@ -283,7 +283,7 @@ func TestS5aHTTPAuthMatrixExportRestoreAndWebDAVEndToEndA08(t *testing.T) {
 	_ = json.Unmarshal(fRec.Body.Bytes(), &folderDTO)
 
 	tRec := doJSON(t, h, http.MethodPost, "/api/v1/tags", map[string]any{
-		"name_en": "tech/proxy", "name_zh": "代理", "aliases": []string{"mihomo"}, "status": "formal",
+		"name": "tech/proxy", "aliases": []string{"代理", "mihomo"}, "status": "formal",
 	}, nil, sessCookies)
 	if tRec.Code != http.StatusCreated {
 		t.Fatalf("create tag: %d %s", tRec.Code, tRec.Body.String())
@@ -328,9 +328,8 @@ func TestS5aHTTPAuthMatrixExportRestoreAndWebDAVEndToEndA08(t *testing.T) {
 			"retention_count": 2,
 		},
 		"ui": map[string]any{
-			"language":    "zh-CN",
-			"tag_display": "zh",
-			"theme":       "dark",
+			"language": "zh-CN",
+			"theme":    "dark",
 		},
 	}, nil, sessCookies)
 	if setRec.Code != http.StatusOK {
@@ -503,5 +502,57 @@ func TestS5aHTTPAuthMatrixExportRestoreAndWebDAVEndToEndA08(t *testing.T) {
 	conflictRec := doJSON(t, freshH, http.MethodPost, "/api/v1/import/restore", restorePayload, nil, freshCookies)
 	if conflictRec.Code != http.StatusConflict {
 		t.Fatalf("expected 409 Conflict on non-empty restore, got %d %s", conflictRec.Code, conflictRec.Body.String())
+	}
+}
+
+func TestRestoreLegacyPreV04ExportJSONHTTP(t *testing.T) {
+	t.Parallel()
+	now := func() time.Time { return time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC) }
+	h, _, sess, _, _ := newS5aTestStack(t, nil, now)
+	cookies := []*http.Cookie{sess}
+
+	legacyBody := map[string]any{
+		"schema_version":    1,
+		"exported_at":       "2026-12-20T00:00:00Z",
+		"structure_version": 3,
+		"guide":             map[string]any{"markdown": "# Legacy"},
+		"tags": []map[string]any{
+			{
+				"id":         "tag_01LEGACYHTTP",
+				"name_en":    "tech/proxy",
+				"name_zh":    "代理工具",
+				"aliases":    []string{"mihomo"},
+				"status":     "formal",
+				"created_at": "2026-12-01T00:00:00Z",
+				"updated_at": "2026-12-01T00:00:00Z",
+			},
+		},
+		"items": []map[string]any{
+			{
+				"id":              "itm_01LEGACYHTTP",
+				"url":             "https://github.com/MetaCubeX/mihomo",
+				"canonical_key":   "github:repo:MetaCubeX/mihomo",
+				"platform":        "github",
+				"kind":            "repo",
+				"title":           "Mihomo",
+				"original_title":  "Mihomo",
+				"note":            "Legacy note",
+				"capture_channel": "web",
+				"tag_ids":         []string{"tag_01LEGACYHTTP"},
+				"created_at":      "2026-12-01T00:00:00Z",
+				"updated_at":      "2026-12-01T00:00:00Z",
+			},
+		},
+	}
+
+	rec := doJSON(t, h, http.MethodPost, "/api/v1/import/restore", legacyBody, nil, cookies)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /import/restore legacy pre-v0.4 payload: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// Verify restored tag folded name_zh into aliases and item is searchable by it.
+	searchRec := doJSON(t, h, http.MethodGet, "/api/v1/items?q=%E4%BB%A3%E7%90%86%E5%B7%A5%E5%85%B7", nil, nil, cookies)
+	if searchRec.Code != http.StatusOK || !strings.Contains(searchRec.Body.String(), "Mihomo") {
+		t.Fatalf("search by folded legacy name_zh over HTTP failed: %d %s", searchRec.Code, searchRec.Body.String())
 	}
 }

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ogas1024/markhub/internal/domain"
 	"go.yaml.in/yaml/v3"
@@ -48,8 +49,7 @@ type yamlFolder struct {
 type yamlTag struct {
 	ID          string   `yaml:"id,omitempty"`
 	ParentID    *string  `yaml:"parent_id,omitempty"`
-	NameEN      string   `yaml:"name_en"`
-	NameZH      string   `yaml:"name_zh,omitempty"`
+	Name        string   `yaml:"name"`
 	Aliases     []string `yaml:"aliases,omitempty"`
 	Status      string   `yaml:"status,omitempty"`
 	Description string   `yaml:"description,omitempty"`
@@ -179,8 +179,7 @@ type yamlExportFolder struct {
 type yamlExportTag struct {
 	ID          string   `yaml:"id"`
 	ParentID    *string  `yaml:"parent_id,omitempty"`
-	NameEN      string   `yaml:"name_en"`
-	NameZH      string   `yaml:"name_zh,omitempty"`
+	Name        string   `yaml:"name"`
 	Aliases     []string `yaml:"aliases,omitempty"`
 	Status      string   `yaml:"status"`
 	Description string   `yaml:"description,omitempty"`
@@ -220,12 +219,11 @@ func renderStructureYAML(state domain.StructureState, includeItems bool) (string
 	tagNameByID := make(map[string]string, len(state.Tags))
 	exportTags := make([]yamlExportTag, 0, len(state.Tags))
 	for _, t := range state.Tags {
-		tagNameByID[t.ID] = t.NameEN
+		tagNameByID[t.ID] = t.Name
 		exportTags = append(exportTags, yamlExportTag{
 			ID:          t.ID,
 			ParentID:    t.ParentID,
-			NameEN:      t.NameEN,
-			NameZH:      t.NameZH,
+			Name:        t.Name,
 			Aliases:     t.Aliases,
 			Status:      string(t.Status),
 			Description: t.Description,
@@ -315,7 +313,7 @@ func wrapYAMLDecodeError(err error) error {
 type compiledTagMerge struct {
 	FromTag    domain.Tag
 	IntoID     string
-	IntoNameEN string
+	IntoName   string
 	AddAsAlias bool
 }
 
@@ -463,12 +461,12 @@ func compileStructurePlan(
 		return compiledStructurePlan{}, err
 	}
 
-	// 2. Validate and compile Bilingual Tags & Tag Merges.
+	// 2. Validate and compile Tags & Tag Merges.
 	liveTagsByID := make(map[string]domain.Tag, len(live.Tags))
-	liveTagsByLowerNameEN := make(map[string]domain.Tag, len(live.Tags))
+	liveTagsByLowerName := make(map[string]domain.Tag, len(live.Tags))
 	for _, t := range live.Tags {
 		liveTagsByID[t.ID] = t
-		liveTagsByLowerNameEN[strings.ToLower(t.NameEN)] = t
+		liveTagsByLowerName[strings.ToLower(t.Name)] = t
 	}
 	if doc.Tags == nil && len(live.Tags) > 0 {
 		return compiledStructurePlan{}, fmt.Errorf(
@@ -489,17 +487,13 @@ func compileStructurePlan(
 	}
 	pendingTags := make([]pendingTag, 0, len(rawTags))
 	tagSymbolToIdx := make(map[string]int, len(rawTags))
-	targetNameENOwner := make(map[string]string, len(rawTags)) // lower(name_en) -> concreteID
+	targetNameOwner := make(map[string]string, len(rawTags)) // lower(name) -> concreteID
 	anonTagCounter := 0
 
 	for _, yt := range rawTags {
-		nameEN := strings.TrimSpace(yt.NameEN)
-		nameZH := strings.TrimSpace(yt.NameZH)
-		if nameEN == "" || len(nameEN) > 128 {
-			return compiledStructurePlan{}, fmt.Errorf("%w: tag name_en must be 1..128 characters", domain.ErrInvalidInput)
-		}
-		if len(nameZH) > 128 {
-			return compiledStructurePlan{}, fmt.Errorf("%w: tag %q name_zh exceeds 128 characters", domain.ErrInvalidInput, nameEN)
+		name := strings.TrimSpace(yt.Name)
+		if name == "" || utf8.RuneCountInString(name) > 128 {
+			return compiledStructurePlan{}, fmt.Errorf("%w: tag name must be 1..128 characters", domain.ErrInvalidInput)
 		}
 
 		rawID := strings.TrimSpace(yt.ID)
@@ -544,18 +538,23 @@ func compileStructurePlan(
 			return compiledStructurePlan{}, fmt.Errorf("%w: duplicate tag reference %q in structure.yaml", domain.ErrInvalidInput, symbolID)
 		}
 
-		lowerName := strings.ToLower(nameEN)
-		if _, dup := targetNameENOwner[lowerName]; dup {
-			return compiledStructurePlan{}, fmt.Errorf("%w: duplicate tag name_en %q (case-insensitive)", domain.ErrInvalidInput, nameEN)
+		lowerName := strings.ToLower(name)
+		if _, dup := targetNameOwner[lowerName]; dup {
+			return compiledStructurePlan{}, fmt.Errorf("%w: duplicate tag name %q (case-insensitive)", domain.ErrInvalidInput, name)
 		}
-		targetNameENOwner[lowerName] = concreteID
+		targetNameOwner[lowerName] = concreteID
 
 		status := domain.TagStatus(strings.TrimSpace(yt.Status))
 		if status == "" {
 			status = defaultStatus
 		}
 		if !status.Valid() {
-			return compiledStructurePlan{}, fmt.Errorf("%w: tag %q has invalid status %q (must be 'formal' or 'draft')", domain.ErrInvalidInput, nameEN, yt.Status)
+			return compiledStructurePlan{}, fmt.Errorf("%w: tag %q has invalid status %q (must be 'formal' or 'draft')", domain.ErrInvalidInput, name, yt.Status)
+		}
+
+		aliases, err := validateAndNormalizeAliases(yt.Aliases, name)
+		if err != nil {
+			return compiledStructurePlan{}, fmt.Errorf("%w (tag %q)", err, name)
 		}
 
 		parentRef := ""
@@ -570,9 +569,8 @@ func compileStructurePlan(
 			parentRef:  parentRef,
 			tag: domain.Tag{
 				ID:          concreteID,
-				NameEN:      nameEN,
-				NameZH:      nameZH,
-				Aliases:     normalizeAliases(yt.Aliases, nameEN),
+				Name:        name,
+				Aliases:     aliases,
 				Status:      status,
 				Description: strings.TrimSpace(yt.Description),
 				CreatedAt:   createdAt,
@@ -589,26 +587,26 @@ func compileStructurePlan(
 		}
 		parentIdx, ok := tagSymbolToIdx[ref]
 		if !ok {
-			return compiledStructurePlan{}, fmt.Errorf("%w: tag %q references unknown parent_id %q", domain.ErrInvalidInput, pendingTags[i].tag.NameEN, ref)
+			return compiledStructurePlan{}, fmt.Errorf("%w: tag %q references unknown parent_id %q", domain.ErrInvalidInput, pendingTags[i].tag.Name, ref)
 		}
 		if parentIdx == i {
-			return compiledStructurePlan{}, fmt.Errorf("%w: tag %q cannot be its own parent", domain.ErrInvalidInput, pendingTags[i].tag.NameEN)
+			return compiledStructurePlan{}, fmt.Errorf("%w: tag %q cannot be its own parent", domain.ErrInvalidInput, pendingTags[i].tag.Name)
 		}
 		if pendingTags[parentIdx].parentRef != "" {
-			return compiledStructurePlan{}, fmt.Errorf("%w: tag %q exceeds max 2-level tag depth (parent %q already has a parent)", domain.ErrInvalidInput, pendingTags[i].tag.NameEN, pendingTags[parentIdx].tag.NameEN)
+			return compiledStructurePlan{}, fmt.Errorf("%w: tag %q exceeds max 2-level tag depth (parent %q already has a parent)", domain.ErrInvalidInput, pendingTags[i].tag.Name, pendingTags[parentIdx].tag.Name)
 		}
 		pid := pendingTags[parentIdx].concreteID
 		pendingTags[i].tag.ParentID = &pid
 	}
 
-	// Enforce no explicit alias collisions across target tags.
+	// Enforce no explicit alias collisions across target tags (same-tag name <-> alias swaps are naturally allowed).
 	claimedAliasOwner := make(map[string]string) // lower(alias) -> concreteID
 	for i := range pendingTags {
 		t := pendingTags[i].tag
 		for _, a := range t.Aliases {
 			norm := strings.ToLower(a)
-			if owner, collides := targetNameENOwner[norm]; collides && owner != t.ID {
-				return compiledStructurePlan{}, fmt.Errorf("%w: alias %q on tag %q collides with another tag's name_en", domain.ErrInvalidInput, a, t.NameEN)
+			if owner, collides := targetNameOwner[norm]; collides && owner != t.ID {
+				return compiledStructurePlan{}, fmt.Errorf("%w: alias %q on tag %q collides with another tag's name", domain.ErrInvalidInput, a, t.Name)
 			}
 			if owner, collides := claimedAliasOwner[norm]; collides && owner != t.ID {
 				return compiledStructurePlan{}, fmt.Errorf("%w: alias %q is assigned to multiple tags", domain.ErrInvalidInput, a)
@@ -621,7 +619,7 @@ func compileStructurePlan(
 	targetTagByRef := make(map[string]int, len(pendingTags))
 	for i, pt := range pendingTags {
 		targetTagByRef[strings.ToLower(pt.symbolID)] = i
-		targetTagByRef[strings.ToLower(pt.tag.NameEN)] = i
+		targetTagByRef[strings.ToLower(pt.tag.Name)] = i
 	}
 
 	compiledMerges := make([]compiledTagMerge, 0, len(doc.TagMerges))
@@ -634,16 +632,16 @@ func compileStructurePlan(
 		}
 		fromTag, ok := liveTagsByID[fromRef]
 		if !ok {
-			fromTag, ok = liveTagsByLowerNameEN[strings.ToLower(fromRef)]
+			fromTag, ok = liveTagsByLowerName[strings.ToLower(fromRef)]
 		}
 		if !ok {
 			return compiledStructurePlan{}, fmt.Errorf("%w: tag_merges.from %q does not match an existing tag", domain.ErrInvalidInput, ym.From)
 		}
 		if _, dup := mergeByFromID[fromTag.ID]; dup {
-			return compiledStructurePlan{}, fmt.Errorf("%w: tag %q appears multiple times in tag_merges", domain.ErrInvalidInput, fromTag.NameEN)
+			return compiledStructurePlan{}, fmt.Errorf("%w: tag %q appears multiple times in tag_merges", domain.ErrInvalidInput, fromTag.Name)
 		}
 		if _, kept := tagSymbolToIdx[fromTag.ID]; kept {
-			return compiledStructurePlan{}, fmt.Errorf("%w: tag %q (%s) cannot be both kept in tags and merged away in tag_merges", domain.ErrInvalidInput, fromTag.NameEN, fromTag.ID)
+			return compiledStructurePlan{}, fmt.Errorf("%w: tag %q (%s) cannot be both kept in tags and merged away in tag_merges", domain.ErrInvalidInput, fromTag.Name, fromTag.ID)
 		}
 
 		intoIdx, ok := targetTagByRef[strings.ToLower(intoRef)]
@@ -652,14 +650,14 @@ func compileStructurePlan(
 		}
 		intoTag := &pendingTags[intoIdx].tag
 		if fromTag.ID == intoTag.ID {
-			return compiledStructurePlan{}, fmt.Errorf("%w: cannot merge tag %q into itself", domain.ErrInvalidInput, fromTag.NameEN)
+			return compiledStructurePlan{}, fmt.Errorf("%w: cannot merge tag %q into itself", domain.ErrInvalidInput, fromTag.Name)
 		}
 
 		mergeByFromID[fromTag.ID] = intoTag.ID
 		compiledMerges = append(compiledMerges, compiledTagMerge{
 			FromTag:    fromTag,
 			IntoID:     intoTag.ID,
-			IntoNameEN: intoTag.NameEN,
+			IntoName:   intoTag.Name,
 			AddAsAlias: ym.AddAsAlias,
 		})
 
@@ -667,21 +665,18 @@ func compileStructurePlan(
 		var candidates []string
 		candidates = append(candidates, fromTag.Aliases...)
 		if ym.AddAsAlias {
-			candidates = append(candidates, fromTag.NameEN)
-			if fromTag.NameZH != "" && !strings.EqualFold(fromTag.NameZH, intoTag.NameZH) {
-				candidates = append(candidates, fromTag.NameZH)
-			}
+			candidates = append(candidates, fromTag.Name)
 		}
 		for _, raw := range candidates {
 			a := strings.TrimSpace(raw)
-			if a == "" {
+			if a == "" || utf8.RuneCountInString(a) > 128 {
 				continue
 			}
 			norm := strings.ToLower(a)
-			if norm == strings.ToLower(intoTag.NameEN) {
+			if norm == strings.ToLower(intoTag.Name) {
 				continue
 			}
-			if owner, taken := targetNameENOwner[norm]; taken && owner != intoTag.ID {
+			if owner, taken := targetNameOwner[norm]; taken && owner != intoTag.ID {
 				continue
 			}
 			if owner, taken := claimedAliasOwner[norm]; taken && owner != intoTag.ID {
@@ -822,17 +817,21 @@ func compileStructurePlan(
 						delete(finalSet, tid)
 						continue
 					}
-					// Allow removing a tag by its pre-plan ID or name_en even if it was merged/deleted.
+					// Allow removing a tag by its pre-plan ID or name even if it was renamed/merged/deleted.
 					trimmed := strings.TrimSpace(ref)
 					if oldTag, ok := liveTagsByID[trimmed]; ok {
 						if intoID, merged := mergeByFromID[oldTag.ID]; merged {
 							delete(finalSet, intoID)
+						} else {
+							delete(finalSet, oldTag.ID)
 						}
 						continue
 					}
-					if oldTag, ok := liveTagsByLowerNameEN[strings.ToLower(trimmed)]; ok {
+					if oldTag, ok := liveTagsByLowerName[strings.ToLower(trimmed)]; ok {
 						if intoID, merged := mergeByFromID[oldTag.ID]; merged {
 							delete(finalSet, intoID)
+						} else {
+							delete(finalSet, oldTag.ID)
 						}
 						continue
 					}
@@ -876,7 +875,7 @@ func compileStructurePlan(
 	textChangedTagIDs := make(map[string]struct{})
 	for _, nt := range targetTags {
 		old, existed := liveTagsByID[nt.ID]
-		if !existed || old.NameEN != nt.NameEN || old.NameZH != nt.NameZH || !slices.Equal(old.Aliases, nt.Aliases) {
+		if !existed || old.Name != nt.Name || !slices.Equal(old.Aliases, nt.Aliases) {
 			textChangedTagIDs[nt.ID] = struct{}{}
 		}
 	}
@@ -1063,10 +1062,9 @@ func computeStructureDiff(
 		tagChanges = append(tagChanges, domain.TagChange{
 			Action:        "merged",
 			ID:            m.FromTag.ID,
-			NameEN:        m.FromTag.NameEN,
-			NameZH:        m.FromTag.NameZH,
+			Name:          m.FromTag.Name,
 			IntoID:        m.IntoID,
-			IntoNameEN:    m.IntoNameEN,
+			IntoName:      m.IntoName,
 			AddAsAlias:    m.AddAsAlias,
 			AffectedItems: beforeTagItemCounts[m.FromTag.ID],
 		})
@@ -1079,8 +1077,7 @@ func computeStructureDiff(
 			tagChanges = append(tagChanges, domain.TagChange{
 				Action:    "created",
 				ID:        nt.ID,
-				NameEN:    nt.NameEN,
-				NameZH:    nt.NameZH,
+				Name:      nt.Name,
 				NewStatus: string(nt.Status),
 			})
 			continue
@@ -1099,10 +1096,8 @@ func computeStructureDiff(
 		tagChanges = append(tagChanges, domain.TagChange{
 			Action:        action,
 			ID:            nt.ID,
-			NameEN:        nt.NameEN,
-			NameZH:        nt.NameZH,
-			OldNameEN:     ot.NameEN,
-			OldNameZH:     ot.NameZH,
+			Name:          nt.Name,
+			OldName:       ot.Name,
 			OldStatus:     string(ot.Status),
 			NewStatus:     string(nt.Status),
 			AffectedItems: beforeTagItemCounts[nt.ID],
@@ -1120,8 +1115,7 @@ func computeStructureDiff(
 		tagChanges = append(tagChanges, domain.TagChange{
 			Action:        "deleted",
 			ID:            ot.ID,
-			NameEN:        ot.NameEN,
-			NameZH:        ot.NameZH,
+			Name:          ot.Name,
 			OldStatus:     string(ot.Status),
 			AffectedItems: beforeTagItemCounts[ot.ID],
 		})
@@ -1215,12 +1209,9 @@ func computeStructureDiff(
 }
 
 func diffTagFields(oldTag, newTag domain.Tag) []string {
-	details := make([]string, 0, 6)
-	if oldTag.NameEN != newTag.NameEN {
-		details = append(details, fmt.Sprintf("name_en: %s -> %s", oldTag.NameEN, newTag.NameEN))
-	}
-	if oldTag.NameZH != newTag.NameZH {
-		details = append(details, fmt.Sprintf("name_zh: %q -> %q", oldTag.NameZH, newTag.NameZH))
+	details := make([]string, 0, 5)
+	if oldTag.Name != newTag.Name {
+		details = append(details, fmt.Sprintf("name: %s -> %s", oldTag.Name, newTag.Name))
 	}
 	if oldTag.Status != newTag.Status {
 		details = append(details, fmt.Sprintf("status: %s -> %s", oldTag.Status, newTag.Status))
@@ -1249,7 +1240,7 @@ func diffTagSetsToNames(beforeIDs, afterIDs []string, beforeTags, afterTags map[
 	for _, id := range afterIDs {
 		if _, existed := beforeSet[id]; !existed {
 			if t, ok := afterTags[id]; ok {
-				added = append(added, t.NameEN)
+				added = append(added, t.Name)
 			} else {
 				added = append(added, id)
 			}
@@ -1258,7 +1249,7 @@ func diffTagSetsToNames(beforeIDs, afterIDs []string, beforeTags, afterTags map[
 	for _, id := range beforeIDs {
 		if _, kept := afterSet[id]; !kept {
 			if t, ok := beforeTags[id]; ok {
-				removed = append(removed, t.NameEN)
+				removed = append(removed, t.Name)
 			} else {
 				removed = append(removed, id)
 			}
@@ -1375,8 +1366,7 @@ func buildSnapshotFromState(
 		tags = append(tags, domain.SnapshotTag{
 			ID:          t.ID,
 			ParentID:    cloneStringPtr(t.ParentID),
-			NameEN:      t.NameEN,
-			NameZH:      t.NameZH,
+			Name:        t.Name,
 			Aliases:     slices.Clone(t.Aliases),
 			Status:      t.Status,
 			Description: t.Description,
@@ -1517,37 +1507,80 @@ func snapshotFoldersToDomain(src []domain.SnapshotFolder) []domain.Folder {
 }
 
 func snapshotTagsToDomain(src []domain.SnapshotTag) []domain.Tag {
+	// Track all claimed names and explicit aliases so legacy name_zh values fold safely without collisions.
+	claimed := make(map[string]struct{}, len(src)*2)
+	normalized := make([]domain.Tag, 0, len(src))
+	legacyZHByIdx := make([]string, len(src))
+
+	for i, st := range src {
+		name := strings.TrimSpace(st.Name)
+		aliases := normalizeAliases(st.Aliases, name)
+		normalized = append(normalized, domain.Tag{
+			ID:          st.ID,
+			ParentID:    cloneStringPtr(st.ParentID),
+			Name:        name,
+			Aliases:     aliases,
+			Status:      st.Status,
+			Description: st.Description,
+			CreatedAt:   st.CreatedAt,
+			UpdatedAt:   st.UpdatedAt,
+		})
+		if name != "" {
+			claimed[strings.ToLower(name)] = struct{}{}
+		}
+		for _, a := range aliases {
+			claimed[strings.ToLower(a)] = struct{}{}
+		}
+		legacyZHByIdx[i] = strings.TrimSpace(st.LegacyNameZH)
+	}
+
+	// Fold distinct, non-colliding legacy name_zh values (formal tags first, then oldest first).
+	order := make([]int, len(normalized))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(a, b int) int {
+		ta, tb := normalized[a], normalized[b]
+		if ta.Status != tb.Status {
+			if ta.Status == domain.TagStatusFormal {
+				return -1
+			}
+			return 1
+		}
+		if !ta.CreatedAt.Equal(tb.CreatedAt) {
+			if ta.CreatedAt.Before(tb.CreatedAt) {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(ta.ID, tb.ID)
+	})
+	for _, idx := range order {
+		zh := legacyZHByIdx[idx]
+		if zh == "" || utf8.RuneCountInString(zh) > 128 {
+			continue
+		}
+		zhNorm := strings.ToLower(zh)
+		if _, taken := claimed[zhNorm]; taken {
+			continue
+		}
+		claimed[zhNorm] = struct{}{}
+		normalized[idx].Aliases = append(normalized[idx].Aliases, zh)
+	}
+
 	// Order roots before children for safe FK restoration.
-	out := make([]domain.Tag, 0, len(src))
-	for _, t := range src {
+	out := make([]domain.Tag, 0, len(normalized))
+	for _, t := range normalized {
 		if t.ParentID == nil {
-			out = append(out, toDomainTagFromSnap(t))
+			out = append(out, t)
 		}
 	}
-	for _, t := range src {
+	for _, t := range normalized {
 		if t.ParentID != nil {
-			out = append(out, toDomainTagFromSnap(t))
+			out = append(out, t)
 		}
 	}
 	return out
-}
-
-func toDomainTagFromSnap(t domain.SnapshotTag) domain.Tag {
-	aliases := slices.Clone(t.Aliases)
-	if aliases == nil {
-		aliases = []string{}
-	}
-	return domain.Tag{
-		ID:          t.ID,
-		ParentID:    cloneStringPtr(t.ParentID),
-		NameEN:      t.NameEN,
-		NameZH:      t.NameZH,
-		Aliases:     aliases,
-		Status:      t.Status,
-		Description: t.Description,
-		CreatedAt:   t.CreatedAt,
-		UpdatedAt:   t.UpdatedAt,
-	}
 }
 
 // ---------- Small pure helpers ----------

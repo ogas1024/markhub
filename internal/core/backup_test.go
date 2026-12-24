@@ -192,16 +192,15 @@ func TestA08FullExportRestoreRoundTripAndSecretExclusion(t *testing.T) {
 	}
 
 	parentTag, err := lib.CreateTag(ctx, sessionPrincipal, core.CreateTagInput{
-		NameEN: "tech", NameZH: "技术栈", Status: domain.TagStatusFormal,
+		Name: "tech", Aliases: []string{"技术栈"}, Status: domain.TagStatusFormal,
 	})
 	if err != nil {
 		t.Fatalf("CreateTag parent: %v", err)
 	}
 	childTag, err := lib.CreateTag(ctx, sessionPrincipal, core.CreateTagInput{
 		ParentID:    &parentTag.ID,
-		NameEN:      "tech/soft-router",
-		NameZH:      "软路由",
-		Aliases:     []string{"openwrt", "旁路由"},
+		Name:        "tech/soft-router",
+		Aliases:     []string{"软路由", "openwrt", "旁路由"},
 		Status:      domain.TagStatusFormal,
 		Description: "家庭网关与路由配置",
 	})
@@ -209,7 +208,7 @@ func TestA08FullExportRestoreRoundTripAndSecretExclusion(t *testing.T) {
 		t.Fatalf("CreateTag child: %v", err)
 	}
 	draftTag, err := lib.CreateTag(ctx, sessionPrincipal, core.CreateTagInput{
-		NameEN: "draft-ai", NameZH: "草稿AI", Status: domain.TagStatusDraft,
+		Name: "draft-ai", Aliases: []string{"草稿AI"}, Status: domain.TagStatusDraft,
 	})
 	if err != nil {
 		t.Fatalf("CreateTag draft: %v", err)
@@ -482,9 +481,8 @@ func TestSettingsEncryptionMaskingAndValidation(t *testing.T) {
 			RetentionCount: 14,
 		},
 		UI: &domain.UIPrefs{
-			Language:   "zh-CN",
-			TagDisplay: "zh",
-			Theme:      "dark",
+			Language: "zh-CN",
+			Theme:    "dark",
 		},
 	})
 	if err != nil {
@@ -527,14 +525,14 @@ func TestSettingsEncryptionMaskingAndValidation(t *testing.T) {
 		t.Fatalf("unexpected webdav after update: %+v", got2.WebDAV)
 	}
 
-	// Partial UI update preserves existing theme/tag_display.
+	// Partial UI update preserves existing theme.
 	got3, err := svc.UpdateSettings(ctx, webSess, core.UpdateSettingsInput{
 		UI: &domain.UIPrefs{Language: "en"},
 	})
 	if err != nil {
 		t.Fatalf("partial UI update: %v", err)
 	}
-	if got3.UI.Language != "en" || got3.UI.TagDisplay != "zh" || got3.UI.Theme != "dark" {
+	if got3.UI.Language != "en" || got3.UI.Theme != "dark" {
 		t.Fatalf("partial UI update clobbered fields: %+v", got3.UI)
 	}
 
@@ -712,5 +710,131 @@ func TestArchiveContentsAndWebDAVRetentionPruning(t *testing.T) {
 	}
 	if hist.Total != 5 || len(hist.Runs) != 5 || hist.Runs[0].Result.Filename != lastFilename || len(hist.Runs[0].Result.PrunedFiles) != 1 {
 		t.Fatalf("unexpected backup history: %+v", hist)
+	}
+}
+
+func TestRestoreLegacyPreV04ExportJSON(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	st, err := store.Open(ctx, filepath.Join(t.TempDir(), "legacy_restore.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	box := newTestSecretBox(t)
+	now := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	fixedNow := func() time.Time { return now }
+	backupSvc := core.NewBackup(st, core.BackupOptions{Now: fixedNow, Cipher: box})
+	lib := core.NewLibrary(st, core.LibraryOptions{Normalizer: urlnorm.MustDefault(), Now: fixedNow})
+	webSess := webSessionPrincipal()
+
+	// Pre-v0.4 export.json using name_en/name_zh (including colliding duplicate name_zh).
+	legacyPayload := []byte(`{
+		"schema_version": 1,
+		"exported_at": "2026-12-20T00:00:00Z",
+		"structure_version": 5,
+		"guide": {"markdown": "# Legacy Guide"},
+		"folders": [],
+		"tags": [
+			{
+				"id": "tag_01FORMAL",
+				"name_en": "tech/soft-router",
+				"name_zh": "软路由",
+				"aliases": ["OpenWrt"],
+				"status": "formal",
+				"description": "",
+				"created_at": "2026-12-01T00:00:00Z",
+				"updated_at": "2026-12-01T00:00:00Z"
+			},
+			{
+				"id": "tag_01DRAFTDUP",
+				"name_en": "router-draft",
+				"name_zh": "软路由",
+				"aliases": [],
+				"status": "draft",
+				"description": "",
+				"created_at": "2026-12-02T00:00:00Z",
+				"updated_at": "2026-12-02T00:00:00Z"
+			},
+			{
+				"id": "tag_01CJKSAME",
+				"name_en": "人工智能",
+				"name_zh": "人工智能",
+				"aliases": [],
+				"status": "draft",
+				"description": "",
+				"created_at": "2026-12-03T00:00:00Z",
+				"updated_at": "2026-12-03T00:00:00Z"
+			}
+		],
+		"items": [
+			{
+				"id": "itm_01LEGACY",
+				"url": "https://example.com/openwrt",
+				"canonical_key": "url:example.com/openwrt",
+				"platform": "web",
+				"kind": "link",
+				"title": "Router Setup",
+				"original_title": "Router Setup",
+				"note": "Keep this note",
+				"meta": {},
+				"capture_channel": "web",
+				"tag_ids": ["tag_01FORMAL"],
+				"created_at": "2026-12-10T00:00:00Z",
+				"updated_at": "2026-12-10T00:00:00Z"
+			}
+		],
+		"smartlists": [],
+		"structure_snapshots": [],
+		"tombstones": []
+	}`)
+
+	report, err := backupSvc.RestoreFullJSON(ctx, webSess, legacyPayload)
+	if err != nil {
+		t.Fatalf("RestoreFullJSON legacy: %v", err)
+	}
+	if report.TagsRestored != 3 || report.ItemsRestored != 1 || report.SearchIndexed != 1 {
+		t.Fatalf("unexpected legacy restore report: %+v", report)
+	}
+
+	tagFormal, err := st.GetTagByID(ctx, "tag_01FORMAL")
+	if err != nil {
+		t.Fatalf("GetTagByID formal: %v", err)
+	}
+	if tagFormal.Name != "tech/soft-router" || !reflect.DeepEqual(tagFormal.Aliases, []string{"OpenWrt", "软路由"}) {
+		t.Fatalf("expected name_zh folded into formal aliases, got %+v", tagFormal)
+	}
+
+	tagDup, err := st.GetTagByID(ctx, "tag_01DRAFTDUP")
+	if err != nil {
+		t.Fatalf("GetTagByID draft dup: %v", err)
+	}
+	if tagDup.Name != "router-draft" || len(tagDup.Aliases) != 0 {
+		t.Fatalf("expected colliding draft name_zh skipped safely, got %+v", tagDup)
+	}
+
+	tagSame, err := st.GetTagByID(ctx, "tag_01CJKSAME")
+	if err != nil {
+		t.Fatalf("GetTagByID cjk same: %v", err)
+	}
+	if tagSame.Name != "人工智能" || len(tagSame.Aliases) != 0 {
+		t.Fatalf("expected identical name_en==name_zh not duplicated into aliases, got %+v", tagSame)
+	}
+
+	// Folded alias must be searchable immediately after restore.
+	found, err := lib.ListItems(ctx, webSess, domain.ItemFilter{Query: "软路由"})
+	if err != nil || len(found.Items) != 1 || found.Items[0].ID != "itm_01LEGACY" {
+		t.Fatalf("search by folded legacy name_zh failed: len=%d err=%v", len(found.Items), err)
+	}
+
+	// Legacy stored ui_prefs containing deprecated tag_display loads cleanly while keeping language/theme.
+	if err := st.UpsertAppSettingRaw(ctx, "ui_prefs", `{"language":"zh-CN","tag_display":"zh","theme":"dark"}`, now); err != nil {
+		t.Fatalf("UpsertAppSettingRaw ui_prefs: %v", err)
+	}
+	gotSettings, err := backupSvc.GetSettings(ctx, webSess)
+	if err != nil || gotSettings.UI.Language != "zh-CN" || gotSettings.UI.Theme != "dark" {
+		t.Fatalf("unexpected restored UI settings: %+v err=%v", gotSettings.UI, err)
 	}
 }

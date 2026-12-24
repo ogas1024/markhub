@@ -214,8 +214,8 @@ func TestAIHTTP_AuthMatrixSettingsRecommendEnrichAndFailover(t *testing.T) {
 	_ = json.Unmarshal(privFolderRaw, &privFolder)
 
 	_, formalTagRaw := env.doJSON(t, "session", http.MethodPost, "/api/v1/tags", map[string]any{
-		"name_en": "tech/proxy",
-		"name_zh": "代理",
+		"name":    "tech/proxy",
+		"aliases": []string{"代理"},
 		"status":  "formal",
 	})
 	var formalTag struct {
@@ -224,8 +224,8 @@ func TestAIHTTP_AuthMatrixSettingsRecommendEnrichAndFailover(t *testing.T) {
 	_ = json.Unmarshal(formalTagRaw, &formalTag)
 
 	_, draftTagRaw := env.doJSON(t, "session", http.MethodPost, "/api/v1/tags", map[string]any{
-		"name_en": "temp-draft",
-		"status":  "draft",
+		"name":   "temp-draft",
+		"status": "draft",
 	})
 	var draftTag struct {
 		ID string `json:"id"`

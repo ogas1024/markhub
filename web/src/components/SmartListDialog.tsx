@@ -17,7 +17,6 @@ import { api, extractErrorDetail } from "../api/client";
 import {
   kindLabel,
   platformLabel,
-  tagPrimaryName,
   type FlatFolderOption,
   type FlatSmartListOption,
 } from "../lib/format";
@@ -26,7 +25,6 @@ import type {
   SmartListNodeDTO,
   SmartListSortBy,
   TagDTO,
-  TagDisplayMode,
   ViewMode,
 } from "../lib/types";
 
@@ -509,7 +507,6 @@ export function SmartListDialog({
   smartListOptions,
   folderOptions,
   allTags,
-  tagDisplay,
   onClose,
   onSaved,
 }: {
@@ -518,7 +515,6 @@ export function SmartListDialog({
   smartListOptions: FlatSmartListOption[];
   folderOptions: FlatFolderOption[];
   allTags: TagDTO[];
-  tagDisplay: TagDisplayMode;
   onClose: () => void;
   onSaved?: (saved: SmartListDTO) => void;
 }) {
@@ -1040,8 +1036,7 @@ export function SmartListDialog({
                           )}
                           {allTags.map((t) => (
                             <option key={t.id} value={t.id}>
-                              #{tagPrimaryName(t, tagDisplay)}
-                              {t.name_zh && tagDisplay === "en" ? ` (${t.name_zh})` : ""}
+                              #{t.name}
                               {t.status === "draft" ? " [草稿]" : ""}
                             </option>
                           ))}
@@ -1374,7 +1369,7 @@ export function SmartListDialog({
                     <span>
                       支持 <code className="font-mono">AND / OR / NOT / ()</code>、
                       <code className="font-mono">folder=路径</code>、
-                      <code className="font-mono">tag=标签/中文/别名</code>、
+                      <code className="font-mono">tag=标签/别名</code>、
                       <code className="font-mono">has:note</code>、
                       <code className="font-mono">stars&gt;=500</code>（保存时自动绑定内部稳定 ID）
                     </span>

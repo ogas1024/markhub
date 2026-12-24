@@ -1,6 +1,5 @@
 import type { ItemKind } from "./urlnorm";
 
-export type TagDisplayMode = "en" | "zh";
 export type PlatformIndicatorMode = "always" | "saved_only" | "off";
 
 export interface ExtensionSettings {
@@ -8,7 +7,6 @@ export interface ExtensionSettings {
   apiToken: string;
   aiRecommendEnabled: boolean;
   platformIndicatorMode: PlatformIndicatorMode;
-  tagDisplayMode: TagDisplayMode;
   syncIntervalMinutes: number;
 }
 
@@ -17,7 +15,6 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   apiToken: "",
   aiRecommendEnabled: true,
   platformIndicatorMode: "always",
-  tagDisplayMode: "en",
   syncIntervalMinutes: 30,
 };
 
@@ -56,13 +53,14 @@ export interface ListFoldersResponse {
 export interface TagDTO {
   id: string;
   parent_id?: string | null;
-  name_en: string;
-  name_zh: string;
+  name: string;
   aliases: string[];
   status: "formal" | "draft";
   description?: string;
   item_count?: number;
   total_item_count?: number;
+  matched_by?: "name" | "alias";
+  matched_aliases?: string[];
 }
 
 export interface ListTagsResponse {
@@ -137,8 +135,7 @@ export interface AIFolderSuggestionDTO {
 
 export interface AITagSuggestionDTO {
   id: string;
-  name_en: string;
-  name_zh?: string;
+  name: string;
 }
 
 export interface AIRecommendResponse {

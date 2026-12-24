@@ -15,7 +15,6 @@ import { api, extractErrorDetail } from "../api/client";
 import {
   kindLabel,
   platformLabel,
-  tagPrimaryName,
   type FlatFolderOption,
 } from "../lib/format";
 import type {
@@ -24,7 +23,6 @@ import type {
   CheckURLOutput,
   ItemDTO,
   TagDTO,
-  TagDisplayMode,
 } from "../lib/types";
 import { TagInput, type SelectedTagChip } from "./TagInput";
 
@@ -36,7 +34,6 @@ export function QuickSaveModal({
   bannerNotice,
   folderOptions,
   allTags,
-  tagDisplay,
   aiRecommendEnabled = false,
   onClose,
   onSaved,
@@ -49,7 +46,6 @@ export function QuickSaveModal({
   bannerNotice?: string;
   folderOptions: FlatFolderOption[];
   allTags: TagDTO[];
-  tagDisplay: TagDisplayMode;
   aiRecommendEnabled?: boolean;
   onClose: () => void;
   onSaved?: (item: ItemDTO) => void;
@@ -134,7 +130,7 @@ export function QuickSaveModal({
   const saveMutation = useMutation({
     mutationFn: async (opts?: { appendHint?: boolean }) => {
       const tagIds = selectedTags.map((t) => t.id).filter((id): id is string => Boolean(id));
-      const tagNames = selectedTags.filter((t) => !t.id).map((t) => t.name_en);
+      const tagNames = selectedTags.filter((t) => !t.id).map((t) => t.name);
       const { data, error } = await api.POST("/api/v1/items", {
         body: {
           url: url.trim(),
@@ -256,8 +252,7 @@ export function QuickSaveModal({
       ...selectedTags,
       {
         id: suggestion.id,
-        name_en: full?.name_en ?? suggestion.name_en,
-        name_zh: full?.name_zh ?? suggestion.name_zh ?? "",
+        name: full?.name ?? suggestion.name,
         status: "formal",
         aliases: full?.aliases ?? [],
       },
@@ -277,8 +272,7 @@ export function QuickSaveModal({
         const full = tagsById.get(s.id);
         next.push({
           id: s.id,
-          name_en: full?.name_en ?? s.name_en,
-          name_zh: full?.name_zh ?? s.name_zh ?? "",
+          name: full?.name ?? s.name,
           status: "formal",
           aliases: full?.aliases ?? [],
         });
@@ -493,7 +487,7 @@ export function QuickSaveModal({
                       <button
                         key={t.id}
                         type="button"
-                        title={t.name_zh ? `${t.name_en} · ${t.name_zh}` : t.name_en}
+                        title={t.name}
                         onClick={() => toggleSuggestedTag(t)}
                         className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] transition ${
                           picked
@@ -502,7 +496,7 @@ export function QuickSaveModal({
                         }`}
                       >
                         {picked && <Check className="h-3 w-3" />}
-                        <span>#{tagPrimaryName({ name_en: t.name_en, name_zh: t.name_zh ?? "" }, tagDisplay)}</span>
+                        <span>#{t.name}</span>
                       </button>
                     );
                   })}
@@ -560,14 +554,13 @@ export function QuickSaveModal({
 
           <div>
             <label htmlFor="quick-save-tags" className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
-              双语标签（无候选回车即建草稿）
+              标签（无候选回车即建草稿）
             </label>
             <TagInput
               inputId="quick-save-tags"
               allTags={allTags}
               selected={selectedTags}
               onChange={setSelectedTags}
-              displayMode={tagDisplay}
             />
           </div>
 

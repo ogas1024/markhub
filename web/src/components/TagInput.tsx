@@ -1,62 +1,106 @@
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Plus } from "lucide-react";
-import { tagPrimaryName } from "../lib/format";
-import type { TagDTO, TagDisplayMode } from "../lib/types";
+import type { TagDTO } from "../lib/types";
 import { TagBadge } from "./TagBadge";
 
 export interface SelectedTagChip {
   id?: string;
-  name_en: string;
-  name_zh: string;
+  name: string;
   status: "formal" | "draft";
   aliases: string[];
 }
 
-function rankTagCandidate(tag: TagDTO, lowerQuery: string): { tier: number; quality: number; matchedBy: string } | null {
-  const en = tag.name_en.toLowerCase();
-  const zh = tag.name_zh.toLowerCase();
-  const scoreStr = (hay: string): number => {
-    if (!hay) return 99;
-    if (hay === lowerQuery) return 0;
-    if (hay.startsWith(lowerQuery)) return 1;
-    if (hay.includes(lowerQuery)) return 2;
-    return 99;
-  };
-  const enScore = scoreStr(en);
-  const zhScore = scoreStr(zh);
-  const directQuality = Math.min(enScore, zhScore);
-  const directField = enScore <= zhScore ? "name_en" : "name_zh";
+interface RankedTagCandidate {
+  tag: TagDTO;
+  tier: number;
+  quality: number;
+  matchedBy: "name" | "alias" | "";
+  matchedAliases: string[];
+}
 
-  let aliasQuality = 99;
-  for (const a of tag.aliases ?? []) {
-    aliasQuality = Math.min(aliasQuality, scoreStr(a.toLowerCase()));
+function scoreStringMatch(hay: string, lowerQuery: string): number {
+  if (!hay) return 99;
+  if (hay === lowerQuery) return 0;
+  if (hay.startsWith(lowerQuery)) return 1;
+  if (hay.includes(lowerQuery)) return 2;
+  return 99;
+}
+
+function rankTagCandidate(tag: TagDTO, lowerQuery: string): Omit<RankedTagCandidate, "tag"> | null {
+  const nameQuality = scoreStringMatch(tag.name.toLowerCase(), lowerQuery);
+
+  const aliasHits: Array<{ alias: string; quality: number; idx: number }> = [];
+  const aliases = tag.aliases ?? [];
+  for (let idx = 0; idx < aliases.length; idx++) {
+    const alias = aliases[idx];
+    const q = scoreStringMatch(alias.toLowerCase(), lowerQuery);
+    if (q < 99) {
+      aliasHits.push({ alias, quality: q, idx });
+    }
   }
+  aliasHits.sort((a, b) => (a.quality !== b.quality ? a.quality - b.quality : a.idx - b.idx));
+  const matchedAliases = aliasHits.map((h) => h.alias);
+  const aliasQuality = aliasHits.length > 0 ? aliasHits[0].quality : 99;
 
-  if (directQuality === 99 && aliasQuality === 99) return null;
+  if (nameQuality === 99 && aliasQuality === 99) return null;
 
   if (tag.status === "formal") {
-    if (directQuality < 99) return { tier: 0, quality: directQuality, matchedBy: directField };
-    return { tier: 1, quality: aliasQuality, matchedBy: "alias" };
+    if (nameQuality < 99) {
+      return { tier: 0, quality: nameQuality, matchedBy: "name", matchedAliases };
+    }
+    return { tier: 1, quality: aliasQuality, matchedBy: "alias", matchedAliases };
   }
-  if (aliasQuality < 99 && (directQuality === 99 || aliasQuality <= directQuality)) {
-    return { tier: 2, quality: aliasQuality, matchedBy: "alias" };
+  if (aliasQuality < 99 && (nameQuality === 99 || aliasQuality <= nameQuality)) {
+    return { tier: 2, quality: aliasQuality, matchedBy: "alias", matchedAliases };
   }
-  return { tier: 3, quality: directQuality, matchedBy: directField };
+  return { tier: 3, quality: nameQuality, matchedBy: "name", matchedAliases };
+}
+
+function highlightSubstring(text: string, query: string, subtle = false): ReactNode {
+  const q = query.trim();
+  if (!q) return text;
+  const lowerText = text.toLowerCase();
+  const lowerQ = q.toLowerCase();
+  const idx = lowerText.indexOf(lowerQ);
+  if (idx < 0) return text;
+
+  const markClass = subtle
+    ? "rounded-xs bg-zinc-200/90 px-0.5 text-zinc-700 dark:bg-zinc-700/70 dark:text-zinc-200"
+    : "rounded-xs bg-amber-200/80 px-0.5 text-zinc-950 dark:bg-amber-500/30 dark:text-amber-100";
+
+  const out: ReactNode[] = [];
+  let cursor = 0;
+  let pos = idx;
+  let key = 0;
+  while (pos >= 0) {
+    if (pos > cursor) {
+      out.push(text.slice(cursor, pos));
+    }
+    out.push(
+      <mark key={key++} className={markClass}>
+        {text.slice(pos, pos + q.length)}
+      </mark>,
+    );
+    cursor = pos + q.length;
+    pos = lowerText.indexOf(lowerQ, cursor);
+  }
+  if (cursor < text.length) {
+    out.push(text.slice(cursor));
+  }
+  return out;
 }
 
 export function TagInput({
   allTags,
   selected,
   onChange,
-  displayMode = "en",
-  placeholder = "搜索中/英文标签或别名，回车直接建草稿…",
+  placeholder = "搜索标签或别名，回车直接建草稿…",
   inputId,
   disabled = false,
 }: {
   allTags: TagDTO[];
   selected: SelectedTagChip[];
   onChange: (next: SelectedTagChip[]) => void;
-  displayMode?: TagDisplayMode;
   placeholder?: string;
   inputId?: string;
   disabled?: boolean;
@@ -67,25 +111,25 @@ export function TagInput({
 
   const selectedIds = useMemo(() => new Set(selected.map((s) => s.id).filter(Boolean)), [selected]);
   const selectedNames = useMemo(
-    () => new Set(selected.map((s) => s.name_en.toLowerCase())),
+    () => new Set(selected.map((s) => s.name.toLowerCase())),
     [selected],
   );
 
-  const suggestions = useMemo(() => {
+  const suggestions = useMemo<RankedTagCandidate[]>(() => {
     const q = query.trim().toLowerCase();
     const available = allTags.filter(
-      (t) => !selectedIds.has(t.id) && !selectedNames.has(t.name_en.toLowerCase()),
+      (t) => !selectedIds.has(t.id) && !selectedNames.has(t.name.toLowerCase()),
     );
     if (!q) {
-      return available
+      return [...available]
         .sort((a, b) => {
           if (a.status !== b.status) return a.status === "formal" ? -1 : 1;
           return (b.total_item_count ?? 0) - (a.total_item_count ?? 0);
         })
         .slice(0, 8)
-        .map((tag) => ({ tag, matchedBy: "" }));
+        .map((tag) => ({ tag, tier: 0, quality: 0, matchedBy: "", matchedAliases: [] }));
     }
-    const ranked: { tag: TagDTO; tier: number; quality: number; matchedBy: string }[] = [];
+    const ranked: RankedTagCandidate[] = [];
     for (const tag of available) {
       const r = rankTagCandidate(tag, q);
       if (r) ranked.push({ tag, ...r });
@@ -104,8 +148,7 @@ export function TagInput({
     const lower = trimmedQuery.toLowerCase();
     return allTags.some(
       (t) =>
-        t.name_en.toLowerCase() === lower ||
-        t.name_zh.toLowerCase() === lower ||
+        t.name.toLowerCase() === lower ||
         (t.aliases ?? []).some((a) => a.toLowerCase() === lower),
     );
   }, [allTags, trimmedQuery]);
@@ -122,8 +165,7 @@ export function TagInput({
       ...selected,
       {
         id: tag.id,
-        name_en: tag.name_en,
-        name_zh: tag.name_zh,
+        name: tag.name,
         status: tag.status,
         aliases: tag.aliases ?? [],
       },
@@ -142,8 +184,7 @@ export function TagInput({
     onChange([
       ...selected,
       {
-        name_en: clean,
-        name_zh: "",
+        name: clean,
         status: "draft",
         aliases: [],
       },
@@ -195,15 +236,13 @@ export function TagInput({
       <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 transition focus-within:border-zinc-500 dark:border-zinc-800 dark:bg-zinc-950 dark:focus-within:border-zinc-500">
         {selected.map((chip, idx) => (
           <TagBadge
-            key={chip.id ?? `${chip.name_en}-${idx}`}
+            key={chip.id ?? `${chip.name}-${idx}`}
             tag={{
               id: chip.id ?? `new-${idx}`,
-              name_en: chip.name_en,
-              name_zh: chip.name_zh,
+              name: chip.name,
               status: chip.status,
               aliases: chip.aliases,
             }}
-            displayMode={displayMode}
             onRemove={disabled ? undefined : () => onChange(selected.filter((_, i) => i !== idx))}
           />
         ))}
@@ -231,8 +270,9 @@ export function TagInput({
           role="listbox"
           className="absolute z-30 mt-1 max-h-60 w-full overflow-y-auto rounded-lg border border-zinc-200 bg-white py-1 shadow-lg dark:border-zinc-800 dark:bg-zinc-900"
         >
-          {suggestions.map(({ tag, matchedBy }, idx) => {
+          {suggestions.map(({ tag, matchedBy, matchedAliases }, idx) => {
             const active = idx === activeIndex;
+            const showAliasHint = matchedBy === "alias" && matchedAliases.length > 0;
             return (
               <button
                 key={tag.id}
@@ -248,24 +288,17 @@ export function TagInput({
                   active ? "bg-zinc-100 dark:bg-zinc-800" : ""
                 }`}
               >
-                <div className="min-w-0">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate font-mono text-zinc-900 dark:text-zinc-100">
-                      {tagPrimaryName(tag, displayMode)}
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="truncate font-mono text-zinc-900 dark:text-zinc-100">
+                    #
+                    {matchedBy === "name" && trimmedQuery
+                      ? highlightSubstring(tag.name, trimmedQuery, false)
+                      : tag.name}
+                  </span>
+                  {showAliasHint && (
+                    <span className="truncate text-[11px] text-zinc-400 dark:text-zinc-500">
+                      ({highlightSubstring(matchedAliases[0], trimmedQuery, true)})
                     </span>
-                    {tag.name_zh && displayMode === "en" && tag.name_zh !== tag.name_en && (
-                      <span className="truncate text-zinc-500 dark:text-zinc-400">{tag.name_zh}</span>
-                    )}
-                    {tag.name_zh && displayMode === "zh" && tag.name_zh !== tag.name_en && (
-                      <span className="truncate font-mono text-[11px] text-zinc-500 dark:text-zinc-400">
-                        {tag.name_en}
-                      </span>
-                    )}
-                  </div>
-                  {matchedBy === "alias" && tag.aliases && tag.aliases.length > 0 && (
-                    <div className="truncate text-[10px] text-zinc-400">
-                      别名: {tag.aliases.join(", ")}
-                    </div>
                   )}
                 </div>
                 <span

@@ -1,6 +1,10 @@
 package domain
 
-import "time"
+import (
+	"encoding/json"
+	"strings"
+	"time"
+)
 
 // StructureSchemaVersion is the supported schema_version for structure.yaml and snapshot payloads.
 const StructureSchemaVersion = 1
@@ -107,21 +111,45 @@ type FolderChange struct {
 	NewName string `json:"new_name,omitempty"`
 }
 
-// TagChange records one bilingual tag mutation (create/promote/update/merge/delete).
+// TagChange records one tag mutation (create/promote/update/merge/delete).
 type TagChange struct {
 	Action        string   `json:"action"` // created, promoted, updated, merged, deleted
 	ID            string   `json:"id"`
-	NameEN        string   `json:"name_en"`
-	NameZH        string   `json:"name_zh,omitempty"`
-	OldNameEN     string   `json:"old_name_en,omitempty"`
-	OldNameZH     string   `json:"old_name_zh,omitempty"`
+	Name          string   `json:"name"`
+	OldName       string   `json:"old_name,omitempty"`
 	OldStatus     string   `json:"old_status,omitempty"`
 	NewStatus     string   `json:"new_status,omitempty"`
 	IntoID        string   `json:"into_id,omitempty"`
-	IntoNameEN    string   `json:"into_name_en,omitempty"`
+	IntoName      string   `json:"into_name,omitempty"`
 	AddAsAlias    bool     `json:"add_as_alias,omitempty"`
 	AffectedItems int      `json:"affected_items,omitempty"`
 	Details       []string `json:"details,omitempty"`
+}
+
+// UnmarshalJSON accepts both current (name/old_name/into_name) and pre-v0.4
+// (name_en/old_name_en/into_name_en) TagChange JSON payloads stored in historical plans.
+func (tc *TagChange) UnmarshalJSON(data []byte) error {
+	type alias TagChange
+	var raw struct {
+		alias
+		LegacyNameEN     string `json:"name_en"`
+		LegacyOldNameEN  string `json:"old_name_en"`
+		LegacyIntoNameEN string `json:"into_name_en"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*tc = TagChange(raw.alias)
+	if strings.TrimSpace(tc.Name) == "" {
+		tc.Name = strings.TrimSpace(raw.LegacyNameEN)
+	}
+	if strings.TrimSpace(tc.OldName) == "" {
+		tc.OldName = strings.TrimSpace(raw.LegacyOldNameEN)
+	}
+	if strings.TrimSpace(tc.IntoName) == "" {
+		tc.IntoName = strings.TrimSpace(raw.LegacyIntoNameEN)
+	}
+	return nil
 }
 
 // ItemMoveSample is a representative item shown under a folder-to-folder move group.
@@ -203,17 +231,36 @@ type SnapshotFolder struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// SnapshotTag is the serialized representation of a bilingual Tag inside a StructureSnapshot.
+// SnapshotTag is the serialized representation of a Tag inside a StructureSnapshot.
 type SnapshotTag struct {
-	ID          string    `json:"id"`
-	ParentID    *string   `json:"parent_id,omitempty"`
-	NameEN      string    `json:"name_en"`
-	NameZH      string    `json:"name_zh,omitempty"`
-	Aliases     []string  `json:"aliases,omitempty"`
-	Status      TagStatus `json:"status"`
-	Description string    `json:"description,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ID           string    `json:"id"`
+	ParentID     *string   `json:"parent_id,omitempty"`
+	Name         string    `json:"name"`
+	LegacyNameZH string    `json:"-"`
+	Aliases      []string  `json:"aliases,omitempty"`
+	Status       TagStatus `json:"status"`
+	Description  string    `json:"description,omitempty"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+// UnmarshalJSON accepts both current (name) and pre-v0.4 (name_en/name_zh) snapshot tags.
+func (st *SnapshotTag) UnmarshalJSON(data []byte) error {
+	type alias SnapshotTag
+	var raw struct {
+		alias
+		LegacyNameEN string `json:"name_en"`
+		LegacyNameZH string `json:"name_zh"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*st = SnapshotTag(raw.alias)
+	if strings.TrimSpace(st.Name) == "" {
+		st.Name = strings.TrimSpace(raw.LegacyNameEN)
+	}
+	st.LegacyNameZH = strings.TrimSpace(raw.LegacyNameZH)
+	return nil
 }
 
 // SnapshotItemAssignment captures an Item's organizational placement (never its Note or content).

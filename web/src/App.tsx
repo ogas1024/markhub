@@ -116,7 +116,6 @@ function AuthenticatedShell({
   });
 
   const { theme, setTheme } = useThemePreference(settingsQuery.data?.ui.theme);
-  const tagDisplay = settingsQuery.data?.ui.tag_display ?? "en";
   const aiConfigured = Boolean(
     settingsQuery.data?.ai?.enabled && settingsQuery.data?.ai?.configured,
   );
@@ -261,7 +260,6 @@ function AuthenticatedShell({
       smartListTree={smartListTree}
       tags={tags}
       draftStats={tagsQuery.data?.stats}
-      tagDisplay={tagDisplay}
       theme={theme}
       onCycleTheme={handleCycleTheme}
       onLogout={() => logoutMutation.mutate()}
@@ -281,7 +279,6 @@ function AuthenticatedShell({
         <main className="flex min-h-0 flex-1 overflow-hidden">
           <StartPage
             smartLists={smartLists}
-            tagDisplay={tagDisplay}
             theme={theme}
             onCycleTheme={handleCycleTheme}
             onNavigate={navigate}
@@ -404,7 +401,6 @@ function AuthenticatedShell({
                   smartLists={smartLists}
                   tags={tags}
                   draftStats={tagsQuery.data?.stats}
-                  tagDisplay={tagDisplay}
                   aiConfigured={aiConfigured}
                   onEditSmartList={(smartList) => setSmartListDialog({ mode: "edit", smartList })}
                   onCreateChildSmartList={(parentId) =>
@@ -457,7 +453,6 @@ function AuthenticatedShell({
           bannerNotice={shareBannerNotice}
           folderOptions={folderOptions}
           allTags={tags}
-          tagDisplay={tagDisplay}
           aiRecommendEnabled={aiRecommendEnabled}
           onClose={closeQuickSave}
           onSaved={(saved) => {
@@ -514,7 +509,6 @@ function AuthenticatedShell({
           smartListOptions={smartListOptions}
           folderOptions={folderOptions}
           allTags={tags}
-          tagDisplay={tagDisplay}
           onClose={() => setSmartListDialog(null)}
           onSaved={(saved) => {
             navigate("/");

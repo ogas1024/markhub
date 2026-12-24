@@ -29,7 +29,6 @@ import type {
   Me,
   RestoreReportDTO,
   SettingsDTO,
-  TagDisplayMode,
   ThemePref,
   TokenDTO,
 } from "../../lib/types";
@@ -1806,7 +1805,6 @@ function PreferencesAndGuideSection({
 }) {
   const qc = useQueryClient();
   const [theme, setTheme] = useState<ThemePref>(settings.ui.theme);
-  const [tagDisplay, setTagDisplay] = useState<TagDisplayMode>(settings.ui.tag_display);
   const [language, setLanguage] = useState<"system" | "zh-CN" | "en">(settings.ui.language);
   const [prefSaved, setPrefSaved] = useState(false);
 
@@ -1829,7 +1827,7 @@ function PreferencesAndGuideSection({
   const savePrefsMutation = useMutation({
     mutationFn: async () => {
       const { data, error } = await api.PUT("/api/v1/settings", {
-        body: { ui: { theme, tag_display: tagDisplay, language } },
+        body: { ui: { theme, language } },
       });
       if (error || !data) throw error ?? new Error("保存界面偏好失败");
       return data;
@@ -1865,8 +1863,8 @@ function PreferencesAndGuideSection({
   return (
     <div className="space-y-5">
       <section className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
-        <h2 className="text-sm font-medium">界面外观与标签展示</h2>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <h2 className="text-sm font-medium">界面外观与语言</h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label htmlFor="pref-theme" className="mb-1 block text-xs text-zinc-500">
               外观主题
@@ -1884,20 +1882,6 @@ function PreferencesAndGuideSection({
               <option value="system">跟随系统</option>
               <option value="light">浅色模式</option>
               <option value="dark">深色模式</option>
-            </select>
-          </div>
-          <div>
-            <label htmlFor="pref-tag-display" className="mb-1 block text-xs text-zinc-500">
-              标签徽章优先显示
-            </label>
-            <select
-              id="pref-tag-display"
-              value={tagDisplay}
-              onChange={(e) => setTagDisplay(e.target.value as TagDisplayMode)}
-              className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-950"
-            >
-              <option value="en">英文规范名（name_en）</option>
-              <option value="zh">中文展示名（name_zh）</option>
             </select>
           </div>
           <div>

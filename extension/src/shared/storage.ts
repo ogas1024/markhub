@@ -81,8 +81,24 @@ export class ExtensionStorage {
     const raw = await this.area.get(STORAGE_KEYS.settings);
     const saved = raw[STORAGE_KEYS.settings] as Partial<ExtensionSettings> | undefined;
     return {
-      ...DEFAULT_SETTINGS,
-      ...(saved ?? {}),
+      serverUrl:
+        typeof saved?.serverUrl === "string" ? saved.serverUrl : DEFAULT_SETTINGS.serverUrl,
+      apiToken:
+        typeof saved?.apiToken === "string" ? saved.apiToken : DEFAULT_SETTINGS.apiToken,
+      aiRecommendEnabled:
+        typeof saved?.aiRecommendEnabled === "boolean"
+          ? saved.aiRecommendEnabled
+          : DEFAULT_SETTINGS.aiRecommendEnabled,
+      platformIndicatorMode:
+        saved?.platformIndicatorMode === "always" ||
+        saved?.platformIndicatorMode === "saved_only" ||
+        saved?.platformIndicatorMode === "off"
+          ? saved.platformIndicatorMode
+          : DEFAULT_SETTINGS.platformIndicatorMode,
+      syncIntervalMinutes:
+        typeof saved?.syncIntervalMinutes === "number" && Number.isFinite(saved.syncIntervalMinutes)
+          ? saved.syncIntervalMinutes
+          : DEFAULT_SETTINGS.syncIntervalMinutes,
     };
   }
 

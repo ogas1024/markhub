@@ -111,9 +111,8 @@ type AIFolderSuggestion struct {
 
 // AITagSuggestion is a validated existing Formal Tag recommended by AI (never Draft).
 type AITagSuggestion struct {
-	ID     string
-	NameEN string
-	NameZH string
+	ID   string
+	Name string
 }
 
 // AIRecommendResult is returned by POST /api/v1/ai/recommend.

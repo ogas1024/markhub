@@ -982,11 +982,7 @@ func (t *Telegram) buildSavedItemReply(
 	if rec.Available && len(rec.Tags) > 0 {
 		for _, tg := range rec.Tags {
 			tagIDs = append(tagIDs, tg.ID)
-			if tg.NameZH != "" && tg.NameZH != tg.NameEN {
-				tagLabels = append(tagLabels, tg.NameEN+" ("+tg.NameZH+")")
-			} else {
-				tagLabels = append(tagLabels, tg.NameEN)
-			}
+			tagLabels = append(tagLabels, tg.Name)
 		}
 		fmt.Fprintf(&b, "\n🏷️ 推荐正式标签：%s", strings.Join(tagLabels, ", "))
 	}

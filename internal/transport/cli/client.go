@@ -161,14 +161,14 @@ type SearchMatch struct {
 type Tag struct {
 	ID             string    `json:"id"`
 	ParentID       *string   `json:"parent_id,omitempty"`
-	NameEN         string    `json:"name_en"`
-	NameZH         string    `json:"name_zh"`
+	Name           string    `json:"name"`
 	Aliases        []string  `json:"aliases"`
 	Status         string    `json:"status"`
 	Description    string    `json:"description"`
 	ItemCount      int64     `json:"item_count,omitempty"`
 	TotalItemCount int64     `json:"total_item_count,omitempty"`
 	MatchedBy      string    `json:"matched_by,omitempty"`
+	MatchedAliases []string  `json:"matched_aliases,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }
@@ -270,14 +270,12 @@ type FolderChange struct {
 type TagChange struct {
 	Action        string   `json:"action"`
 	ID            string   `json:"id"`
-	NameEN        string   `json:"name_en"`
-	NameZH        string   `json:"name_zh,omitempty"`
-	OldNameEN     string   `json:"old_name_en,omitempty"`
-	OldNameZH     string   `json:"old_name_zh,omitempty"`
+	Name          string   `json:"name"`
+	OldName       string   `json:"old_name,omitempty"`
 	OldStatus     string   `json:"old_status,omitempty"`
 	NewStatus     string   `json:"new_status,omitempty"`
 	IntoID        string   `json:"into_id,omitempty"`
-	IntoNameEN    string   `json:"into_name_en,omitempty"`
+	IntoName      string   `json:"into_name,omitempty"`
 	AddAsAlias    bool     `json:"add_as_alias,omitempty"`
 	AffectedItems int      `json:"affected_items,omitempty"`
 	Details       []string `json:"details,omitempty"`

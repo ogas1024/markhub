@@ -54,9 +54,8 @@ function createMockFetch(overrides?: Record<string, (req: RecordedCall) => Respo
       tags: [
         {
           id: "tag_01JROUTER",
-          name_en: "tech/soft-router",
-          name_zh: "软路由",
-          aliases: ["openwrt", "旁路由"],
+          name: "tech/soft-router",
+          aliases: ["软路由", "openwrt", "旁路由"],
           status: "formal",
           description: "",
           created_at: "2026-12-01T00:00:00Z",
@@ -194,9 +193,8 @@ function createMockFetch(overrides?: Record<string, (req: RecordedCall) => Respo
           tags: [
             {
               id: "tag_01JROUTER",
-              name_en: "tech/soft-router",
-              name_zh: "软路由",
-              aliases: ["openwrt", "旁路由"],
+              name: "tech/soft-router",
+              aliases: ["软路由", "openwrt", "旁路由"],
               status: "formal",
               description: "",
               item_count: 4,
@@ -206,8 +204,7 @@ function createMockFetch(overrides?: Record<string, (req: RecordedCall) => Respo
             },
             {
               id: "tag_01JDRAFT",
-              name_en: "temp-inbox-list",
-              name_zh: "",
+              name: "temp-inbox-list",
               aliases: [],
               status: "draft",
               description: "",
@@ -492,8 +489,7 @@ function createMockFetch(overrides?: Record<string, (req: RecordedCall) => Respo
               {
                 action: "promoted",
                 id: "tag_01JDRAFT",
-                name_en: "topic/agents",
-                name_zh: "智能体",
+                name: "topic/agents",
                 old_status: "draft",
                 new_status: "formal",
                 affected_items: 3,
@@ -777,7 +773,7 @@ function createMockFetch(overrides?: Record<string, (req: RecordedCall) => Respo
             api_base_url: "",
             configured: false,
           },
-          ui: { language: "zh-CN", tag_display: "en", theme: "system" },
+          ui: { language: "zh-CN", theme: "system" },
         });
       case "GET /api/v1/telegram/status":
         return jsonResponse({
@@ -828,8 +824,7 @@ function createMockFetch(overrides?: Record<string, (req: RecordedCall) => Respo
           tags: [
             {
               id: "tag_01JROUTER",
-              name_en: "tech/soft-router",
-              name_zh: "软路由",
+              name: "tech/soft-router",
             },
           ],
         });
@@ -1152,9 +1147,8 @@ describe("MarkHub Web UI (S5b)", () => {
           tags: [
             {
               id: "tag_01JROUTER",
-              name_en: "tech/soft-router",
-              name_zh: "软路由",
-              aliases: ["openwrt", "旁路由"],
+              name: "tech/soft-router",
+              aliases: ["软路由", "openwrt", "旁路由"],
               status: "formal",
               description: "",
               created_at: "2026-12-01T00:00:00Z",
@@ -1162,8 +1156,7 @@ describe("MarkHub Web UI (S5b)", () => {
             },
             {
               id: "tag_01JNEWDRAFT",
-              name_en: "zero-friction-draft",
-              name_zh: "",
+              name: "zero-friction-draft",
               aliases: [],
               status: "draft",
               description: "",
@@ -1192,11 +1185,15 @@ describe("MarkHub Web UI (S5b)", () => {
       expect(saveCall?.body).toMatchObject({ append_hint_to_note: true });
     });
 
-    // Item detail drawer opens automatically with saved item; test bilingual autocomplete + zero-friction draft tag + note save
-    const tagInput = await screen.findByLabelText(/双语标签/);
+    // Item detail drawer opens automatically with saved item; test tag alias autocomplete + zero-friction draft tag + note save
+    const tagInput = await screen.findByLabelText(/标签（虚线为草稿标签/);
     fireEvent.focus(tagInput);
     fireEvent.change(tagInput, { target: { value: "openwrt" } });
-    expect(await screen.findByText("tech/soft-router")).toBeInTheDocument();
+    const listbox = await screen.findByRole("listbox");
+    expect(within(listbox).getByText("#tech/soft-router")).toBeInTheDocument();
+    // Alias hit displays muted parenthesized (openwrt) with subtle <mark> highlight.
+    const aliasMark = within(listbox).getByText("openwrt");
+    expect(aliasMark.tagName.toLowerCase()).toBe("mark");
     fireEvent.keyDown(tagInput, { key: "Enter" });
 
     fireEvent.change(tagInput, { target: { value: "zero-friction-draft" } });
@@ -1291,7 +1288,7 @@ describe("MarkHub Web UI (S5b)", () => {
     expect(await screen.findByText("v42")).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "k", metaKey: true });
-    const paletteInput = await screen.findByPlaceholderText(/搜索标题、笔记、双语标签别名/);
+    const paletteInput = await screen.findByPlaceholderText(/搜索标题、笔记、标签与别名/);
     fireEvent.change(paletteInput, { target: { value: "OpenWrt" } });
 
     await waitFor(() => {
@@ -1661,7 +1658,7 @@ describe("MarkHub Web UI (S5b)", () => {
             api_base_url: "",
             configured: true,
           },
-          ui: { language: "zh-CN", tag_display: "en", theme: "system" },
+          ui: { language: "zh-CN", theme: "system" },
           _echo: req.body,
         }),
       "POST /api/v1/imports/youtube": () =>
@@ -1788,5 +1785,87 @@ describe("MarkHub Web UI (S5b)", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "开始论坛导入" }));
     expect(await screen.findByText(/论坛导入任务 job_01JFORUM/)).toBeInTheDocument();
+  });
+
+  it("#52: renders muted parenthesized alias hints for TagInput & tag_alias search matches and removes tag_display preference", async () => {
+    createMockFetch({
+      "GET /api/v1/items": () =>
+        jsonResponse({
+          items: [
+            {
+              id: "itm_01JALIAS",
+              url: "https://example.com/router",
+              canonical_key: "https://example.com/router",
+              platform: "web",
+              kind: "link",
+              title: "OpenWrt Guide",
+              original_title: "OpenWrt Guide",
+              note: "",
+              meta: {},
+              capture_channel: "web",
+              created_at: "2026-12-20T08:00:00Z",
+              updated_at: "2026-12-20T08:00:00Z",
+              tags: [
+                {
+                  id: "tag_01JROUTER",
+                  name: "tech/soft-router",
+                  aliases: ["软路由", "openwrt", "旁路由"],
+                  status: "formal",
+                  description: "",
+                  created_at: "2026-12-01T00:00:00Z",
+                  updated_at: "2026-12-01T00:00:00Z",
+                },
+              ],
+              matches: [
+                {
+                  field: "tag_alias",
+                  snippet: "tech/soft-router (软路由)",
+                  ranges: [{ start: 18, end: 21 }],
+                },
+              ],
+            },
+          ],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        }),
+    });
+
+    renderApp("/");
+
+    // Item search match for tag_alias renders primary name normal + (软路由) muted with subtle <mark>.
+    expect(await screen.findByText("命中：标签别名")).toBeInTheDocument();
+    const aliasHitMark = screen.getByText("软路由");
+    expect(aliasHitMark.tagName.toLowerCase()).toBe("mark");
+    expect(aliasHitMark.closest("span")?.parentElement?.textContent).toContain("tech/soft-router (软路由)");
+
+    // Open item drawer & test primary-name match vs alias match in TagInput.
+    fireEvent.click(screen.getByText("OpenWrt Guide"));
+    const tagInput = await screen.findByLabelText(/标签（虚线为草稿标签/);
+    // Remove pre-selected tag so tech/soft-router appears in candidate dropdown.
+    fireEvent.click(screen.getByRole("button", { name: "移除标签 tech/soft-router" }));
+
+    // Primary match: highlights primary name without rendering alias clutter.
+    fireEvent.focus(tagInput);
+    fireEvent.change(tagInput, { target: { value: "soft-router" } });
+    const primaryMark = await screen.findByText("soft-router");
+    expect(primaryMark.tagName.toLowerCase()).toBe("mark");
+    const primaryBtn = primaryMark.closest("button");
+    expect(primaryBtn?.textContent).toContain("#tech/soft-router");
+    expect(primaryBtn?.textContent).not.toContain("(软路由)");
+
+    // Alias match: renders #primary + muted parenthesized (旁路由) with subtle <mark>.
+    fireEvent.change(tagInput, { target: { value: "旁路由" } });
+    const aliasCandidateMark = await screen.findByText("旁路由");
+    expect(aliasCandidateMark.tagName.toLowerCase()).toBe("mark");
+    const aliasBtn = aliasCandidateMark.closest("button");
+    expect(aliasBtn?.textContent).toContain("#tech/soft-router");
+    expect(aliasBtn?.textContent).toContain("(旁路由)");
+
+    // Settings -> Preferences has no tag_display control.
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    fireEvent.click(await screen.findByRole("button", { name: "外观与 Guide" }));
+    expect(await screen.findByText("界面外观与语言")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/标签徽章优先显示/)).not.toBeInTheDocument();
   });
 });

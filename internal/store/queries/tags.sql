@@ -1,27 +1,20 @@
 -- name: ListTags :many
-SELECT id, parent_id, name_en, name_zh, aliases_json, status, description, created_at, updated_at
+SELECT id, parent_id, name, aliases_json, status, description, created_at, updated_at
 FROM tags
-ORDER BY CASE WHEN status = 'formal' THEN 0 ELSE 1 END, name_en COLLATE NOCASE ASC;
+ORDER BY CASE WHEN status = 'formal' THEN 0 ELSE 1 END, name COLLATE NOCASE ASC;
 
 -- name: GetTagByID :one
-SELECT id, parent_id, name_en, name_zh, aliases_json, status, description, created_at, updated_at
+SELECT id, parent_id, name, aliases_json, status, description, created_at, updated_at
 FROM tags
 WHERE id = ?;
 
--- name: GetTagByNameEN :one
-SELECT id, parent_id, name_en, name_zh, aliases_json, status, description, created_at, updated_at
+-- name: GetTagByName :one
+SELECT id, parent_id, name, aliases_json, status, description, created_at, updated_at
 FROM tags
-WHERE name_en = ? COLLATE NOCASE;
-
--- name: GetTagByNameZH :one
-SELECT id, parent_id, name_en, name_zh, aliases_json, status, description, created_at, updated_at
-FROM tags
-WHERE name_zh != '' AND LOWER(name_zh) = LOWER(?)
-ORDER BY CASE WHEN status = 'formal' THEN 0 ELSE 1 END, created_at ASC
-LIMIT 1;
+WHERE name = ? COLLATE NOCASE;
 
 -- name: GetTagByAliasNorm :one
-SELECT t.id, t.parent_id, t.name_en, t.name_zh, t.aliases_json, t.status, t.description, t.created_at, t.updated_at
+SELECT t.id, t.parent_id, t.name, t.aliases_json, t.status, t.description, t.created_at, t.updated_at
 FROM tag_aliases a
 JOIN tags t ON t.id = a.tag_id
 WHERE a.alias_norm = ?;
@@ -30,17 +23,17 @@ WHERE a.alias_norm = ?;
 SELECT COUNT(*) FROM tags WHERE parent_id = ?;
 
 -- name: ListChildTags :many
-SELECT id, parent_id, name_en, name_zh, aliases_json, status, description, created_at, updated_at
+SELECT id, parent_id, name, aliases_json, status, description, created_at, updated_at
 FROM tags
 WHERE parent_id = ?;
 
 -- name: InsertTag :exec
-INSERT INTO tags (id, parent_id, name_en, name_zh, aliases_json, status, description, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+INSERT INTO tags (id, parent_id, name, aliases_json, status, description, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: UpdateTag :execrows
 UPDATE tags
-SET parent_id = ?, name_en = ?, name_zh = ?, aliases_json = ?, status = ?, description = ?, updated_at = ?
+SET parent_id = ?, name = ?, aliases_json = ?, status = ?, description = ?, updated_at = ?
 WHERE id = ?;
 
 -- name: DeleteTag :execrows
