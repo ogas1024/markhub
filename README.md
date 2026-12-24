@@ -17,6 +17,7 @@
 | [docs/requirements.md](./docs/requirements.md) | 产品需求文档 v1.0、决策记录与验收用例（A01–A12） |
 | [docs/architecture.md](./docs/architecture.md) | 系统架构、SQLite Schema、YAML / OpenAPI / MCP 契约与 GitHub CI/CD |
 | [docs/plan.md](./docs/plan.md) | 分会话开发编排计划、依赖 DAG 与各切片启动指引 |
+| [docs/workflow.md](./docs/workflow.md) | 持续迭代与协作手册（人 × Agent 端到端实践、发版与 VPS 运维速查） |
 | [docs/research.md](./docs/research.md) | 竞品参考与外部平台 API 细节备忘 |
 | [AGENTS.md](./AGENTS.md) | 仓库级 AI Agent 协作规范 |
 
