@@ -37,8 +37,15 @@ export type UIPrefsDTO = components["schemas"]["UIPrefsDTO"];
 export type FullExportDTO = components["schemas"]["FullExportDTO"];
 export type RestoreReportDTO = components["schemas"]["RestoreReportDTO"];
 export type GuideDTO = components["schemas"]["GuideDTO"];
+export type SmartListNodeDTO = components["schemas"]["SmartListNodeDTO"];
+export type SmartListDTO = components["schemas"]["SmartListDTO"];
+export type SmartListTreeNodeDTO = components["schemas"]["SmartListTreeNodeDTO"];
+export type ListSmartListsOutput = components["schemas"]["ListSmartListsOutputBody"];
+export type ListSmartListItemsOutput = components["schemas"]["ListSmartListItemsOutputBody"];
+export type PreviewSmartListOutput = components["schemas"]["PreviewSmartListOutputBody"];
 
 export type ItemKind = ItemDTO["kind"];
 export type TagDisplayMode = UIPrefsDTO["tag_display"];
 export type ThemePref = UIPrefsDTO["theme"];
 export type ViewMode = "list" | "card" | "table";
+export type SmartListSortBy = SmartListDTO["sort_by"];

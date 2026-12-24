@@ -71,6 +71,8 @@ export function FolderDialog({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["folders"] });
       void qc.invalidateQueries({ queryKey: ["items"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
       onClose();
     },
     onError: (err) => setErrorMsg(extractErrorDetail(err)),
@@ -89,6 +91,8 @@ export function FolderDialog({
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: ["folders"] });
       void qc.invalidateQueries({ queryKey: ["items"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
       onClose();
     },
     onError: (err) => setErrorMsg(extractErrorDetail(err)),

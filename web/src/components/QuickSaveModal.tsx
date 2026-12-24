@@ -73,6 +73,8 @@ export function QuickSaveModal({
       void qc.invalidateQueries({ queryKey: ["items"] });
       void qc.invalidateQueries({ queryKey: ["folders"] });
       void qc.invalidateQueries({ queryKey: ["tags"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
       void qc.invalidateQueries({ queryKey: ["tombstones"] });
       if (res.duplicate && res.suggested_note_append && !vars?.appendHint) {
         setCheckResult({

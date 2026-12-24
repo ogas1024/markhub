@@ -1,4 +1,12 @@
-import type { FolderDTO, FolderTreeNodeDTO, ItemKind, SearchMatchDTO, TagDTO, TagDisplayMode } from "./types";
+import type {
+  FolderDTO,
+  FolderTreeNodeDTO,
+  ItemKind,
+  SearchMatchDTO,
+  SmartListTreeNodeDTO,
+  TagDTO,
+  TagDisplayMode,
+} from "./types";
 
 export const PLATFORM_LABELS: Record<string, string> = {
   bilibili: "B 站",
@@ -160,6 +168,31 @@ export function flattenFolderTree(nodes: FolderTreeNodeDTO[] | null | undefined,
     out.push({ id: n.id, name: n.name, path, depth, isPrivate: n.is_private });
     if (n.children && n.children.length > 0) {
       out.push(...flattenFolderTree(n.children, path, depth + 1));
+    }
+  }
+  return out;
+}
+
+export interface FlatSmartListOption {
+  id: string;
+  name: string;
+  path: string;
+  depth: number;
+  parentId?: string;
+}
+
+export function flattenSmartListTree(
+  nodes: SmartListTreeNodeDTO[] | null | undefined,
+  parentPath = "",
+  depth = 0,
+): FlatSmartListOption[] {
+  if (!nodes || nodes.length === 0) return [];
+  const out: FlatSmartListOption[] = [];
+  for (const n of nodes) {
+    const path = parentPath ? `${parentPath} / ${n.name}` : n.name;
+    out.push({ id: n.id, name: n.name, path, depth, parentId: n.parent_id });
+    if (n.children && n.children.length > 0) {
+      out.push(...flattenSmartListTree(n.children, path, depth + 1));
     }
   }
   return out;

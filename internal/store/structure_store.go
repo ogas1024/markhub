@@ -801,7 +801,7 @@ func applyTargetTagsTx(
 		if err := q.DeleteItemTagsByTagID(ctx, m.FromID); err != nil {
 			return fmt.Errorf("delete merged source item_tags %s: %w", m.FromID, err)
 		}
-		if err := replaceSmartListIDTx(ctx, q, m.FromID, m.IntoID, ts); err != nil {
+		if err := replaceSmartListIDTx(ctx, q, "tag_id", m.FromID, m.IntoID, ts); err != nil {
 			return err
 		}
 	}

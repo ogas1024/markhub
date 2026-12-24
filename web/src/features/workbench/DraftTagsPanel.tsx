@@ -53,6 +53,8 @@ export function DraftTagsPanel({
       setErrorMsg("");
       void qc.invalidateQueries({ queryKey: ["tags"] });
       void qc.invalidateQueries({ queryKey: ["items"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
     },
     onError: (err) => setErrorMsg(extractErrorDetail(err)),
   });
@@ -71,6 +73,8 @@ export function DraftTagsPanel({
       setErrorMsg("");
       void qc.invalidateQueries({ queryKey: ["tags"] });
       void qc.invalidateQueries({ queryKey: ["items"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
     },
     onError: (err) => setErrorMsg(extractErrorDetail(err)),
   });
@@ -86,6 +90,8 @@ export function DraftTagsPanel({
       setErrorMsg("");
       void qc.invalidateQueries({ queryKey: ["tags"] });
       void qc.invalidateQueries({ queryKey: ["items"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
     },
     onError: (err) => setErrorMsg(extractErrorDetail(err)),
   });

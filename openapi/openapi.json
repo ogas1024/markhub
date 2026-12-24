@@ -764,6 +764,75 @@
         ],
         "type": "object"
       },
+      "CreateSmartListInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/CreateSmartListInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "icon": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "parent_id": {
+            "type": "string"
+          },
+          "query_ast": {
+            "$ref": "#/components/schemas/SmartListNodeDTO"
+          },
+          "query_text": {
+            "description": "Optional human-readable query expression (e.g. 'platform=bilibili AND kind=video AND tag=tech/soft-router'); resolved to internal IDs on save.",
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "sort_by": {
+            "enum": [
+              "created_at",
+              "updated_at",
+              "source_created_at",
+              "title",
+              "stars",
+              "duration"
+            ],
+            "type": "string"
+          },
+          "sort_dir": {
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "type": "string"
+          },
+          "sort_order": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "view_mode": {
+            "description": "Optional default layout; inferred from effective query kind when omitted (video-\u003ecard, repo-\u003etable, else list).",
+            "enum": [
+              "list",
+              "card",
+              "table"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "CreateSnapshotInputBody": {
         "additionalProperties": false,
         "properties": {
@@ -2514,6 +2583,89 @@
         ],
         "type": "object"
       },
+      "ListSmartListItemsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/ListSmartListItemsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "offset": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "smartlist": {
+            "$ref": "#/components/schemas/SmartListDTO"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "smartlist",
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "type": "object"
+      },
+      "ListSmartListsOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/ListSmartListsOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "smartlists": {
+            "items": {
+              "$ref": "#/components/schemas/SmartListDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "tree": {
+            "items": {
+              "$ref": "#/components/schemas/SmartListTreeNodeDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "smartlists",
+          "tree"
+        ],
+        "type": "object"
+      },
       "ListSnapshotsOutputBody": {
         "additionalProperties": false,
         "properties": {
@@ -3163,6 +3315,127 @@
         ],
         "type": "object"
       },
+      "PreviewSmartListInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/PreviewSmartListInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "limit": {
+            "format": "int64",
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "parent_id": {
+            "type": "string"
+          },
+          "query_ast": {
+            "$ref": "#/components/schemas/SmartListNodeDTO"
+          },
+          "query_text": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "sort_by": {
+            "enum": [
+              "created_at",
+              "updated_at",
+              "source_created_at",
+              "title",
+              "stars",
+              "duration"
+            ],
+            "type": "string"
+          },
+          "sort_dir": {
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "PreviewSmartListOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/PreviewSmartListOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "effective_query_ast": {
+            "$ref": "#/components/schemas/SmartListNodeDTO"
+          },
+          "effective_text": {
+            "type": "string"
+          },
+          "inferred_view_mode": {
+            "enum": [
+              "list",
+              "card",
+              "table"
+            ],
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "limit": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "offset": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "query_ast": {
+            "$ref": "#/components/schemas/SmartListNodeDTO"
+          },
+          "query_text": {
+            "type": "string"
+          },
+          "total": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "query_ast",
+          "effective_query_ast",
+          "query_text",
+          "effective_text",
+          "inferred_view_mode",
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "type": "object"
+      },
       "ProxyConfigDTO": {
         "additionalProperties": false,
         "properties": {
@@ -3395,6 +3668,277 @@
           "proxy",
           "webdav",
           "ui"
+        ],
+        "type": "object"
+      },
+      "SmartListDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/SmartListDTO.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "effective_query_ast": {
+            "$ref": "#/components/schemas/SmartListNodeDTO"
+          },
+          "effective_text": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "item_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "missing_folder_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "missing_tag_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": "string"
+          },
+          "query_ast": {
+            "$ref": "#/components/schemas/SmartListNodeDTO"
+          },
+          "query_text": {
+            "type": "string"
+          },
+          "sort_by": {
+            "enum": [
+              "created_at",
+              "updated_at",
+              "source_created_at",
+              "title",
+              "stars",
+              "duration"
+            ],
+            "type": "string"
+          },
+          "sort_dir": {
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "type": "string"
+          },
+          "sort_order": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "view_mode": {
+            "enum": [
+              "list",
+              "card",
+              "table"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "icon",
+          "query_ast",
+          "effective_query_ast",
+          "query_text",
+          "effective_text",
+          "view_mode",
+          "sort_by",
+          "sort_dir",
+          "sort_order",
+          "item_count",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "SmartListNodeDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "and": {
+            "items": {
+              "$ref": "#/components/schemas/SmartListNodeDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "field": {
+            "type": "string"
+          },
+          "include_child_tags": {
+            "type": "boolean"
+          },
+          "include_subfolders": {
+            "type": "boolean"
+          },
+          "not": {
+            "$ref": "#/components/schemas/SmartListNodeDTO"
+          },
+          "op": {
+            "type": "string"
+          },
+          "or": {
+            "items": {
+              "$ref": "#/components/schemas/SmartListNodeDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "value": {}
+        },
+        "type": "object"
+      },
+      "SmartListTreeNodeDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "children": {
+            "items": {
+              "$ref": "#/components/schemas/SmartListTreeNodeDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "effective_query_ast": {
+            "$ref": "#/components/schemas/SmartListNodeDTO"
+          },
+          "effective_text": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "item_count": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "missing_folder_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "missing_tag_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": "string"
+          },
+          "query_ast": {
+            "$ref": "#/components/schemas/SmartListNodeDTO"
+          },
+          "query_text": {
+            "type": "string"
+          },
+          "sort_by": {
+            "enum": [
+              "created_at",
+              "updated_at",
+              "source_created_at",
+              "title",
+              "stars",
+              "duration"
+            ],
+            "type": "string"
+          },
+          "sort_dir": {
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "type": "string"
+          },
+          "sort_order": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "view_mode": {
+            "enum": [
+              "list",
+              "card",
+              "table"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "children",
+          "id",
+          "name",
+          "icon",
+          "query_ast",
+          "effective_query_ast",
+          "query_text",
+          "effective_text",
+          "view_mode",
+          "sort_by",
+          "sort_dir",
+          "sort_order",
+          "item_count",
+          "created_at",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -4064,6 +4608,73 @@
           },
           "webdav": {
             "$ref": "#/components/schemas/UpdateWebDAVSettingsDTO"
+          }
+        },
+        "type": "object"
+      },
+      "UpdateSmartListInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/UpdateSmartListInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "icon": {
+            "maxLength": 64,
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "query_ast": {
+            "$ref": "#/components/schemas/SmartListNodeDTO"
+          },
+          "query_text": {
+            "maxLength": 2048,
+            "type": "string"
+          },
+          "sort_by": {
+            "enum": [
+              "created_at",
+              "updated_at",
+              "source_created_at",
+              "title",
+              "stars",
+              "duration"
+            ],
+            "type": "string"
+          },
+          "sort_dir": {
+            "enum": [
+              "asc",
+              "desc"
+            ],
+            "type": "string"
+          },
+          "sort_order": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "view_mode": {
+            "enum": [
+              "list",
+              "card",
+              "table"
+            ],
+            "type": "string"
           }
         },
         "type": "object"
@@ -6700,6 +7311,408 @@
         "summary": "Update outbound proxy, encrypted WebDAV backup schedule/credentials, or UI preferences (Web session only)",
         "tags": [
           "Settings"
+        ]
+      }
+    },
+    "/api/v1/smartlists": {
+      "get": {
+        "operationId": "listSmartLists",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListSmartListsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "List nested stateless SmartList query views with live Item counts",
+        "tags": [
+          "SmartLists"
+        ]
+      },
+      "post": {
+        "operationId": "createSmartList",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSmartListInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartListDTO"
+                }
+              }
+            },
+            "description": "Created"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Create a stateless SmartList query view (binds Folders and Tags by stable internal IDs)",
+        "tags": [
+          "SmartLists"
+        ]
+      }
+    },
+    "/api/v1/smartlists/preview": {
+      "post": {
+        "operationId": "previewSmartList",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreviewSmartListInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewSmartListOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Preview a draft SmartList query AST or expression without persisting",
+        "tags": [
+          "SmartLists"
+        ]
+      }
+    },
+    "/api/v1/smartlists/{id}": {
+      "delete": {
+        "operationId": "deleteSmartList",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OKOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Delete a SmartList (cascades to nested child SmartLists; never deletes Items)",
+        "tags": [
+          "SmartLists"
+        ]
+      },
+      "get": {
+        "operationId": "getSmartList",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartListDTO"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Get a single SmartList with inherited effective query and live Item count",
+        "tags": [
+          "SmartLists"
+        ]
+      },
+      "patch": {
+        "operationId": "updateSmartList",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSmartListInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SmartListDTO"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Update a SmartList's name, parent, query, display mode, or sort order",
+        "tags": [
+          "SmartLists"
+        ]
+      }
+    },
+    "/api/v1/smartlists/{id}/items": {
+      "get": {
+        "operationId": "listSmartListItems",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          {
+            "description": "Optional extra ad-hoc metadata search layered on top of this SmartList",
+            "explode": false,
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "description": "Optional extra ad-hoc metadata search layered on top of this SmartList",
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "sort_by",
+            "schema": {
+              "enum": [
+                "created_at",
+                "updated_at",
+                "source_created_at",
+                "title",
+                "stars",
+                "duration"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "sort_dir",
+            "schema": {
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "default": 50,
+              "format": "int64",
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "explode": false,
+            "in": "query",
+            "name": "offset",
+            "schema": {
+              "default": 0,
+              "format": "int64",
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListSmartListItemsOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Execute a SmartList pure query (parent chain AND self) and return matching Items",
+        "tags": [
+          "SmartLists"
         ]
       }
     },

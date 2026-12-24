@@ -607,6 +607,77 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/smartlists": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List nested stateless SmartList query views with live Item counts */
+        get: operations["listSmartLists"];
+        put?: never;
+        /** Create a stateless SmartList query view (binds Folders and Tags by stable internal IDs) */
+        post: operations["createSmartList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/smartlists/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview a draft SmartList query AST or expression without persisting */
+        post: operations["previewSmartList"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/smartlists/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a single SmartList with inherited effective query and live Item count */
+        get: operations["getSmartList"];
+        put?: never;
+        post?: never;
+        /** Delete a SmartList (cascades to nested child SmartLists; never deletes Items) */
+        delete: operations["deleteSmartList"];
+        options?: never;
+        head?: never;
+        /** Update a SmartList's name, parent, query, display mode, or sort order */
+        patch: operations["updateSmartList"];
+        trace?: never;
+    };
+    "/api/v1/smartlists/{id}/items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Execute a SmartList pure query (parent chain AND self) and return matching Items */
+        get: operations["listSmartListItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/snapshots": {
         parameters: {
             query?: never;
@@ -1083,6 +1154,31 @@ export interface components {
             title?: string;
             /** @description Target structure.yaml content. */
             yaml: string;
+        };
+        CreateSmartListInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/CreateSmartListInputBody.json
+             */
+            readonly $schema?: string;
+            icon?: string;
+            name: string;
+            parent_id?: string;
+            query_ast?: components["schemas"]["SmartListNodeDTO"];
+            /** @description Optional human-readable query expression (e.g. 'platform=bilibili AND kind=video AND tag=tech/soft-router'); resolved to internal IDs on save. */
+            query_text?: string;
+            /** @enum {string} */
+            sort_by?: "created_at" | "updated_at" | "source_created_at" | "title" | "stars" | "duration";
+            /** @enum {string} */
+            sort_dir?: "asc" | "desc";
+            /** Format: int64 */
+            sort_order?: number;
+            /**
+             * @description Optional default layout; inferred from effective query kind when omitted (video->card, repo->table, else list).
+             * @enum {string}
+             */
+            view_mode?: "list" | "card" | "table";
         };
         CreateSnapshotInputBody: {
             /**
@@ -1666,6 +1762,32 @@ export interface components {
             /** Format: int64 */
             total: number;
         };
+        ListSmartListItemsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ListSmartListItemsOutputBody.json
+             */
+            readonly $schema?: string;
+            items: components["schemas"]["ItemDTO"][] | null;
+            /** Format: int64 */
+            limit: number;
+            /** Format: int64 */
+            offset: number;
+            smartlist: components["schemas"]["SmartListDTO"];
+            /** Format: int64 */
+            total: number;
+        };
+        ListSmartListsOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ListSmartListsOutputBody.json
+             */
+            readonly $schema?: string;
+            smartlists: components["schemas"]["SmartListDTO"][] | null;
+            tree: components["schemas"]["SmartListTreeNodeDTO"][] | null;
+        };
         ListSnapshotsOutputBody: {
             /**
              * Format: uri
@@ -1879,6 +2001,46 @@ export interface components {
             /** Format: int64 */
             total_item_ops: number;
         };
+        PreviewSmartListInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/PreviewSmartListInputBody.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            limit?: number;
+            /** Format: int64 */
+            offset?: number;
+            parent_id?: string;
+            query_ast?: components["schemas"]["SmartListNodeDTO"];
+            query_text?: string;
+            /** @enum {string} */
+            sort_by?: "created_at" | "updated_at" | "source_created_at" | "title" | "stars" | "duration";
+            /** @enum {string} */
+            sort_dir?: "asc" | "desc";
+        };
+        PreviewSmartListOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/PreviewSmartListOutputBody.json
+             */
+            readonly $schema?: string;
+            effective_query_ast: components["schemas"]["SmartListNodeDTO"];
+            effective_text: string;
+            /** @enum {string} */
+            inferred_view_mode: "list" | "card" | "table";
+            items: components["schemas"]["ItemDTO"][] | null;
+            /** Format: int64 */
+            limit: number;
+            /** Format: int64 */
+            offset: number;
+            query_ast: components["schemas"]["SmartListNodeDTO"];
+            query_text: string;
+            /** Format: int64 */
+            total: number;
+        };
         ProxyConfigDTO: {
             /** @description Fallback outbound proxy URL (http/https/socks5/socks5h or direct). */
             default_url?: string;
@@ -1964,6 +2126,75 @@ export interface components {
             proxy: components["schemas"]["ProxyConfigDTO"];
             ui: components["schemas"]["UIPrefsDTO"];
             webdav: components["schemas"]["WebDAVSettingsDTO"];
+        };
+        SmartListDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/SmartListDTO.json
+             */
+            readonly $schema?: string;
+            /** Format: date-time */
+            created_at: string;
+            effective_query_ast: components["schemas"]["SmartListNodeDTO"];
+            effective_text: string;
+            icon: string;
+            id: string;
+            /** Format: int64 */
+            item_count: number;
+            missing_folder_ids?: string[] | null;
+            missing_tag_ids?: string[] | null;
+            name: string;
+            parent_id?: string;
+            query_ast: components["schemas"]["SmartListNodeDTO"];
+            query_text: string;
+            /** @enum {string} */
+            sort_by: "created_at" | "updated_at" | "source_created_at" | "title" | "stars" | "duration";
+            /** @enum {string} */
+            sort_dir: "asc" | "desc";
+            /** Format: int64 */
+            sort_order: number;
+            /** Format: date-time */
+            updated_at: string;
+            /** @enum {string} */
+            view_mode: "list" | "card" | "table";
+        };
+        SmartListNodeDTO: {
+            and?: components["schemas"]["SmartListNodeDTO"][] | null;
+            field?: string;
+            include_child_tags?: boolean;
+            include_subfolders?: boolean;
+            not?: components["schemas"]["SmartListNodeDTO"];
+            op?: string;
+            or?: components["schemas"]["SmartListNodeDTO"][] | null;
+            value?: unknown;
+        };
+        SmartListTreeNodeDTO: {
+            children: components["schemas"]["SmartListTreeNodeDTO"][] | null;
+            /** Format: date-time */
+            created_at: string;
+            effective_query_ast: components["schemas"]["SmartListNodeDTO"];
+            effective_text: string;
+            icon: string;
+            id: string;
+            /** Format: int64 */
+            item_count: number;
+            missing_folder_ids?: string[] | null;
+            missing_tag_ids?: string[] | null;
+            name: string;
+            parent_id?: string;
+            query_ast: components["schemas"]["SmartListNodeDTO"];
+            query_text: string;
+            /** @enum {string} */
+            sort_by: "created_at" | "updated_at" | "source_created_at" | "title" | "stars" | "duration";
+            /** @enum {string} */
+            sort_dir: "asc" | "desc";
+            /** Format: int64 */
+            sort_order: number;
+            /** Format: date-time */
+            updated_at: string;
+            /** @enum {string} */
+            view_mode: "list" | "card" | "table";
         };
         SnapshotDetailDTO: {
             /**
@@ -2193,6 +2424,27 @@ export interface components {
             proxy?: components["schemas"]["ProxyConfigDTO"];
             ui?: components["schemas"]["UpdateUIPrefsDTO"];
             webdav?: components["schemas"]["UpdateWebDAVSettingsDTO"];
+        };
+        UpdateSmartListInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/UpdateSmartListInputBody.json
+             */
+            readonly $schema?: string;
+            icon?: string;
+            name?: string;
+            parent_id?: string | null;
+            query_ast?: components["schemas"]["SmartListNodeDTO"];
+            query_text?: string;
+            /** @enum {string} */
+            sort_by?: "created_at" | "updated_at" | "source_created_at" | "title" | "stars" | "duration";
+            /** @enum {string} */
+            sort_dir?: "asc" | "desc";
+            /** Format: int64 */
+            sort_order?: number;
+            /** @enum {string} */
+            view_mode?: "list" | "card" | "table";
         };
         UpdateTagInputBody: {
             /**
@@ -3686,6 +3938,236 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettingsDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listSmartLists: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListSmartListsOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    createSmartList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSmartListInputBody"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartListDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    previewSmartList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewSmartListInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewSmartListOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getSmartList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartListDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    deleteSmartList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateSmartList: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateSmartListInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SmartListDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    listSmartListItems: {
+        parameters: {
+            query?: {
+                /** @description Optional extra ad-hoc metadata search layered on top of this SmartList */
+                q?: string;
+                sort_by?: "created_at" | "updated_at" | "source_created_at" | "title" | "stars" | "duration";
+                sort_dir?: "asc" | "desc";
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListSmartListItemsOutputBody"];
                 };
             };
             /** @description Error */

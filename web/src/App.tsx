@@ -5,6 +5,7 @@ import { api } from "./api/client";
 import { CommandPalette } from "./components/CommandPalette";
 import { FolderDialog, type FolderDialogState } from "./components/FolderDialogs";
 import { QuickSaveModal } from "./components/QuickSaveModal";
+import { SmartListDialog, type SmartListDialogState } from "./components/SmartListDialog";
 import { LoginView } from "./features/auth/LoginView";
 import { ImportsPage } from "./features/imports/ImportsPage";
 import { PlanPreviewPage } from "./features/plans/PlanPreviewPage";
@@ -13,10 +14,10 @@ import { SettingsPage } from "./features/settings/SettingsPage";
 import { SnapshotsPage } from "./features/snapshots/SnapshotsPage";
 import { Sidebar, type WorkbenchScope } from "./features/workbench/Sidebar";
 import { WorkbenchPage } from "./features/workbench/WorkbenchPage";
-import { flattenFolderTree } from "./lib/format";
+import { flattenFolderTree, flattenSmartListTree } from "./lib/format";
 import { useRouter } from "./lib/router";
 import { useThemePreference } from "./lib/theme";
-import type { FolderDTO, ItemDTO, Me, ThemePref } from "./lib/types";
+import type { FolderDTO, ItemDTO, Me, SmartListDTO, ThemePref } from "./lib/types";
 
 function AuthenticatedShell({
   me,
@@ -36,6 +37,7 @@ function AuthenticatedShell({
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null);
+  const [smartListDialog, setSmartListDialog] = useState<SmartListDialogState | null>(null);
 
   useEffect(() => {
     document.title = "MarkHub";
@@ -69,6 +71,15 @@ function AuthenticatedShell({
     queryFn: async () => {
       const { data, error } = await api.GET("/api/v1/tags");
       if (error || !data) throw error ?? new Error("failed to load tags");
+      return data;
+    },
+  });
+
+  const smartListsQuery = useQuery({
+    queryKey: ["smartlists"],
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/smartlists");
+      if (error || !data) throw error ?? new Error("failed to load smartlists");
       return data;
     },
   });
@@ -116,6 +127,24 @@ function AuthenticatedShell({
       }
       void qc.invalidateQueries({ queryKey: ["folders"] });
       void qc.invalidateQueries({ queryKey: ["items"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
+    },
+  });
+
+  const deleteSmartListMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await api.DELETE("/api/v1/smartlists/{id}", {
+        params: { path: { id } },
+      });
+      if (error) throw error;
+    },
+    onSuccess: (_, deletedId) => {
+      if (scope.type === "smartlist" && scope.smartListId === deletedId) {
+        setScope({ type: "inbox" });
+      }
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
     },
   });
 
@@ -142,11 +171,30 @@ function AuthenticatedShell({
   const folders = foldersQuery.data?.folders ?? [];
   const folderTree = useMemo(() => foldersQuery.data?.tree ?? [], [foldersQuery.data?.tree]);
   const folderOptions = useMemo(() => flattenFolderTree(folderTree), [folderTree]);
+  const smartLists = smartListsQuery.data?.smartlists ?? [];
+  const smartListTree = useMemo(
+    () => smartListsQuery.data?.tree ?? [],
+    [smartListsQuery.data?.tree],
+  );
+  const smartListOptions = useMemo(
+    () => flattenSmartListTree(smartListTree),
+    [smartListTree],
+  );
   const tags = tagsQuery.data?.tags ?? [];
 
   const handleDeleteFolder = (folder: FolderDTO) => {
     if (window.confirm(`确认删除文件夹「${folder.name}」？其下条目将移回收件箱 (Inbox)。`)) {
       deleteFolderMutation.mutate(folder.id);
+    }
+  };
+
+  const handleDeleteSmartList = (smartList: SmartListDTO) => {
+    const hasKids = smartLists.some((s) => s.parent_id === smartList.id);
+    const msg = hasKids
+      ? `确认删除视图「${smartList.name}」及其全部子视图？不会删除任何书签条目。`
+      : `确认删除视图「${smartList.name}」？不会删除任何书签条目。`;
+    if (window.confirm(msg)) {
+      deleteSmartListMutation.mutate(smartList.id);
     }
   };
 
@@ -173,6 +221,7 @@ function AuthenticatedShell({
       trashCount={foldersQuery.data?.trash_count ?? 0}
       pendingPlansCount={pendingPlansQuery.data?.total ?? 0}
       folderTree={folderTree}
+      smartListTree={smartListTree}
       tags={tags}
       draftStats={tagsQuery.data?.stats}
       tagDisplay={tagDisplay}
@@ -183,6 +232,9 @@ function AuthenticatedShell({
       onEditFolder={(folder) => setFolderDialog({ mode: "edit", folder })}
       onMergeFolder={(folder) => setFolderDialog({ mode: "merge", folder })}
       onDeleteFolder={handleDeleteFolder}
+      onCreateSmartList={(parentId) => setSmartListDialog({ mode: "create", parentId })}
+      onEditSmartList={(smartList) => setSmartListDialog({ mode: "edit", smartList })}
+      onDeleteSmartList={handleDeleteSmartList}
     />
   );
 
@@ -245,9 +297,22 @@ function AuthenticatedShell({
               onSelectItem={setSelectedItem}
               folders={folders}
               folderTree={folderTree}
+              smartLists={smartLists}
               tags={tags}
               draftStats={tagsQuery.data?.stats}
               tagDisplay={tagDisplay}
+              onEditSmartList={(smartList) => setSmartListDialog({ mode: "edit", smartList })}
+              onCreateChildSmartList={(parentId) =>
+                setSmartListDialog({ mode: "create", parentId })
+              }
+              onSaveAsSmartList={(initial) =>
+                setSmartListDialog({
+                  mode: "create",
+                  initialName: initial.initialName,
+                  initialAst: initial.initialAst,
+                  initialViewMode: initial.initialViewMode,
+                })
+              }
             />
           )}
 
@@ -312,6 +377,13 @@ function AuthenticatedShell({
           setScope({ type: "all" });
           setSearchQueryText(q);
         }}
+        onSaveSearchAsSmartList={(q) => {
+          setSmartListDialog({
+            mode: "create",
+            initialName: `检索：${q.slice(0, 24)}`,
+            initialAst: { field: "keyword", op: "contains", value: q },
+          });
+        }}
       />
 
       {folderDialog && (
@@ -319,6 +391,23 @@ function AuthenticatedShell({
           dialog={folderDialog}
           folderOptions={folderOptions}
           onClose={() => setFolderDialog(null)}
+        />
+      )}
+
+      {smartListDialog && (
+        <SmartListDialog
+          dialog={smartListDialog}
+          allSmartLists={smartLists}
+          smartListOptions={smartListOptions}
+          folderOptions={folderOptions}
+          allTags={tags}
+          tagDisplay={tagDisplay}
+          onClose={() => setSmartListDialog(null)}
+          onSaved={(saved) => {
+            navigate("/");
+            setScope({ type: "smartlist", smartListId: saved.id });
+            setSelectedItem(null);
+          }}
         />
       )}
     </div>

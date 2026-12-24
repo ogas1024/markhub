@@ -170,6 +170,8 @@ export function ImportsPage({ folderTree }: { folderTree: FolderTreeNodeDTO[] })
     void qc.invalidateQueries({ queryKey: ["items"] });
     void qc.invalidateQueries({ queryKey: ["folders"] });
     void qc.invalidateQueries({ queryKey: ["tags"] });
+    void qc.invalidateQueries({ queryKey: ["smartlists"] });
+    void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
   };
 
   const raindropMutation = useMutation({

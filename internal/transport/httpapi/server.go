@@ -91,6 +91,7 @@ func NewServer(auth *core.Auth, lib *core.Library, cfg Config) *Server {
 	s.registerFolderRoutes()
 	s.registerTagRoutes()
 	s.registerItemRoutes()
+	s.registerSmartListRoutes()
 	s.registerThumbnailRoutes()
 	s.registerImportRoutes()
 	s.registerStructureRoutes()

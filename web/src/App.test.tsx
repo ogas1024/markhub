@@ -225,6 +225,194 @@ function createMockFetch(overrides?: Record<string, (req: RecordedCall) => Respo
           limit: 50,
           offset: 0,
         });
+      case "GET /api/v1/smartlists":
+        return jsonResponse({
+          smartlists: [
+            {
+              id: "smt_01JBILI",
+              name: "B站收藏",
+              icon: "",
+              query_ast: { field: "platform", op: "eq", value: "bilibili" },
+              effective_query_ast: { field: "platform", op: "eq", value: "bilibili" },
+              query_text: "platform=bilibili",
+              effective_text: "platform=bilibili",
+              view_mode: "list",
+              sort_by: "created_at",
+              sort_dir: "desc",
+              sort_order: 0,
+              item_count: 1,
+              created_at: "2026-12-20T00:00:00Z",
+              updated_at: "2026-12-20T00:00:00Z",
+            },
+            {
+              id: "smt_01JROUTER_VID",
+              parent_id: "smt_01JBILI",
+              name: "B站软路由视频",
+              icon: "",
+              query_ast: {
+                and: [
+                  { field: "kind", op: "eq", value: "video" },
+                  { field: "tag_id", op: "eq", value: "tag_01JROUTER" },
+                ],
+              },
+              effective_query_ast: {
+                and: [
+                  { field: "platform", op: "eq", value: "bilibili" },
+                  { field: "kind", op: "eq", value: "video" },
+                  { field: "tag_id", op: "eq", value: "tag_01JROUTER" },
+                ],
+              },
+              query_text: "kind=video AND tag=tech/soft-router",
+              effective_text: "platform=bilibili AND kind=video AND tag=tech/soft-router",
+              view_mode: "card",
+              sort_by: "created_at",
+              sort_dir: "desc",
+              sort_order: 1,
+              item_count: 1,
+              created_at: "2026-12-20T00:00:00Z",
+              updated_at: "2026-12-20T00:00:00Z",
+            },
+          ],
+          tree: [
+            {
+              id: "smt_01JBILI",
+              name: "B站收藏",
+              icon: "",
+              query_ast: { field: "platform", op: "eq", value: "bilibili" },
+              effective_query_ast: { field: "platform", op: "eq", value: "bilibili" },
+              query_text: "platform=bilibili",
+              effective_text: "platform=bilibili",
+              view_mode: "list",
+              sort_by: "created_at",
+              sort_dir: "desc",
+              sort_order: 0,
+              item_count: 1,
+              created_at: "2026-12-20T00:00:00Z",
+              updated_at: "2026-12-20T00:00:00Z",
+              children: [
+                {
+                  id: "smt_01JROUTER_VID",
+                  parent_id: "smt_01JBILI",
+                  name: "B站软路由视频",
+                  icon: "",
+                  query_ast: {
+                    and: [
+                      { field: "kind", op: "eq", value: "video" },
+                      { field: "tag_id", op: "eq", value: "tag_01JROUTER" },
+                    ],
+                  },
+                  effective_query_ast: {
+                    and: [
+                      { field: "platform", op: "eq", value: "bilibili" },
+                      { field: "kind", op: "eq", value: "video" },
+                      { field: "tag_id", op: "eq", value: "tag_01JROUTER" },
+                    ],
+                  },
+                  query_text: "kind=video AND tag=tech/soft-router",
+                  effective_text: "platform=bilibili AND kind=video AND tag=tech/soft-router",
+                  view_mode: "card",
+                  sort_by: "created_at",
+                  sort_dir: "desc",
+                  sort_order: 1,
+                  item_count: 1,
+                  created_at: "2026-12-20T00:00:00Z",
+                  updated_at: "2026-12-20T00:00:00Z",
+                  children: [],
+                },
+              ],
+            },
+          ],
+        });
+      case "GET /api/v1/smartlists/smt_01JROUTER_VID/items":
+        return jsonResponse({
+          smartlist: {
+            id: "smt_01JROUTER_VID",
+            parent_id: "smt_01JBILI",
+            name: "B站软路由视频",
+            icon: "",
+            query_ast: {
+              and: [
+                { field: "kind", op: "eq", value: "video" },
+                { field: "tag_id", op: "eq", value: "tag_01JROUTER" },
+              ],
+            },
+            effective_query_ast: {
+              and: [
+                { field: "platform", op: "eq", value: "bilibili" },
+                { field: "kind", op: "eq", value: "video" },
+                { field: "tag_id", op: "eq", value: "tag_01JROUTER" },
+              ],
+            },
+            query_text: "kind=video AND tag=tech/soft-router",
+            effective_text: "platform=bilibili AND kind=video AND tag=tech/soft-router",
+            view_mode: "card",
+            sort_by: "created_at",
+            sort_dir: "desc",
+            sort_order: 1,
+            item_count: 1,
+            created_at: "2026-12-20T00:00:00Z",
+            updated_at: "2026-12-20T00:00:00Z",
+          },
+          items: [sampleItems[0]],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        });
+      case "POST /api/v1/smartlists/preview":
+        return jsonResponse({
+          query_ast: { field: "kind", op: "eq", value: "repo" },
+          effective_query_ast: { field: "kind", op: "eq", value: "repo" },
+          query_text: "kind=repo",
+          effective_text: "kind=repo",
+          inferred_view_mode: "table",
+          items: [sampleItems[1]],
+          total: 1,
+          limit: 4,
+          offset: 0,
+        });
+      case "POST /api/v1/smartlists":
+        return jsonResponse(
+          {
+            id: "smt_01JCREATED",
+            name: "高星活跃仓库",
+            icon: "",
+            query_ast: { field: "kind", op: "eq", value: "repo" },
+            effective_query_ast: { field: "kind", op: "eq", value: "repo" },
+            query_text: "kind=repo",
+            effective_text: "kind=repo",
+            view_mode: "table",
+            sort_by: "stars",
+            sort_dir: "desc",
+            sort_order: 0,
+            item_count: 1,
+            created_at: "2026-12-24T00:00:00Z",
+            updated_at: "2026-12-24T00:00:00Z",
+          },
+          201,
+        );
+      case "GET /api/v1/smartlists/smt_01JCREATED/items":
+        return jsonResponse({
+          smartlist: {
+            id: "smt_01JCREATED",
+            name: "高星活跃仓库",
+            icon: "",
+            query_ast: { field: "kind", op: "eq", value: "repo" },
+            effective_query_ast: { field: "kind", op: "eq", value: "repo" },
+            query_text: "kind=repo",
+            effective_text: "kind=repo",
+            view_mode: "table",
+            sort_by: "stars",
+            sort_dir: "desc",
+            sort_order: 0,
+            item_count: 1,
+            created_at: "2026-12-24T00:00:00Z",
+            updated_at: "2026-12-24T00:00:00Z",
+          },
+          items: [sampleItems[1]],
+          total: 1,
+          limit: 50,
+          offset: 0,
+        });
       case "GET /api/v1/plans":
         return jsonResponse({
           current_structure_version: 42,
@@ -910,5 +1098,61 @@ describe("MarkHub Web UI (S5b)", () => {
       expect(calls.some((c) => c.method === "GET" && c.url.includes("q=OpenWrt"))).toBe(true);
     });
     expect(await screen.findAllByText("命中：README")).not.toHaveLength(0);
+
+    // Save ⌘K search directly as a SmartList (F-SEARCH-3)
+    fireEvent.click(screen.getByRole("button", { name: /存为 SmartList/ }));
+    expect(await screen.findByRole("dialog", { name: "新建 SmartList 视图" })).toBeInTheDocument();
+    expect(screen.getByDisplayValue("检索：OpenWrt")).toBeInTheDocument();
+  });
+
+  it("M2-1: renders nested SmartList tree, applies view_mode, and creates SmartList via visual editor", async () => {
+    const { calls } = createMockFetch();
+
+    renderApp("/");
+
+    // Sidebar renders nested SmartLists
+    expect(await screen.findByText("B站收藏")).toBeInTheDocument();
+    const childBtn = await screen.findByText("B站软路由视频");
+    fireEvent.click(childBtn);
+
+    // Executes SmartList query, shows inherited parent badge & effective expression, applies card layout
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) => c.method === "GET" && c.url.startsWith("/api/v1/smartlists/smt_01JROUTER_VID/items"),
+        ),
+      ).toBe(true);
+    });
+    expect(await screen.findByText("继承：B站收藏")).toBeInTheDocument();
+    expect(
+      screen.getByText("platform=bilibili AND kind=video AND tag=tech/soft-router"),
+    ).toBeInTheDocument();
+    // Video card view renders duration badge 10:05 from 605s
+    expect(await screen.findByText("10:05")).toBeInTheDocument();
+
+    // Create a new SmartList via the editor modal using a preset + live preview
+    fireEvent.click(screen.getByRole("button", { name: "新建 SmartList 视图" }));
+    expect(await screen.findByRole("dialog", { name: "新建 SmartList 视图" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "高星仓库" }));
+    expect(screen.getByDisplayValue("高星活跃仓库")).toBeInTheDocument();
+
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/smartlists/preview")).toBe(
+        true,
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "创建视图" }));
+    await waitFor(() => {
+      const createCall = calls.find(
+        (c) => c.method === "POST" && c.url === "/api/v1/smartlists",
+      );
+      expect(createCall).toBeDefined();
+      expect(createCall?.body).toMatchObject({
+        name: "高星活跃仓库",
+        sort_by: "stars",
+      });
+    });
   });
 });
