@@ -9,11 +9,15 @@ const (
 	ImportSourceRaindrop ImportSource = "raindrop"
 	ImportSourceGitHub   ImportSource = "github"
 	ImportSourceBilibili ImportSource = "bilibili"
+	ImportSourceYouTube  ImportSource = "youtube"
+	ImportSourceX        ImportSource = "x"
+	ImportSourceForum    ImportSource = "forum"
 )
 
 func (s ImportSource) Valid() bool {
 	switch s {
-	case ImportSourceRaindrop, ImportSourceGitHub, ImportSourceBilibili:
+	case ImportSourceRaindrop, ImportSourceGitHub, ImportSourceBilibili,
+		ImportSourceYouTube, ImportSourceX, ImportSourceForum:
 		return true
 	default:
 		return false
@@ -29,6 +33,12 @@ func (s ImportSource) JobKind() string {
 		return JobKindImportGitHub
 	case ImportSourceBilibili:
 		return JobKindImportBilibili
+	case ImportSourceYouTube:
+		return JobKindImportYouTube
+	case ImportSourceX:
+		return JobKindImportX
+	case ImportSourceForum:
+		return JobKindImportForum
 	default:
 		return ""
 	}
@@ -43,6 +53,12 @@ func ImportSourceFromJobKind(kind string) ImportSource {
 		return ImportSourceGitHub
 	case JobKindImportBilibili:
 		return ImportSourceBilibili
+	case JobKindImportYouTube:
+		return ImportSourceYouTube
+	case JobKindImportX:
+		return ImportSourceX
+	case JobKindImportForum:
+		return ImportSourceForum
 	default:
 		return ""
 	}
@@ -89,6 +105,21 @@ type ImportOptions struct {
 type GitHubFetchOptions struct {
 	IncludeReadme bool `json:"include_readme"`
 	IncludeLists  bool `json:"include_lists"`
+}
+
+// YouTubeFetchOptions tunes optional data fetched from the YouTube Data API v3.
+type YouTubeFetchOptions struct {
+	IncludePlaylists     bool `json:"include_playlists"`
+	IncludeLiked         bool `json:"include_liked"`
+	IncludeSubscriptions bool `json:"include_subscriptions"`
+	EnrichVideos         bool `json:"enrich_videos"`
+}
+
+// ForumFetchOptions configures remote forum API fetching (Discourse / Linux.DO or Reddit).
+type ForumFetchOptions struct {
+	ForumType string `json:"forum_type"` // "discourse" | "reddit" | "json"
+	BaseURL   string `json:"base_url,omitempty"`
+	Username  string `json:"username,omitempty"`
 }
 
 // ImportErrorItem records a bounded per-entry failure detail inside ImportReport.

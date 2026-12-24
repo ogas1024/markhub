@@ -13,6 +13,7 @@ import {
   Pause,
   Play,
   RefreshCw,
+  Send,
   Settings,
   ShieldCheck,
   ShieldOff,
@@ -33,16 +34,18 @@ import type {
   TokenDTO,
 } from "../../lib/types";
 
-type SettingsTab = "security" | "proxy" | "webdav" | "ai" | "backup" | "preferences";
+type SettingsTab = "security" | "proxy" | "webdav" | "ai" | "telegram" | "backup" | "preferences";
 
 const PROXY_SCOPES = [
   { key: "github", label: "GitHub GraphQL" },
   { key: "raindrop", label: "Raindrop API" },
+  { key: "youtube", label: "YouTube API" },
+  { key: "forum", label: "论坛 API（Linux.DO / Reddit）" },
   { key: "thumbnail", label: "封面抓取" },
   { key: "webdav", label: "坚果云 WebDAV" },
   { key: "short_link", label: "短链解析（b23.tv）" },
   { key: "ai", label: "外部 AI API" },
-  { key: "telegram", label: "Telegram Bot（M3）" },
+  { key: "telegram", label: "Telegram Bot" },
 ] as const;
 
 function SecuritySection({
@@ -1341,6 +1344,317 @@ function AISection({ settings }: { settings: SettingsDTO }) {
   );
 }
 
+function TelegramSection({ settings }: { settings: SettingsDTO }) {
+  const qc = useQueryClient();
+  const tg = settings.telegram;
+  const [enabled, setEnabled] = useState(tg.enabled);
+  const [botToken, setBotToken] = useState("");
+  const [clearBotToken, setClearBotToken] = useState(false);
+  const [allowedChatsText, setAllowedChatsText] = useState((tg.allowed_chat_ids ?? []).join(", "));
+  const [pollTimeout, setPollTimeout] = useState(tg.poll_timeout_seconds || 25);
+  const [aiRecommendEnabled, setAIRecommendEnabled] = useState(tg.ai_recommend_enabled);
+  const [apiBaseURL, setAPIBaseURL] = useState(tg.api_base_url ?? "");
+
+  const [savedMsg, setSavedMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [testNotice, setTestNotice] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const statusQuery = useQuery({
+    queryKey: ["telegram-status"],
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/telegram/status");
+      if (error || !data) throw error ?? new Error("加载 Telegram Bot 状态失败");
+      return data;
+    },
+    refetchInterval: (query) => {
+      const st = query.state.data;
+      return st && st.enabled ? 5000 : false;
+    },
+  });
+
+  const parseAllowedChatIDs = (): { ids?: number[]; error?: string } => {
+    const raw = allowedChatsText.trim();
+    if (!raw) return { ids: [] };
+    const tokens = raw
+      .split(/[\s,，;；]+/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const ids: number[] = [];
+    for (const tok of tokens) {
+      if (!/^-?\d+$/.test(tok)) {
+        return { error: `无效的 Chat ID：${tok}（请输入纯数字 Telegram Chat / User ID）` };
+      }
+      const num = Number(tok);
+      if (!Number.isSafeInteger(num) || num === 0) {
+        return { error: `Chat ID 超出有效范围：${tok}` };
+      }
+      if (!ids.includes(num)) ids.push(num);
+    }
+    return { ids };
+  };
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const parsed = parseAllowedChatIDs();
+      if (parsed.error) throw new Error(parsed.error);
+      const { data, error } = await api.PUT("/api/v1/settings", {
+        body: {
+          telegram: {
+            enabled,
+            ...(botToken.trim() ? { bot_token: botToken.trim() } : {}),
+            clear_bot_token: clearBotToken,
+            allowed_chat_ids: parsed.ids ?? [],
+            poll_timeout_seconds: Number(pollTimeout) || 25,
+            ai_recommend_enabled: aiRecommendEnabled,
+            api_base_url: apiBaseURL.trim(),
+          },
+        },
+      });
+      if (error || !data) throw error ?? new Error("保存 Telegram Bot 设置失败");
+      return data;
+    },
+    onSuccess: (updated) => {
+      qc.setQueryData(["settings"], updated);
+      setBotToken("");
+      setClearBotToken(false);
+      setErrorMsg("");
+      setSavedMsg("Telegram Bot 设置已加密保存并立即热重载长轮询状态");
+      setTimeout(() => setSavedMsg(""), 3000);
+      void qc.invalidateQueries({ queryKey: ["telegram-status"] });
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
+  const testMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.POST("/api/v1/telegram/test", {
+        body: {
+          ...(botToken.trim() ? { bot_token: botToken.trim() } : {}),
+          ...(apiBaseURL.trim() ? { api_base_url: apiBaseURL.trim() } : {}),
+        },
+      });
+      if (error || !data) throw error ?? new Error("测试 Telegram Bot 连通失败");
+      return data;
+    },
+    onSuccess: (res) => {
+      if (res.ok) {
+        setTestNotice({
+          ok: true,
+          text: `连通正常 · @${res.bot_username || res.first_name || res.bot_id} · ${res.latency_ms} ms`,
+        });
+      } else {
+        setTestNotice({
+          ok: false,
+          text: `连通失败：${res.error || "无法访问 Telegram Bot API（请检查出站代理与 Bot Token）"}`,
+        });
+      }
+    },
+    onError: (err) => setTestNotice({ ok: false, text: extractErrorDetail(err) }),
+  });
+
+  const status = statusQuery.data;
+
+  return (
+    <div className="space-y-5">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          saveMutation.mutate();
+        }}
+        className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-medium">Telegram Bot 进程内出站代理长轮询</h2>
+            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+              通过出站代理（<code className="font-mono">telegram</code> 分项或默认代理）长轮询，无需公网 Webhook。
+              转发带链接的消息自动入库到 Inbox（附带文字存为笔记）并附 AI 推荐一键归档按钮；纯文本不入库。
+            </p>
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+            />
+            启用 Telegram Bot
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <div className="mb-1 flex items-center justify-between">
+              <label htmlFor="tg-bot-token" className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                Bot Token（来自 @BotFather · AES-256-GCM 加密存库）
+              </label>
+              {tg.bot_token_set && (
+                <span className="text-[10px] text-emerald-600 dark:text-emerald-400">已配置 Token</span>
+              )}
+            </div>
+            <input
+              id="tg-bot-token"
+              type="password"
+              value={botToken}
+              onChange={(e) => setBotToken(e.target.value)}
+              placeholder={tg.bot_token_set ? "留空保持现有 Bot Token 不变" : "123456789:AAH..."}
+              className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+            />
+            {tg.bot_token_set && (
+              <label className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-zinc-400">
+                <input
+                  type="checkbox"
+                  checked={clearBotToken}
+                  onChange={(e) => setClearBotToken(e.target.checked)}
+                />
+                清除已存 Bot Token
+              </label>
+            )}
+          </div>
+
+          <div className="sm:col-span-2">
+            <label htmlFor="tg-allowed-chats" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+              允许的 Chat ID 白名单（必填，逗号分隔；默认严格拒绝未授权会话）
+            </label>
+            <input
+              id="tg-allowed-chats"
+              type="text"
+              value={allowedChatsText}
+              onChange={(e) => setAllowedChatsText(e.target.value)}
+              placeholder="例如 123456789（可通过 @userinfobot 获取自己的数字 ID）"
+              className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="tg-poll-timeout" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+              长轮询超时（秒，5–50）
+            </label>
+            <input
+              id="tg-poll-timeout"
+              type="number"
+              min={5}
+              max={50}
+              value={pollTimeout}
+              onChange={(e) => setPollTimeout(Number(e.target.value))}
+              className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs tabular-nums outline-none focus:border-zinc-500 dark:border-zinc-800"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="tg-api-base" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+              自定义 Bot API 地址（可选，留空走官方）
+            </label>
+            <input
+              id="tg-api-base"
+              type="url"
+              value={apiBaseURL}
+              onChange={(e) => setAPIBaseURL(e.target.value)}
+              placeholder="https://api.telegram.org"
+              className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+            />
+          </div>
+        </div>
+
+        <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+          <input
+            type="checkbox"
+            checked={aiRecommendEnabled}
+            onChange={(e) => setAIRecommendEnabled(e.target.checked)}
+          />
+          入库回复附带 AI 推荐的非隐私文件夹与正式标签一键归档按钮（AI 不可用时自动降级为快捷文件夹按钮）
+        </label>
+
+        {testNotice && (
+          <p
+            className={`text-xs ${
+              testNotice.ok
+                ? "text-emerald-600 dark:text-emerald-400"
+                : "text-red-600 dark:text-red-400"
+            }`}
+          >
+            {testNotice.text}
+          </p>
+        )}
+        {errorMsg && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{errorMsg}</p>}
+        {savedMsg && <p className="text-xs text-emerald-600 dark:text-emerald-400">{savedMsg}</p>}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button
+            type="button"
+            disabled={testMutation.isPending}
+            onClick={() => testMutation.mutate()}
+            className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          >
+            {testMutation.isPending ? "测试中…" : "测试 Bot 连通"}
+          </button>
+
+          <button
+            type="submit"
+            disabled={saveMutation.isPending}
+            className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          >
+            {saveMutation.isPending ? "保存中…" : "保存 Telegram 设置"}
+          </button>
+        </div>
+      </form>
+
+      <section className="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-medium">实时长轮询运行状态</h3>
+          <span
+            className={`rounded-md border px-2 py-0.5 font-mono text-[11px] ${
+              status?.running
+                ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                : status?.enabled
+                  ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                  : "border-zinc-200 bg-zinc-50 text-zinc-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-400"
+            }`}
+          >
+            {status?.running
+              ? `运行中${status.bot_username ? ` · @${status.bot_username}` : ""}`
+              : status?.enabled
+                ? "重试中 / 待连接"
+                : "未启用"}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+            <div className="text-[11px] text-zinc-500">已处理消息</div>
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+              {status?.messages_processed ?? 0}
+            </div>
+          </div>
+          <div className="rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+            <div className="text-[11px] text-zinc-500">已入库链接</div>
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+              {status?.items_saved ?? 0}
+            </div>
+          </div>
+          <div className="rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+            <div className="text-[11px] text-zinc-500">内联按钮归档</div>
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+              {status?.items_archived ?? 0}
+            </div>
+          </div>
+          <div className="rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+            <div className="text-[11px] text-zinc-500">最近轮询</div>
+            <div className="mt-1 font-mono text-xs tabular-nums text-zinc-700 dark:text-zinc-300">
+              {status?.last_poll_at ? formatDateTime(status.last_poll_at) : "—"}
+            </div>
+          </div>
+        </div>
+
+        {status?.last_error && (
+          <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 font-mono text-[11px] text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+            最近错误：{status.last_error}
+          </p>
+        )}
+      </section>
+    </div>
+  );
+}
+
 function ExportRestoreSection() {
   const qc = useQueryClient();
   const [restoreJson, setRestoreJson] = useState("");
@@ -1703,6 +2017,7 @@ export function SettingsPage({
     initialTab === "proxy" ||
     initialTab === "webdav" ||
     initialTab === "ai" ||
+    initialTab === "telegram" ||
     initialTab === "backup" ||
     initialTab === "preferences"
       ? initialTab
@@ -1714,6 +2029,7 @@ export function SettingsPage({
     { id: "proxy", label: "出站代理", icon: Globe },
     { id: "webdav", label: "坚果云 WebDAV", icon: Cloud },
     { id: "ai", label: "AI 推荐与摘要", icon: Sparkles },
+    { id: "telegram", label: "Telegram Bot", icon: Send },
     { id: "backup", label: "导出与恢复", icon: HardDrive },
     { id: "preferences", label: "外观与 Guide", icon: BookOpen },
   ];
@@ -1773,6 +2089,12 @@ export function SettingsPage({
                 <AISection key={JSON.stringify(settings.ai)} settings={settings} />
               ) : (
                 <p className="py-12 text-center text-xs text-zinc-400">正在加载 AI 设置…</p>
+              ))}
+            {tab === "telegram" &&
+              (settings ? (
+                <TelegramSection settings={settings} />
+              ) : (
+                <p className="py-12 text-center text-xs text-zinc-400">正在加载 Telegram 设置…</p>
               ))}
             {tab === "backup" && <ExportRestoreSection />}
             {tab === "preferences" &&

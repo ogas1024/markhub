@@ -17,12 +17,16 @@ import (
 
 	"github.com/ogas1024/markhub/internal/adapter/bilibili"
 	"github.com/ogas1024/markhub/internal/adapter/crypto"
+	"github.com/ogas1024/markhub/internal/adapter/forum"
 	ghadapter "github.com/ogas1024/markhub/internal/adapter/github"
 	"github.com/ogas1024/markhub/internal/adapter/llm"
 	"github.com/ogas1024/markhub/internal/adapter/proxyhttp"
 	"github.com/ogas1024/markhub/internal/adapter/raindrop"
+	"github.com/ogas1024/markhub/internal/adapter/telegram"
 	"github.com/ogas1024/markhub/internal/adapter/thumbnail"
 	"github.com/ogas1024/markhub/internal/adapter/webdav"
+	"github.com/ogas1024/markhub/internal/adapter/ximport"
+	"github.com/ogas1024/markhub/internal/adapter/youtube"
 	"github.com/ogas1024/markhub/internal/core"
 	"github.com/ogas1024/markhub/internal/domain"
 	"github.com/ogas1024/markhub/internal/store"
@@ -127,6 +131,12 @@ func runServe(args []string) error {
 	})
 	defer llmHTTP.CloseIdleConnections()
 
+	telegramHTTP := proxyhttp.New(proxyhttp.Options{
+		ConfigProvider: st.GetProxyConfig,
+		Timeout:        65 * time.Second,
+	})
+	defer telegramHTTP.CloseIdleConnections()
+
 	thumbSvc, err := thumbnail.New(thumbnail.Options{
 		Dir:  filepath.Join(*dataDir, "thumbnails"),
 		HTTP: outboundHTTP,
@@ -164,17 +174,28 @@ func runServe(args []string) error {
 		Raindrop:         raindrop.New(raindrop.Options{HTTP: outboundHTTP}),
 		GitHub:           ghadapter.New(ghadapter.Options{HTTP: outboundHTTP}),
 		Bilibili:         bilibili.New(),
+		YouTube:          youtube.New(youtube.Options{HTTP: outboundHTTP}),
+		X:                ximport.New(),
+		Forum:            forum.New(forum.Options{HTTP: outboundHTTP}),
+	})
+	tgSvc := core.NewTelegram(st, core.TelegramOptions{
+		Cipher:  box,
+		Client:  telegram.New(telegram.Options{HTTP: telegramHTTP}),
+		Library: lib,
+		AI:      aiSvc,
+		Logger:  logger,
 	})
 	structSvc := core.NewStructure(st, core.StructureOptions{})
 	startPageSvc := core.NewStartPage(st, core.StartPageOptions{
 		SmartLists: lib,
 	})
 	backupSvc := core.NewBackup(st, core.BackupOptions{
-		Cipher:    box,
-		WebDAV:    webdav.New(webdav.Options{HTTP: webdavHTTP}),
-		Jobs:      jobWorker,
-		Scheduler: jobWorker,
-		AIResumer: aiSvc,
+		Cipher:           box,
+		WebDAV:           webdav.New(webdav.Options{HTTP: webdavHTTP}),
+		Jobs:             jobWorker,
+		Scheduler:        jobWorker,
+		AIResumer:        aiSvc,
+		TelegramReloader: tgSvc,
 	})
 
 	jobWorker.Register(domain.JobKindFetchThumbnail, func(jobCtx context.Context, job domain.Job) (string, error) {
@@ -188,6 +209,9 @@ func runServe(args []string) error {
 		domain.JobKindImportRaindrop,
 		domain.JobKindImportGitHub,
 		domain.JobKindImportBilibili,
+		domain.JobKindImportYouTube,
+		domain.JobKindImportX,
+		domain.JobKindImportForum,
 	} {
 		jobWorker.Register(importKind, imp.ProcessImportJob)
 	}
@@ -199,6 +223,9 @@ func runServe(args []string) error {
 	})
 	if err := jobWorker.Start(ctx); err != nil {
 		return fmt.Errorf("start background worker: %w", err)
+	}
+	if err := tgSvc.Start(ctx); err != nil {
+		return fmt.Errorf("start telegram bot runner: %w", err)
 	}
 
 	initUser := os.Getenv("MARKHUB_INIT_USER")
@@ -227,6 +254,7 @@ func runServe(args []string) error {
 		Structure:    structSvc,
 		Backup:       backupSvc,
 		AI:           aiSvc,
+		Telegram:     tgSvc,
 		StartPage:    startPageSvc,
 		MCPHandler:   mcpHandler,
 	})
@@ -255,11 +283,13 @@ func runServe(args []string) error {
 		shutCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		httpErr := httpSrv.Shutdown(shutCtx)
+		tgErr := tgSvc.Stop(shutCtx)
 		workerErr := jobWorker.Stop(shutCtx)
-		return errors.Join(httpErr, workerErr)
+		return errors.Join(httpErr, tgErr, workerErr)
 	case err := <-errCh:
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		_ = tgSvc.Stop(shutCtx)
 		_ = jobWorker.Stop(shutCtx)
 		return err
 	}

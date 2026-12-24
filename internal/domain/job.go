@@ -30,6 +30,12 @@ const (
 	JobKindImportGitHub = "import_github"
 	// JobKindImportBilibili executes an idempotent Bilibili unified JSON import.
 	JobKindImportBilibili = "import_bilibili"
+	// JobKindImportYouTube executes an idempotent YouTube OAuth / Takeout CSV / extension JSON import.
+	JobKindImportYouTube = "import_youtube"
+	// JobKindImportX executes an idempotent client-extracted X / Twitter JSON import.
+	JobKindImportX = "import_x"
+	// JobKindImportForum executes an idempotent Discourse (Linux.DO) / Reddit / NodeSeek / NGA forum import.
+	JobKindImportForum = "import_forum"
 	// JobKindBackupWebDAV executes an online SQLite + full JSON backup archive upload and retention prune via WebDAV.
 	JobKindBackupWebDAV = "backup_webdav" //nolint:gosec // Job kind identifier, not a credential.
 	// JobKindAIEnrich generates a Chinese purpose summary and retrieval keywords for an eligible non-private Item.
@@ -39,7 +45,8 @@ const (
 // IsImportJobKind reports whether kind is one of the supported platform import job kinds.
 func IsImportJobKind(kind string) bool {
 	switch kind {
-	case JobKindImportRaindrop, JobKindImportGitHub, JobKindImportBilibili:
+	case JobKindImportRaindrop, JobKindImportGitHub, JobKindImportBilibili,
+		JobKindImportYouTube, JobKindImportX, JobKindImportForum:
 		return true
 	default:
 		return false

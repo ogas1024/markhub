@@ -9,8 +9,10 @@ import type {
   BilibiliSyncState,
   CachedAIStatus,
   CachedFolder,
+  CollectedPageBatch,
   CreateItemResponse,
   ExtensionSettings,
+  ImportJobDTO,
   ItemDTO,
   LocalLookupResult,
   MeDTO,
@@ -31,8 +33,14 @@ export type ExtMessage =
   | { type: "START_BILIBILI_SYNC"; options: BilibiliSyncOptions }
   | { type: "CANCEL_BILIBILI_SYNC" }
   | { type: "GET_BILIBILI_SYNC_STATE" }
+  | {
+      type: "PUSH_COLLECTED_BATCH";
+      batch: CollectedPageBatch;
+      options: { preserveFolders: boolean; groupAsDraftTag: boolean; targetFolderId?: string };
+    }
   | { type: "OPEN_MARKHUB"; itemId?: string }
-  | { type: "GET_PAGE_META" };
+  | { type: "GET_PAGE_META" }
+  | { type: "COLLECT_PAGE_ITEMS" };
 
 export interface PopupBootstrapResponse {
   settings: ExtensionSettings;
@@ -83,6 +91,12 @@ export interface SimpleOkResponse {
 export interface BilibiliSyncActionResponse {
   ok: boolean;
   state: BilibiliSyncState;
+  error?: string;
+}
+
+export interface PushCollectedBatchResponse {
+  ok: boolean;
+  job?: ImportJobDTO;
   error?: string;
 }
 

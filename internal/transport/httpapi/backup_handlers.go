@@ -154,7 +154,7 @@ type RestoreFullOutput struct {
 
 type ProxyConfigDTO struct {
 	DefaultURL string            `json:"default_url,omitempty" doc:"Fallback outbound proxy URL (http/https/socks5/socks5h or direct)."`
-	Scopes     map[string]string `json:"scopes,omitempty" doc:"Per-scope proxy overrides (keys: default, thumbnail, github, raindrop, ai, webdav, short_link, telegram)."`
+	Scopes     map[string]string `json:"scopes,omitempty" doc:"Per-scope proxy overrides (keys: default, thumbnail, github, raindrop, ai, webdav, short_link, telegram, youtube, forum)."`
 	NoProxy    []string          `json:"no_proxy,omitempty" doc:"Hostnames or domain suffixes that bypass outbound proxy."`
 }
 
@@ -227,10 +227,11 @@ type UpdateUIPrefsDTO struct {
 }
 
 type SettingsDTO struct {
-	Proxy  ProxyConfigDTO    `json:"proxy"`
-	WebDAV WebDAVSettingsDTO `json:"webdav"`
-	AI     AISettingsDTO     `json:"ai"`
-	UI     UIPrefsDTO        `json:"ui"`
+	Proxy    ProxyConfigDTO      `json:"proxy"`
+	WebDAV   WebDAVSettingsDTO   `json:"webdav"`
+	AI       AISettingsDTO       `json:"ai"`
+	Telegram TelegramSettingsDTO `json:"telegram"`
+	UI       UIPrefsDTO          `json:"ui"`
 }
 
 type SettingsOutput struct {
@@ -239,10 +240,11 @@ type SettingsOutput struct {
 
 type UpdateSettingsInput struct {
 	Body struct {
-		Proxy  *ProxyConfigDTO          `json:"proxy,omitempty"`
-		WebDAV *UpdateWebDAVSettingsDTO `json:"webdav,omitempty"`
-		AI     *UpdateAISettingsDTO     `json:"ai,omitempty"`
-		UI     *UpdateUIPrefsDTO        `json:"ui,omitempty"`
+		Proxy    *ProxyConfigDTO            `json:"proxy,omitempty"`
+		WebDAV   *UpdateWebDAVSettingsDTO   `json:"webdav,omitempty"`
+		AI       *UpdateAISettingsDTO       `json:"ai,omitempty"`
+		Telegram *UpdateTelegramSettingsDTO `json:"telegram,omitempty"`
+		UI       *UpdateUIPrefsDTO          `json:"ui,omitempty"`
 	}
 }
 
@@ -432,6 +434,9 @@ func (s *Server) registerBackupRoutes() {
 		if in.Body.AI != nil {
 			coreIn.AI = fromUpdateAISettingsDTO(in.Body.AI)
 		}
+		if in.Body.Telegram != nil {
+			coreIn.Telegram = fromUpdateTelegramSettingsDTO(in.Body.Telegram)
+		}
 		if in.Body.UI != nil {
 			u := domain.UIPrefs{
 				Language:   in.Body.UI.Language,
@@ -538,6 +543,7 @@ func toSettingsDTO(s domain.AppSettings) SettingsDTO {
 			PromptVersion: s.AI.PromptVersion,
 			Configured:    s.AI.Configured,
 		},
+		Telegram: toTelegramSettingsDTO(s.Telegram),
 		UI: UIPrefsDTO{
 			Language:   s.UI.Language,
 			TagDisplay: s.UI.TagDisplay,

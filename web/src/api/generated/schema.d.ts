@@ -415,6 +415,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/imports/forum": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an idempotent forum import (Discourse / Linux.DO API or bookmarks.json, Reddit Saved API/JSON/CSV, NodeSeek / NGA JSON) */
+        post: operations["importForum"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/imports/github": {
         parameters: {
             query?: never;
@@ -477,6 +494,40 @@ export interface paths {
         put?: never;
         /** Start an idempotent Raindrop import from official API Token or HTML/CSV/JSON export file */
         post: operations["importRaindrop"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/x": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an idempotent client-extracted X / Twitter JSON import (twitter-web-exporter or extension push; cookies never touch server) */
+        post: operations["importX"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/imports/youtube": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start an idempotent YouTube import via OAuth Data API v3, Google Takeout CSV, or client/extension Watch Later JSON */
+        post: operations["importYouTube"];
         delete?: never;
         options?: never;
         head?: never;
@@ -931,6 +982,40 @@ export interface paths {
         put?: never;
         /** Merge a Tag into a target Tag, migrating Items, optional aliases, and SmartList ID references */
         post: operations["mergeTag"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/telegram/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read secret-free live runtime status of the in-process Telegram Bot long-polling runner (Web session only) */
+        get: operations["getTelegramStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/telegram/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Probe Telegram Bot getMe connectivity through configured ScopeTelegram outbound proxy (Web session only) */
+        post: operations["testTelegramConnection"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1820,6 +1905,42 @@ export interface components {
             title?: string;
             url?: string;
         };
+        ImportForumInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ImportForumInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Reddit OAuth access token for /user/{name}/saved API mode (encrypted while queued; scrubbed after completion). */
+            access_token?: string;
+            /** @description Optional Discourse Api-Key (encrypted while queued; scrubbed after completion). */
+            api_key?: string;
+            /** @description Discourse site URL (defaults to https://linux.do). */
+            base_url?: string;
+            /** @description Raw Discourse JSON, Reddit JSON/CSV, or generic forum JSON export. */
+            content?: string;
+            /** @description Structured JSON object/array pushed from browser extension. */
+            data?: unknown;
+            draft_tag_prefix?: string;
+            /**
+             * @description Forum dialect: discourse (Linux.DO), reddit, or json (NodeSeek/NGA/generic). Auto-detected when omitted.
+             * @enum {string}
+             */
+            forum_type?: "discourse" | "reddit" | "json";
+            /** @description Optionally convert category/subreddit/board names into one-shot Draft Tags. */
+            group_as_draft_tag?: boolean;
+            /**
+             * @description Import mode: api (Discourse/Linux.DO or Reddit API) or file (Discourse bookmarks.json, Reddit Listing JSON/GDPR CSV, NodeSeek/NGA JSON).
+             * @enum {string}
+             */
+            mode?: "api" | "file";
+            preserve_folders?: boolean;
+            skip_thumbnails?: boolean;
+            target_folder_id?: string;
+            /** @description Discourse or Reddit username for API mode. */
+            username?: string;
+        };
         ImportGitHubInputBody: {
             /**
              * Format: uri
@@ -1852,13 +1973,13 @@ export interface components {
             created_at: string;
             id: string;
             /** @enum {string} */
-            kind: "import_raindrop" | "import_github" | "import_bilibili";
+            kind: "import_raindrop" | "import_github" | "import_bilibili" | "import_youtube" | "import_x" | "import_forum";
             last_error?: string;
             /** Format: int64 */
             max_attempts: number;
             report: components["schemas"]["ImportReportDTO"];
             /** @enum {string} */
-            source: "raindrop" | "github" | "bilibili";
+            source: "raindrop" | "github" | "bilibili" | "youtube" | "x" | "forum";
             /** @enum {string} */
             status: "queued" | "running" | "done" | "failed";
             /** Format: date-time */
@@ -1915,7 +2036,7 @@ export interface components {
             /** Format: int64 */
             skipped: number;
             /** @enum {string} */
-            source: "raindrop" | "github" | "bilibili";
+            source: "raindrop" | "github" | "bilibili" | "youtube" | "x" | "forum";
             /** Format: int64 */
             thumbnails_queued: number;
             /** Format: int64 */
@@ -1924,6 +2045,58 @@ export interface components {
             total: number;
             /** Format: int64 */
             updated: number;
+        };
+        ImportXInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ImportXInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Raw twitter-web-exporter JSON or MarkHub extension X push JSON string. */
+            content?: string;
+            /** @description Structured JSON object/array from twitter-web-exporter or browser extension. */
+            data?: unknown;
+            draft_tag_prefix?: string;
+            /** @description Optionally convert X bookmark folders into one-shot Draft Tags. */
+            group_as_draft_tag?: boolean;
+            preserve_folders?: boolean;
+            skip_thumbnails?: boolean;
+            target_folder_id?: string;
+        };
+        ImportYouTubeInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ImportYouTubeInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description YouTube OAuth 2.0 access token (AES-256-GCM encrypted while queued; scrubbed upon completion). */
+            access_token?: string;
+            /** @description Raw Google Takeout CSV or client JSON string. */
+            content?: string;
+            /** @description Structured JSON object/array pushed by the Zen/Firefox extension (e.g. Watch Later). */
+            data?: unknown;
+            draft_tag_prefix?: string;
+            /** @description OAuth mode: batch fetch video duration, description, and tags. Defaults to true. */
+            enrich_videos?: boolean;
+            group_as_draft_tag?: boolean;
+            /** @description OAuth mode: import Liked Videos (LL, up to 5000 cap). Defaults to true. */
+            include_liked?: boolean;
+            /** @description OAuth mode: import user playlists. Defaults to true. */
+            include_playlists?: boolean;
+            /** @description OAuth mode: import subscribed channels as kind=account. Defaults to true. */
+            include_subscriptions?: boolean;
+            /**
+             * @description Import mode: oauth (YouTube Data API v3), takeout (Google Takeout CSV), or json (client/extension Watch Later push). Auto-inferred when omitted.
+             * @enum {string}
+             */
+            mode?: "oauth" | "takeout" | "json";
+            /** @description Optional fallback playlist/group name for Takeout CSV or flat JSON. */
+            playlist_name?: string;
+            preserve_folders?: boolean;
+            skip_thumbnails?: boolean;
+            target_folder_id?: string;
         };
         IngestItemInputBody: {
             /**
@@ -2349,7 +2522,7 @@ export interface components {
             default_url?: string;
             /** @description Hostnames or domain suffixes that bypass outbound proxy. */
             no_proxy?: string[] | null;
-            /** @description Per-scope proxy overrides (keys: default, thumbnail, github, raindrop, ai, webdav, short_link, telegram). */
+            /** @description Per-scope proxy overrides (keys: default, thumbnail, github, raindrop, ai, webdav, short_link, telegram, youtube, forum). */
             scopes?: {
                 [key: string]: string;
             };
@@ -2448,6 +2621,7 @@ export interface components {
             readonly $schema?: string;
             ai: components["schemas"]["AISettingsDTO"];
             proxy: components["schemas"]["ProxyConfigDTO"];
+            telegram: components["schemas"]["TelegramSettingsDTO"];
             ui: components["schemas"]["UIPrefsDTO"];
             webdav: components["schemas"]["WebDAVSettingsDTO"];
         };
@@ -2739,6 +2913,77 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        TelegramSettingsDTO: {
+            /** @description Attach AI-recommended non-private folder inline archive button on saved links. */
+            ai_recommend_enabled: boolean;
+            /** @description Allowlisted Telegram chat/user IDs authorized to interact with this private bot. */
+            allowed_chat_ids: number[] | null;
+            /** @description Optional custom Telegram Bot API base URL (defaults to https://api.telegram.org). */
+            api_base_url?: string;
+            /** @description Indicates whether a Telegram Bot token is stored (plaintext token is never returned). */
+            bot_token_set: boolean;
+            configured: boolean;
+            enabled: boolean;
+            /**
+             * Format: int64
+             * @description Long-polling timeout per getUpdates request (5-50 seconds).
+             */
+            poll_timeout_seconds: number;
+        };
+        TelegramStatusDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/TelegramStatusDTO.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            allowed_chat_count: number;
+            /** Format: int64 */
+            bot_id?: number;
+            bot_username?: string;
+            configured: boolean;
+            enabled: boolean;
+            /** Format: int64 */
+            items_archived: number;
+            /** Format: int64 */
+            items_saved: number;
+            last_error?: string;
+            /** Format: date-time */
+            last_message_at?: string;
+            /** Format: date-time */
+            last_poll_at?: string;
+            /** Format: int64 */
+            messages_processed: number;
+            running: boolean;
+        };
+        TelegramTestConnectionInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/TelegramTestConnectionInputBody.json
+             */
+            readonly $schema?: string;
+            api_base_url?: string;
+            /** @description Optional unsaved bot token override to test before saving. */
+            bot_token?: string;
+        };
+        TelegramTestConnectionOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/TelegramTestConnectionOutputBody.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            bot_id?: number;
+            bot_username?: string;
+            error?: string;
+            first_name?: string;
+            /** Format: int64 */
+            latency_ms: number;
+            ok: boolean;
+        };
         TextRangeDTO: {
             /**
              * Format: int64
@@ -2848,6 +3093,7 @@ export interface components {
             readonly $schema?: string;
             ai?: components["schemas"]["UpdateAISettingsDTO"];
             proxy?: components["schemas"]["ProxyConfigDTO"];
+            telegram?: components["schemas"]["UpdateTelegramSettingsDTO"];
             ui?: components["schemas"]["UpdateUIPrefsDTO"];
             webdav?: components["schemas"]["UpdateWebDAVSettingsDTO"];
         };
@@ -2886,6 +3132,18 @@ export interface components {
             parent_id?: string | null;
             /** @enum {string} */
             status?: "formal" | "draft";
+        };
+        UpdateTelegramSettingsDTO: {
+            ai_recommend_enabled?: boolean;
+            allowed_chat_ids?: number[];
+            api_base_url?: string;
+            /** @description Optional Telegram Bot token from @BotFather. Omit or leave empty to keep stored token. */
+            bot_token?: string;
+            /** @description Set true to clear the stored Telegram Bot token. */
+            clear_bot_token?: boolean;
+            enabled?: boolean;
+            /** Format: int64 */
+            poll_timeout_seconds?: number;
         };
         UpdateUIPrefsDTO: {
             /** @enum {string} */
@@ -3857,6 +4115,39 @@ export interface operations {
             };
         };
     };
+    importForum: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportForumInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     importGitHub: {
         parameters: {
             query?: never;
@@ -3963,6 +4254,72 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["ImportRaindropInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    importX: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportXInputBody"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImportJobDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    importYouTube: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportYouTubeInputBody"];
             };
         };
         responses: {
@@ -5210,6 +5567,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TagDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getTelegramStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramStatusDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    testTelegramConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TelegramTestConnectionInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TelegramTestConnectionOutputBody"];
                 };
             };
             /** @description Error */

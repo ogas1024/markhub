@@ -18,7 +18,26 @@ import {
 } from "../../lib/format";
 import type { FolderTreeNodeDTO, ImportJobDTO } from "../../lib/types";
 
-type ImportTab = "raindrop" | "github" | "bilibili" | "tombstones";
+type ImportTab = "raindrop" | "github" | "bilibili" | "youtube" | "x" | "forum" | "tombstones";
+
+function importSourceLabel(source: ImportJobDTO["source"]): string {
+  switch (source) {
+    case "raindrop":
+      return "Raindrop";
+    case "github":
+      return "GitHub Stars";
+    case "bilibili":
+      return "B 站 JSON";
+    case "youtube":
+      return "YouTube";
+    case "x":
+      return "X / Twitter";
+    case "forum":
+      return "论坛导入";
+    default:
+      return source;
+  }
+}
 
 function ImportJobCard({ job }: { job: ImportJobDTO }) {
   const [showErrors, setShowErrors] = useState(false);
@@ -30,7 +49,7 @@ function ImportJobCard({ job }: { job: ImportJobDTO }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span className="font-medium text-zinc-900 dark:text-zinc-100">
-            {job.source === "raindrop" ? "Raindrop" : job.source === "github" ? "GitHub Stars" : "B 站 JSON"}
+            {importSourceLabel(job.source)}
           </span>
           <span
             className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
@@ -131,6 +150,39 @@ export function ImportsPage({ folderTree }: { folderTree: FolderTreeNodeDTO[] })
   const [biliPreserveFolders, setBiliPreserveFolders] = useState(false);
   const [biliGroupAsDraft, setBiliGroupAsDraft] = useState(true);
   const [biliTargetFolder, setBiliTargetFolder] = useState("");
+
+  // YouTube form state
+  const [ytMode, setYtMode] = useState<"oauth" | "takeout" | "json">("takeout");
+  const [ytAccessToken, setYtAccessToken] = useState("");
+  const [ytIncludePlaylists, setYtIncludePlaylists] = useState(true);
+  const [ytIncludeLiked, setYtIncludeLiked] = useState(true);
+  const [ytIncludeSubs, setYtIncludeSubs] = useState(true);
+  const [ytEnrichVideos, setYtEnrichVideos] = useState(true);
+  const [ytContent, setYtContent] = useState("");
+  const [ytFileName, setYtFileName] = useState("");
+  const [ytPlaylistName, setYtPlaylistName] = useState("");
+  const [ytPreserveFolders, setYtPreserveFolders] = useState(false);
+  const [ytGroupAsDraft, setYtGroupAsDraft] = useState(true);
+  const [ytTargetFolder, setYtTargetFolder] = useState("");
+
+  // X / Twitter form state
+  const [xJsonText, setXJsonText] = useState("");
+  const [xFileName, setXFileName] = useState("");
+  const [xPreserveFolders, setXPreserveFolders] = useState(false);
+  const [xGroupAsDraft, setXGroupAsDraft] = useState(true);
+  const [xTargetFolder, setXTargetFolder] = useState("");
+
+  // Forum (Linux.DO / Reddit / NodeSeek / NGA) form state
+  const [forumMode, setForumMode] = useState<"file" | "api">("file");
+  const [forumType, setForumType] = useState<"" | "discourse" | "reddit" | "json">("");
+  const [forumBaseURL, setForumBaseURL] = useState("https://linux.do");
+  const [forumUsername, setForumUsername] = useState("");
+  const [forumSecret, setForumSecret] = useState("");
+  const [forumContent, setForumContent] = useState("");
+  const [forumFileName, setForumFileName] = useState("");
+  const [forumPreserveFolders, setForumPreserveFolders] = useState(false);
+  const [forumGroupAsDraft, setForumGroupAsDraft] = useState(true);
+  const [forumTargetFolder, setForumTargetFolder] = useState("");
 
   // Tombstones filter
   const [tombPlatform, setTombPlatform] = useState("");
@@ -235,6 +287,90 @@ export function ImportsPage({ folderTree }: { folderTree: FolderTreeNodeDTO[] })
     onError: (err) => setErrorMsg(extractErrorDetail(err)),
   });
 
+  const youtubeMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.POST("/api/v1/imports/youtube", {
+        body: {
+          mode: ytMode,
+          ...(ytMode === "oauth"
+            ? {
+                access_token: ytAccessToken.trim(),
+                include_playlists: ytIncludePlaylists,
+                include_liked: ytIncludeLiked,
+                include_subscriptions: ytIncludeSubs,
+                enrich_videos: ytEnrichVideos,
+              }
+            : {
+                content: ytContent,
+                ...(ytPlaylistName.trim() ? { playlist_name: ytPlaylistName.trim() } : {}),
+              }),
+          preserve_folders: ytPreserveFolders,
+          group_as_draft_tag: ytGroupAsDraft,
+          ...(!ytPreserveFolders && ytTargetFolder ? { target_folder_id: ytTargetFolder } : {}),
+        },
+      });
+      if (error || !data) throw error ?? new Error("提交 YouTube 导入失败");
+      return data;
+    },
+    onSuccess: (job) => {
+      setYtAccessToken("");
+      onImportStarted(`YouTube 导入任务 ${job.id} 已加入队列，正在处理并入库。`);
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
+  const xMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.POST("/api/v1/imports/x", {
+        body: {
+          content: xJsonText,
+          preserve_folders: xPreserveFolders,
+          group_as_draft_tag: xGroupAsDraft,
+          ...(!xPreserveFolders && xTargetFolder ? { target_folder_id: xTargetFolder } : {}),
+        },
+      });
+      if (error || !data) throw error ?? new Error("提交 X JSON 导入失败");
+      return data;
+    },
+    onSuccess: (job) => {
+      onImportStarted(`X / Twitter 导入任务 ${job.id} 已加入队列，正在解析并入库。`);
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
+  const forumMutation = useMutation({
+    mutationFn: async () => {
+      const effectiveType = forumType || (forumMode === "api" ? "discourse" : undefined);
+      const { data, error } = await api.POST("/api/v1/imports/forum", {
+        body: {
+          mode: forumMode,
+          ...(effectiveType ? { forum_type: effectiveType } : {}),
+          ...(forumBaseURL.trim() ? { base_url: forumBaseURL.trim() } : {}),
+          ...(forumMode === "api"
+            ? {
+                username: forumUsername.trim(),
+                ...(effectiveType === "reddit"
+                  ? { access_token: forumSecret.trim() }
+                  : forumSecret.trim()
+                    ? { api_key: forumSecret.trim() }
+                    : {}),
+              }
+            : { content: forumContent }),
+          preserve_folders: forumPreserveFolders,
+          group_as_draft_tag: forumGroupAsDraft,
+          ...(!forumPreserveFolders && forumTargetFolder ? { target_folder_id: forumTargetFolder } : {}),
+        },
+      });
+      if (error || !data) throw error ?? new Error("提交论坛导入失败");
+      return data;
+    },
+    onSuccess: (job) => {
+      setForumSecret("");
+      onImportStarted(`论坛导入任务 ${job.id} 已加入队列，正在解析并入库。`);
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
   const deleteTombstoneMutation = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await api.DELETE("/api/v1/tombstones/{id}", {
@@ -316,6 +452,9 @@ export function ImportsPage({ folderTree }: { folderTree: FolderTreeNodeDTO[] })
                 { id: "raindrop", label: "Raindrop" },
                 { id: "github", label: "GitHub Stars" },
                 { id: "bilibili", label: "B 站 JSON" },
+                { id: "youtube", label: "YouTube" },
+                { id: "x", label: "X / Twitter" },
+                { id: "forum", label: "论坛（Linux.DO / Reddit）" },
                 { id: "tombstones", label: `墓碑列表 (${tombstonesQuery.data?.total ?? tombstones.length})` },
               ] as const
             ).map((item) => (
@@ -647,6 +786,418 @@ export function ImportsPage({ folderTree }: { folderTree: FolderTreeNodeDTO[] })
             </form>
           )}
 
+          {tab === "youtube" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                youtubeMutation.mutate();
+              }}
+              className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    { id: "takeout", label: "Google Takeout CSV" },
+                    { id: "oauth", label: "YouTube OAuth API" },
+                    { id: "json", label: "扩展 JSON（稍后再看）" },
+                  ] as const
+                ).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setYtMode(m.id)}
+                    className={`rounded-md px-3 py-1 text-xs ${
+                      ytMode === m.id
+                        ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                        : "border border-zinc-200 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300"
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {ytMode === "oauth" ? (
+                <div className="space-y-3">
+                  <div>
+                    <label htmlFor="yt-oauth-token" className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                      YouTube Data API v3 OAuth Access Token（走 youtube / 默认代理，用完立即擦除）
+                    </label>
+                    <input
+                      id="yt-oauth-token"
+                      type="password"
+                      required
+                      value={ytAccessToken}
+                      onChange={(e) => setYtAccessToken(e.target.value)}
+                      placeholder="ya29.a0...（仅需 youtube.readonly 权限）"
+                      className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+                    />
+                  </div>
+                  <div className="space-y-2 text-xs text-zinc-600 dark:text-zinc-400">
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={ytIncludePlaylists} onChange={(e) => setYtIncludePlaylists(e.target.checked)} />
+                      导入自建播放列表
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={ytIncludeLiked} onChange={(e) => setYtIncludeLiked(e.target.checked)} />
+                      导入「喜欢的视频」（LL 列表，YouTube 上限 5000 条）
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={ytIncludeSubs} onChange={(e) => setYtIncludeSubs(e.target.checked)} />
+                      导入订阅频道（入库为 <code className="font-mono">kind=account</code>）
+                    </label>
+                    <label className="flex items-center gap-2">
+                      <input type="checkbox" checked={ytEnrichVideos} onChange={(e) => setYtEnrichVideos(e.target.checked)} />
+                      批量补拉视频时长、频道简介与关键词标签
+                    </label>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                    {ytMode === "takeout"
+                      ? "支持 Google Takeout 导出的播放列表 / 喜欢 / 稍后再看 CSV 及订阅频道 CSV（自动识别表头并缓存缩略图）。"
+                      : "接收 Zen / Firefox 扩展在 YouTube「稍后再看」或播放列表页一键采集的 JSON（Cookie 不离浏览器）。"}
+                  </p>
+                  <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-4 py-4 text-xs text-zinc-500 transition hover:border-zinc-500 dark:border-zinc-700">
+                    <Upload className="h-4 w-4" />
+                    <span>{ytFileName || (ytMode === "takeout" ? "点击选择 Takeout .csv 文件" : "点击选择 YouTube .json 文件")}</span>
+                    <input
+                      type="file"
+                      accept={ytMode === "takeout" ? ".csv,text/csv" : ".json,application/json"}
+                      className="hidden"
+                      onChange={(e) =>
+                        handleFileRead(e, (text, name) => {
+                          setYtContent(text);
+                          setYtFileName(name);
+                        })
+                      }
+                    />
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={ytContent}
+                    onChange={(e) => setYtContent(e.target.value)}
+                    placeholder={ytMode === "takeout" ? "Video ID,Playlist Video Creation Timestamp\ndQw4w9WgXcQ,2026-01-01T00:00:00Z" : '{"playlists":[{"title":"Watch Later","items":[...]}]}'}
+                    className="w-full resize-y rounded-lg border border-zinc-200 bg-transparent px-3 py-2 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+                  />
+                  <div>
+                    <label htmlFor="yt-playlist-name" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                      默认分组 / 播放列表名（可选，留空自动识别）
+                    </label>
+                    <input
+                      id="yt-playlist-name"
+                      type="text"
+                      value={ytPlaylistName}
+                      onChange={(e) => setYtPlaylistName(e.target.value)}
+                      placeholder="如 Watch Later"
+                      className="w-full max-w-sm rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2 text-xs text-zinc-600 dark:text-zinc-400">
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={ytPreserveFolders} onChange={(e) => setYtPreserveFolders(e.target.checked)} />
+                  按播放列表名称自动创建文件夹
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={ytGroupAsDraft} onChange={(e) => setYtGroupAsDraft(e.target.checked)} />
+                  将播放列表名一次性转为草稿标签
+                </label>
+              </div>
+
+              {!ytPreserveFolders && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">目标文件夹（可选）</label>
+                  <select
+                    value={ytTargetFolder}
+                    onChange={(e) => setYtTargetFolder(e.target.value)}
+                    className="w-full max-w-sm rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-950"
+                  >
+                    <option value="">收件箱 (Inbox)</option>
+                    {folderOptions.map((f) => (
+                      <option key={f.id} value={f.id}>{f.path}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={
+                    youtubeMutation.isPending ||
+                    (ytMode === "oauth" ? !ytAccessToken.trim() : !ytContent.trim())
+                  }
+                  className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+                >
+                  {youtubeMutation.isPending ? "提交中…" : "开始 YouTube 导入"}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {tab === "x" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                xMutation.mutate();
+              }}
+              className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
+            >
+              <div className="flex items-start gap-2.5 rounded-lg border border-zinc-200 bg-zinc-50 p-3 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500" />
+                <div>
+                  <p className="font-medium text-zinc-800 dark:text-zinc-200">
+                    Cookie 永不上服务器 · 零 API 费用
+                  </p>
+                  <p className="mt-0.5">
+                    支持导入社区 <code className="font-mono">twitter-web-exporter</code> 导出的书签 / 喜欢 / 关注列表 JSON，
+                    或直接在 X 书签页通过 MarkHub Zen / Firefox 扩展「页内采集」一键推送。推文入库为 <code className="font-mono">kind=link</code>，关注账号入库为 <code className="font-mono">kind=account</code>。
+                  </p>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                  上传 twitter-web-exporter JSON 文件或粘贴内容
+                </label>
+                <label className="mb-2 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-4 py-4 text-xs text-zinc-500 transition hover:border-zinc-500 dark:border-zinc-700">
+                  <Upload className="h-4 w-4" />
+                  <span>{xFileName || "点击选择 X / Twitter 导出 .json 文件"}</span>
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    className="hidden"
+                    onChange={(e) =>
+                      handleFileRead(e, (text, name) => {
+                        setXJsonText(text);
+                        setXFileName(name);
+                      })
+                    }
+                  />
+                </label>
+                <textarea
+                  rows={5}
+                  value={xJsonText}
+                  onChange={(e) => setXJsonText(e.target.value)}
+                  placeholder='[{"id":"1899999999999999999","screen_name":"karpathy","full_text":"..."}]'
+                  className="w-full resize-y rounded-lg border border-zinc-200 bg-transparent px-3 py-2 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+                />
+              </div>
+
+              <div className="space-y-2 text-xs text-zinc-600 dark:text-zinc-400">
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={xPreserveFolders} onChange={(e) => setXPreserveFolders(e.target.checked)} />
+                  按 X 书签文件夹名自动创建文件夹
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={xGroupAsDraft} onChange={(e) => setXGroupAsDraft(e.target.checked)} />
+                  将书签文件夹名一次性转为草稿标签
+                </label>
+              </div>
+
+              {!xPreserveFolders && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">目标文件夹（可选）</label>
+                  <select
+                    value={xTargetFolder}
+                    onChange={(e) => setXTargetFolder(e.target.value)}
+                    className="w-full max-w-sm rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-950"
+                  >
+                    <option value="">收件箱 (Inbox)</option>
+                    {folderOptions.map((f) => (
+                      <option key={f.id} value={f.id}>{f.path}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={!xJsonText.trim() || xMutation.isPending}
+                  className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+                >
+                  {xMutation.isPending ? "提交中…" : "开始 X JSON 导入"}
+                </button>
+              </div>
+            </form>
+          )}
+
+          {tab === "forum" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                forumMutation.mutate();
+              }}
+              className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
+            >
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setForumMode("file")}
+                  className={`rounded-md px-3 py-1 text-xs ${
+                    forumMode === "file"
+                      ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                      : "border border-zinc-200 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300"
+                  }`}
+                >
+                  上传导出文件（Discourse / Reddit / NodeSeek / NGA）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setForumMode("api")}
+                  className={`rounded-md px-3 py-1 text-xs ${
+                    forumMode === "api"
+                      ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                      : "border border-zinc-200 text-zinc-600 dark:border-zinc-700 dark:text-zinc-300"
+                  }`}
+                >
+                  API 拉取（Linux.DO Discourse / Reddit Saved）
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="forum-type" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                    论坛类型
+                  </label>
+                  <select
+                    id="forum-type"
+                    value={forumType}
+                    onChange={(e) => setForumType(e.target.value as "" | "discourse" | "reddit" | "json")}
+                    className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-950"
+                  >
+                    {forumMode === "file" && <option value="">自动识别格式</option>}
+                    <option value="discourse">Discourse（Linux.DO 等）</option>
+                    <option value="reddit">Reddit Saved</option>
+                    {forumMode === "file" && <option value="json">NodeSeek / NGA / 通用论坛 JSON</option>}
+                  </select>
+                </div>
+
+                {(forumType === "" || forumType === "discourse") && (
+                  <div>
+                    <label htmlFor="forum-base-url" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                      Discourse 站点地址
+                    </label>
+                    <input
+                      id="forum-base-url"
+                      type="url"
+                      value={forumBaseURL}
+                      onChange={(e) => setForumBaseURL(e.target.value)}
+                      placeholder="https://linux.do"
+                      className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {forumMode === "api" ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="forum-username" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                      用户名
+                    </label>
+                    <input
+                      id="forum-username"
+                      type="text"
+                      required
+                      value={forumUsername}
+                      onChange={(e) => setForumUsername(e.target.value)}
+                      placeholder={forumType === "reddit" ? "Reddit 用户名" : "Linux.DO / Discourse 用户名"}
+                      className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="forum-secret" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                      {forumType === "reddit" ? "Reddit OAuth Access Token" : "Discourse API Key（如站点公开可留空）"}
+                    </label>
+                    <input
+                      id="forum-secret"
+                      type="password"
+                      required={forumType === "reddit"}
+                      value={forumSecret}
+                      onChange={(e) => setForumSecret(e.target.value)}
+                      placeholder="AES-256-GCM 加密排队，完成后立即擦除"
+                      className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <label className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                    上传 <code className="font-mono">bookmarks.json</code> / Reddit Listing JSON / GDPR CSV / 通用论坛 JSON
+                  </label>
+                  <label className="mb-2 flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-4 py-4 text-xs text-zinc-500 transition hover:border-zinc-500 dark:border-zinc-700">
+                    <Upload className="h-4 w-4" />
+                    <span>{forumFileName || "点击选择 .json 或 .csv 文件"}</span>
+                    <input
+                      type="file"
+                      accept=".json,.csv,application/json,text/csv"
+                      className="hidden"
+                      onChange={(e) =>
+                        handleFileRead(e, (text, name) => {
+                          setForumContent(text);
+                          setForumFileName(name);
+                        })
+                      }
+                    />
+                  </label>
+                  <textarea
+                    rows={4}
+                    value={forumContent}
+                    onChange={(e) => setForumContent(e.target.value)}
+                    placeholder='{"user_bookmark_list":{"bookmarks":[...]}} 或 {"items":[{"url":"https://www.nodeseek.com/post-1-1","title":"..."}]}'
+                    className="w-full resize-y rounded-lg border border-zinc-200 bg-transparent px-3 py-2 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+                  />
+                </div>
+              )}
+
+              <div className="space-y-2 text-xs text-zinc-600 dark:text-zinc-400">
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={forumPreserveFolders} onChange={(e) => setForumPreserveFolders(e.target.checked)} />
+                  按板块 / Subreddit 名称自动创建文件夹
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={forumGroupAsDraft} onChange={(e) => setForumGroupAsDraft(e.target.checked)} />
+                  将分类 / Subreddit / 板块名一次性转为草稿标签
+                </label>
+              </div>
+
+              {!forumPreserveFolders && (
+                <div>
+                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">目标文件夹（可选）</label>
+                  <select
+                    value={forumTargetFolder}
+                    onChange={(e) => setForumTargetFolder(e.target.value)}
+                    className="w-full max-w-sm rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-950"
+                  >
+                    <option value="">收件箱 (Inbox)</option>
+                    {folderOptions.map((f) => (
+                      <option key={f.id} value={f.id}>{f.path}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              <div className="flex justify-end">
+                <button
+                  type="submit"
+                  disabled={
+                    forumMutation.isPending ||
+                    (forumMode === "api" ? !forumUsername.trim() : !forumContent.trim())
+                  }
+                  className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+                >
+                  {forumMutation.isPending ? "提交中…" : "开始论坛导入"}
+                </button>
+              </div>
+            </form>
+          )}
+
           {tab === "tombstones" && (
             <div className="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -666,6 +1217,11 @@ export function ImportsPage({ folderTree }: { folderTree: FolderTreeNodeDTO[] })
                   <option value="github">GitHub</option>
                   <option value="bilibili">B 站</option>
                   <option value="youtube">YouTube</option>
+                  <option value="x">X</option>
+                  <option value="linuxdo">Linux.DO</option>
+                  <option value="nodeseek">NodeSeek</option>
+                  <option value="nga">NGA</option>
+                  <option value="reddit">Reddit</option>
                   <option value="web">网页</option>
                 </select>
               </div>

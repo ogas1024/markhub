@@ -152,7 +152,7 @@ export interface AIRecommendResponse {
 }
 
 export interface ImportReportDTO {
-  source: "raindrop" | "github" | "bilibili";
+  source: "raindrop" | "github" | "bilibili" | "youtube" | "x" | "forum";
   phase: "queued" | "fetching" | "importing" | "done" | "failed";
   total: number;
   processed: number;
@@ -169,8 +169,14 @@ export interface ImportReportDTO {
 
 export interface ImportJobDTO {
   id: string;
-  kind: "import_raindrop" | "import_github" | "import_bilibili";
-  source: "raindrop" | "github" | "bilibili";
+  kind:
+    | "import_raindrop"
+    | "import_github"
+    | "import_bilibili"
+    | "import_youtube"
+    | "import_x"
+    | "import_forum";
+  source: "raindrop" | "github" | "bilibili" | "youtube" | "x" | "forum";
   status: "queued" | "running" | "done" | "failed";
   attempts: number;
   max_attempts: number;
@@ -178,6 +184,17 @@ export interface ImportJobDTO {
   report: ImportReportDTO;
   created_at: string;
   updated_at: string;
+}
+
+export interface CollectedPageBatch {
+  supported: boolean;
+  source: "youtube" | "x" | "forum";
+  forumType?: "discourse" | "reddit" | "json";
+  baseUrl?: string;
+  label: string;
+  count: number;
+  hint: string;
+  payload: Record<string, unknown>;
 }
 
 // ---------- Local Cache Types ----------

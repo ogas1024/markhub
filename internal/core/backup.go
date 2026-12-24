@@ -75,27 +75,29 @@ type AIEnrichResumer interface {
 
 // BackupOptions configures Backup dependencies and deterministic test clocks.
 type BackupOptions struct {
-	Now          func() time.Time
-	CronLocation *time.Location
-	Cipher       SecretCipher
-	WebDAV       WebDAVClient
-	Jobs         BackupJobEnqueuer
-	Scheduler    ScheduleReloader
-	AIResumer    AIEnrichResumer
+	Now              func() time.Time
+	CronLocation     *time.Location
+	Cipher           SecretCipher
+	WebDAV           WebDAVClient
+	Jobs             BackupJobEnqueuer
+	Scheduler        ScheduleReloader
+	AIResumer        AIEnrichResumer
+	TelegramReloader TelegramReloader
 }
 
 // Backup is the deep core module owning versioned full export/restore (JSON/HTML/CSV),
 // online SQLite hot-backup archiving, Jianguoyun WebDAV upload/retention pruning,
-// and encrypted system settings (outbound proxy, WebDAV, AI, UI preferences).
+// and encrypted system settings (outbound proxy, WebDAV, AI, Telegram Bot, UI preferences).
 type Backup struct {
-	store     BackupStore
-	cipher    SecretCipher
-	webdav    WebDAVClient
-	jobs      BackupJobEnqueuer
-	scheduler ScheduleReloader
-	aiResumer AIEnrichResumer
-	now       func() time.Time
-	cronLoc   *time.Location
+	store            BackupStore
+	cipher           SecretCipher
+	webdav           WebDAVClient
+	jobs             BackupJobEnqueuer
+	scheduler        ScheduleReloader
+	aiResumer        AIEnrichResumer
+	telegramReloader TelegramReloader
+	now              func() time.Time
+	cronLoc          *time.Location
 }
 
 // NewBackup constructs a Backup core module over storage, crypto, WebDAV, and worker ports.
@@ -109,14 +111,15 @@ func NewBackup(store BackupStore, opts BackupOptions) *Backup {
 		loc = time.Local
 	}
 	return &Backup{
-		store:     store,
-		cipher:    opts.Cipher,
-		webdav:    opts.WebDAV,
-		jobs:      opts.Jobs,
-		scheduler: opts.Scheduler,
-		aiResumer: opts.AIResumer,
-		now:       nowFn,
-		cronLoc:   loc,
+		store:            store,
+		cipher:           opts.Cipher,
+		webdav:           opts.WebDAV,
+		jobs:             opts.Jobs,
+		scheduler:        opts.Scheduler,
+		aiResumer:        opts.AIResumer,
+		telegramReloader: opts.TelegramReloader,
+		now:              nowFn,
+		cronLoc:          loc,
 	}
 }
 
@@ -137,10 +140,11 @@ type UpdateWebDAVSettingsInput struct {
 
 // UpdateSettingsInput selectively updates one or more application setting sections.
 type UpdateSettingsInput struct {
-	Proxy  *domain.ProxyConfig
-	WebDAV *UpdateWebDAVSettingsInput
-	AI     *UpdateAISettingsInput
-	UI     *domain.UIPrefs
+	Proxy    *domain.ProxyConfig
+	WebDAV   *UpdateWebDAVSettingsInput
+	AI       *UpdateAISettingsInput
+	Telegram *UpdateTelegramSettingsInput
+	UI       *domain.UIPrefs
 }
 
 type encryptedSettingEnvelope struct {
@@ -149,7 +153,7 @@ type encryptedSettingEnvelope struct {
 }
 
 // GetSettings returns the masked application settings (Web Session only).
-// Stored WebDAV passwords and AI API keys are never returned; only boolean *_set flags are exposed.
+// Stored WebDAV passwords, AI API keys, and Telegram Bot tokens are never returned; only boolean *_set flags are exposed.
 func (b *Backup) GetSettings(ctx context.Context, principal domain.Principal) (domain.AppSettings, error) {
 	if !principal.IsWebSession() {
 		return domain.AppSettings{}, domain.ErrForbidden
@@ -166,31 +170,37 @@ func (b *Backup) GetSettings(ctx context.Context, principal domain.Principal) (d
 	if err != nil {
 		return domain.AppSettings{}, err
 	}
+	tgCfg, err := loadTelegramConfig(ctx, b.store, b.cipher)
+	if err != nil {
+		return domain.AppSettings{}, err
+	}
 	uiPrefs, err := b.loadUIPrefs(ctx)
 	if err != nil {
 		return domain.AppSettings{}, err
 	}
 	return domain.AppSettings{
-		Proxy:  proxyCfg,
-		WebDAV: b.maskWebDAVConfig(davCfg),
-		AI:     maskAIConfig(aiCfg),
-		UI:     uiPrefs,
+		Proxy:    proxyCfg,
+		WebDAV:   b.maskWebDAVConfig(davCfg),
+		AI:       maskAIConfig(aiCfg),
+		Telegram: maskTelegramConfig(tgCfg),
+		UI:       uiPrefs,
 	}, nil
 }
 
 // UpdateSettings validates and persists system settings (Web Session only).
-// WebDAV credentials and AI API keys are encrypted at rest using AES-256-GCM (MARKHUB_SECRET_KEY).
+// WebDAV credentials, AI API keys, and Telegram Bot tokens are encrypted at rest using AES-256-GCM (MARKHUB_SECRET_KEY).
 func (b *Backup) UpdateSettings(ctx context.Context, principal domain.Principal, in UpdateSettingsInput) (domain.AppSettings, error) {
 	if !principal.IsWebSession() {
 		return domain.AppSettings{}, domain.ErrForbidden
 	}
-	if in.Proxy == nil && in.WebDAV == nil && in.AI == nil && in.UI == nil {
-		return domain.AppSettings{}, fmt.Errorf("%w: at least one settings section (proxy, webdav, ai, ui) must be provided", domain.ErrInvalidInput)
+	if in.Proxy == nil && in.WebDAV == nil && in.AI == nil && in.Telegram == nil && in.UI == nil {
+		return domain.AppSettings{}, fmt.Errorf("%w: at least one settings section (proxy, webdav, ai, telegram, ui) must be provided", domain.ErrInvalidInput)
 	}
 
 	now := b.now().UTC()
 	reloadSchedule := false
 	resumedAIEnrich := false
+	reloadTelegram := false
 
 	if in.Proxy != nil {
 		normalized, err := validateAndNormalizeProxyConfig(*in.Proxy)
@@ -204,6 +214,7 @@ func (b *Backup) UpdateSettings(ctx context.Context, principal domain.Principal,
 		if err := b.store.UpsertAppSettingRaw(ctx, proxyConfigSettingKey, string(raw), now); err != nil {
 			return domain.AppSettings{}, err
 		}
+		reloadTelegram = true
 	}
 
 	if in.WebDAV != nil {
@@ -238,6 +249,21 @@ func (b *Backup) UpdateSettings(ctx context.Context, principal domain.Principal,
 		}
 	}
 
+	if in.Telegram != nil {
+		existingTG, err := loadTelegramConfig(ctx, b.store, b.cipher)
+		if err != nil {
+			return domain.AppSettings{}, err
+		}
+		nextTG, err := validateAndMergeTelegramConfig(existingTG, *in.Telegram)
+		if err != nil {
+			return domain.AppSettings{}, err
+		}
+		if err := saveTelegramConfig(ctx, b.store, b.cipher, nextTG, now); err != nil {
+			return domain.AppSettings{}, err
+		}
+		reloadTelegram = true
+	}
+
 	if in.UI != nil {
 		existingUI, err := b.loadUIPrefs(ctx)
 		if err != nil {
@@ -261,6 +287,9 @@ func (b *Backup) UpdateSettings(ctx context.Context, principal domain.Principal,
 	}
 	if resumedAIEnrich && b.aiResumer != nil {
 		_ = b.aiResumer.OnAIEnrichResumed(ctx)
+	}
+	if reloadTelegram && b.telegramReloader != nil {
+		b.telegramReloader.Reload()
 	}
 
 	return b.GetSettings(ctx, principal)
