@@ -9,16 +9,19 @@
 
 ### 首要任务（默认执行）
 
-- **#1 `S5b`（Issue `#9`）** — 克制优雅的 React Web 主工作台、Plan 预览与设置页
-  - 分支：`feat/s5b-web-workbench` · 验收：M1 端到端 Web UI（完成后即达成 **M1 `v0.1.0`**） · 依赖：`S3`、`S4a`、`S5a`（已满足）
+- **🎉 M1 全部 8 个切片已完整交付（可随时打 `v0.1.0` Tag 触发首次 GHCR + Releases 发布）**；本阶段临时 Skill [.agents/skills/next-slice/SKILL.md](../.agents/skills/next-slice/SKILL.md) 现可按需退役，或继续用于 M2。
+- **#1 `M2-1`（待建 M2 Issue）** — SmartList 纯查询视图（`query_ast` 解析执行、父子嵌套、内部 ID 绑定抗重构级联 A12、前端视图编辑器）
+  - 依赖：`S5b`（已满足）
 
 ### 其他已解锁（可指定执行或并行）
 
-- 暂无（`S5b` 为 M1 最终切片，合并后即可发布 **`v0.1.0`** 并进入 M2）
+- **`M2-2`（待建 M2 Issue）** — 内置轻量 AI 推荐与中文摘要（主+备 OpenAI 兼容 API、保存弹窗实时推荐文件夹与已有正式标签、后台异步生成中文用途摘要与隐私文件夹开关，验收 A09/A10） · 依赖：`S5b`（已满足）
 
-### 后续待解锁队列（M1）
+### 后续待解锁队列（M2–M3）
 
-- 暂无（M1 剩余切片仅 `S5b`；合并后解锁 M2：`M2-1` SmartList、`M2-2` 内置轻量 AI 推荐与中文摘要）
+1. **`M2-3`** — Zen / Firefox 浏览器扩展与 B 站一键同步（依赖 `M2-2`，验收 A11）
+2. **`M3-1`** — `/start` 轻量启动页与响应式 Web / PWA（依赖 `M2-1`、`M2-3`）
+3. **`M3-2`** — Telegram Bot 代理长轮询与 YouTube / X / 论坛导入（依赖 `M2-1`、`M2-3`）
 
 ### 已完成
 
@@ -31,6 +34,7 @@
 | **S4a** | `#4` | `#25` | `Guide` + NDJSON 紧凑摘要 + `structure.yaml` 严格校验/Dry-run 变更计划 + 自动 gzipped 结构快照回滚 + 安全轻量批量更新 |
 | **S4b** | `#8` | `#27` | 远程 `markhub` CLI + 官方 Go MCP Server（VPS Streamable HTTP `/mcp` + 本机 `markhub mcp --stdio` 桥接，10 组工具，RO/RW 权限隔离） |
 | **S5a** | `#5` | `#29` | 版本化全量 JSON 导出恢复（含 HTML/CSV，严排凭据/Session/Token）、SQLite `VACUUM INTO` 热备打包、坚果云 WebDAV 自动/手动备份与保留清理、动态 Cron 调度及加密设置 API |
+| **S5b** | `#9` | `#TBD` | 克制优雅的 React Web 主工作台（三栏布局、列表/视频卡片/仓库表格、`⌘K` 检索高亮、双语标签与 Markdown 笔记抽屉、草稿标签整理提醒）、`/plans/:id` 树对比与搬迁预览、结构快照时间线回滚、平台导入/墓碑及设置页 |
 
 ---
 
@@ -166,9 +170,9 @@ flowchart LR
 
 ---
 
-### 会话 7 — S5b：克制优雅的 React Web 主工作台、Plan 预览与设置页
+### [已完成] 会话 7 — S5b：克制优雅的 React Web 主工作台、Plan 预览与设置页
 
-- **GitHub Issue**：`#9` · **分支**：`feat/s5b-web-workbench` · **前置**：`S3 (#3)`、`S4a (#4)`、`S5a (#5)` 均已合并
+- **GitHub Issue**：`#9`（PR `#TBD`） · **分支**：`feat/s5b-web-workbench` · **前置**：`S3 (#3)`、`S4a (#4)`、`S5a (#5)` 均已合并
 - **交付范围**：
   1. 延续 S1 的克制低饱和度现代效率工具审美（支持系统浅/深色切换、中英文与等宽数字清晰排版、零浮夸渐变），全部接口强类型消费 `web/src/api/generated/schema.d.ts`。
   2. **主工作台**：左侧栏（Inbox 计数、带超期/数量提醒徽章的 `草稿标签 (N)` 与一键复制整理指令、可折叠嵌套文件夹树、回收站、待审计划）；主内容区（支持列表 / 视频卡片 / 仓库表格切换、快速保存 URL 弹窗、顶部 `⌘K` 全局命令面板与元数据检索**命中字段高亮**）；右侧详情抽屉（编辑自定义标题、双语标签自动补全与零压建草稿、Markdown `note` 编辑器、软删/还原/彻底清除）。

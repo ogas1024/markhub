@@ -1,0 +1,497 @@
+import { useState, type KeyboardEvent } from "react";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  RotateCcw,
+  Save,
+  Star,
+  Trash2,
+  X,
+} from "lucide-react";
+import { api, extractErrorDetail } from "../../api/client";
+import { MarkdownView } from "../../components/MarkdownView";
+import { TagInput, type SelectedTagChip } from "../../components/TagInput";
+import {
+  formatCompactNumber,
+  formatDateTime,
+  formatDuration,
+  kindLabel,
+  metaBoolean,
+  metaNumber,
+  metaString,
+  platformLabel,
+  safeExternalHref,
+  type FlatFolderOption,
+} from "../../lib/format";
+import type { ItemDTO, TagDTO, TagDisplayMode } from "../../lib/types";
+
+export function ItemDetailDrawer({
+  item,
+  folderOptions,
+  allTags,
+  tagDisplay,
+  onClose,
+  onUpdated,
+  onRemoved,
+}: {
+  item: ItemDTO;
+  folderOptions: FlatFolderOption[];
+  allTags: TagDTO[];
+  tagDisplay: TagDisplayMode;
+  onClose: () => void;
+  onUpdated: (updated: ItemDTO) => void;
+  onRemoved: () => void;
+}) {
+  const qc = useQueryClient();
+  const [title, setTitle] = useState(item.title);
+  const [folderId, setFolderId] = useState(item.folder_id ?? "");
+  const [selectedTags, setSelectedTags] = useState<SelectedTagChip[]>(() =>
+    (item.tags ?? []).map((t) => ({
+      id: t.id,
+      name_en: t.name_en,
+      name_zh: t.name_zh,
+      status: t.status,
+      aliases: t.aliases ?? [],
+    })),
+  );
+  const [note, setNote] = useState(item.note);
+  const [noteMode, setNoteMode] = useState<"edit" | "preview">("edit");
+  const [metaOpen, setMetaOpen] = useState(false);
+  const [confirmPurge, setConfirmPurge] = useState(false);
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const [feedback, setFeedback] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const isTrashed = Boolean(item.deleted_at);
+  const href = safeExternalHref(item.url);
+
+  const invalidateLibrary = () => {
+    void qc.invalidateQueries({ queryKey: ["items"] });
+    void qc.invalidateQueries({ queryKey: ["folders"] });
+    void qc.invalidateQueries({ queryKey: ["tags"] });
+    void qc.invalidateQueries({ queryKey: ["tombstones"] });
+  };
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const tagIds = selectedTags.map((t) => t.id).filter((id): id is string => Boolean(id));
+      const tagNames = selectedTags.filter((t) => !t.id).map((t) => t.name_en);
+      const { data, error } = await api.PATCH("/api/v1/items/{id}", {
+        params: { path: { id: item.id } },
+        body: {
+          title: title.trim() || item.title,
+          folder_id: folderId ? folderId : null,
+          note,
+          tag_ids: tagIds,
+          tag_names: tagNames,
+        },
+      });
+      if (error || !data) throw error ?? new Error("保存失败");
+      return data;
+    },
+    onSuccess: (updated) => {
+      setErrorMsg("");
+      setFeedback("已保存更改");
+      setTimeout(() => setFeedback(""), 2200);
+      setSelectedTags(
+        (updated.tags ?? []).map((t) => ({
+          id: t.id,
+          name_en: t.name_en,
+          name_zh: t.name_zh,
+          status: t.status,
+          aliases: t.aliases ?? [],
+        })),
+      );
+      onUpdated(updated);
+      invalidateLibrary();
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
+  const softDeleteMutation = useMutation({
+    mutationFn: async () => {
+      const { error } = await api.DELETE("/api/v1/items/{id}", {
+        params: { path: { id: item.id } },
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      invalidateLibrary();
+      onRemoved();
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
+  const restoreMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.POST("/api/v1/items/{id}/restore", {
+        params: { path: { id: item.id } },
+      });
+      if (error || !data) throw error ?? new Error("还原失败");
+      return data;
+    },
+    onSuccess: () => {
+      invalidateLibrary();
+      onRemoved();
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
+  const purgeMutation = useMutation({
+    mutationFn: async () => {
+      const { error } = await api.DELETE("/api/v1/items/{id}/purge", {
+        params: { path: { id: item.id } },
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      invalidateLibrary();
+      onRemoved();
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
+  const handleShortcutSave = (e: KeyboardEvent) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+      e.preventDefault();
+      if (!isTrashed && !saveMutation.isPending) {
+        saveMutation.mutate();
+      }
+    }
+  };
+
+  const readme = metaString(item.meta, "readme");
+  const description = metaString(item.meta, "description") || metaString(item.meta, "bio");
+  const uploader = metaString(item.meta, "uploader") || metaString(item.meta, "nickname");
+  const duration = formatDuration(metaNumber(item.meta, "duration"));
+  const stars = metaNumber(item.meta, "stars");
+  const primaryLang = metaString(item.meta, "primary_language");
+  const isArchived = metaBoolean(item.meta, "archived");
+  const isInvalid = metaBoolean(item.meta, "is_invalid");
+
+  return (
+    <aside
+      aria-label="条目详情"
+      onKeyDown={handleShortcutSave}
+      className="flex h-full w-full flex-col border-l border-zinc-200 bg-white lg:w-[420px] lg:shrink-0 dark:border-zinc-800 dark:bg-zinc-900"
+    >
+      <div className="flex h-13 shrink-0 items-center justify-between border-b border-zinc-200 px-4 dark:border-zinc-800">
+        <div className="flex items-center gap-1.5 text-xs">
+          <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
+            {platformLabel(item.platform)}
+          </span>
+          <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+            {kindLabel(item.kind)}
+          </span>
+          {isTrashed && (
+            <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] text-red-600 dark:bg-red-950/50 dark:text-red-300">
+              回收站
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-1">
+          {href && (
+            <a
+              href={href}
+              target="_blank"
+              rel="noopener noreferrer"
+              title="在新标签页打开原始链接"
+              className="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-1 text-[11px] text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            >
+              <ExternalLink className="h-3 w-3" />
+              访问
+            </a>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭详情抽屉"
+            className="rounded-md p-1 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      </div>
+
+      <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        {item.thumbnail_path && !thumbFailed && (
+          <div className="overflow-hidden rounded-lg border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950">
+            <img
+              src={`/api/v1/thumbnails/${encodeURIComponent(item.id)}`}
+              alt=""
+              onError={() => setThumbFailed(true)}
+              className="aspect-video w-full object-cover"
+            />
+          </div>
+        )}
+
+        <div>
+          <label
+            htmlFor="detail-title"
+            className="mb-1 block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
+          >
+            自定义标题
+          </label>
+          <input
+            id="detail-title"
+            type="text"
+            disabled={isTrashed}
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-sm font-medium text-zinc-900 outline-none focus:border-zinc-500 disabled:opacity-60 dark:border-zinc-800 dark:text-zinc-100"
+          />
+          {item.original_title && item.original_title !== title && (
+            <p className="mt-1 truncate text-[11px] text-zinc-400" title={item.original_title}>
+              原标题：{item.original_title}
+            </p>
+          )}
+          <p className="mt-1 truncate font-mono text-[11px] text-zinc-400" title={item.url}>
+            {item.url}
+          </p>
+        </div>
+
+        {(uploader || duration || stars !== undefined || primaryLang || isArchived || isInvalid) && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-zinc-200/80 bg-zinc-50/80 px-3 py-2 text-[11px] text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
+            {uploader && <span>创作者：{uploader}</span>}
+            {duration && <span className="font-mono tabular-nums">时长：{duration}</span>}
+            {primaryLang && <span className="font-mono">{primaryLang}</span>}
+            {stars !== undefined && (
+              <span className="inline-flex items-center gap-1 font-mono tabular-nums">
+                <Star className="h-3 w-3" />
+                {formatCompactNumber(stars)}
+              </span>
+            )}
+            {isArchived && <span className="text-amber-600 dark:text-amber-400">已归档</span>}
+            {isInvalid && <span className="text-red-600 dark:text-red-400">原视频已失效</span>}
+          </div>
+        )}
+
+        <div>
+          <label
+            htmlFor="detail-folder"
+            className="mb-1 block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
+          >
+            所属文件夹
+          </label>
+          <select
+            id="detail-folder"
+            disabled={isTrashed}
+            value={folderId}
+            onChange={(e) => setFolderId(e.target.value)}
+            className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-zinc-500 disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-950"
+          >
+            <option value="">收件箱 (Inbox)</option>
+            {folderOptions.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.path}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <label
+            htmlFor="detail-tags"
+            className="mb-1 block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
+          >
+            双语标签（虚线为草稿标签，输入新词回车即创建）
+          </label>
+          <TagInput
+            inputId="detail-tags"
+            allTags={allTags}
+            selected={selectedTags}
+            onChange={setSelectedTags}
+            displayMode={tagDisplay}
+            disabled={isTrashed}
+          />
+        </div>
+
+        <div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <label
+              htmlFor="detail-note"
+              className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
+            >
+              个人笔记（Markdown，重构与导入永不覆盖）
+            </label>
+            <div className="inline-flex rounded-md border border-zinc-200 p-0.5 text-[10px] dark:border-zinc-800">
+              <button
+                type="button"
+                onClick={() => setNoteMode("edit")}
+                className={`rounded px-2 py-0.5 ${
+                  noteMode === "edit"
+                    ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                    : "text-zinc-500"
+                }`}
+              >
+                编辑
+              </button>
+              <button
+                type="button"
+                onClick={() => setNoteMode("preview")}
+                className={`rounded px-2 py-0.5 ${
+                  noteMode === "preview"
+                    ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                    : "text-zinc-500"
+                }`}
+              >
+                预览
+              </button>
+            </div>
+          </div>
+
+          {noteMode === "edit" ? (
+            <textarea
+              id="detail-note"
+              rows={7}
+              disabled={isTrashed}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              placeholder="记录收藏理由、视频分 P / 时间点或备忘…"
+              className="w-full resize-y rounded-lg border border-zinc-200 bg-transparent px-3 py-2 font-mono text-xs leading-relaxed outline-none focus:border-zinc-500 disabled:opacity-60 dark:border-zinc-800"
+            />
+          ) : (
+            <div className="min-h-36 rounded-lg border border-zinc-200 bg-zinc-50/60 p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+              <MarkdownView content={note} emptyText="尚未填写个人笔记" />
+            </div>
+          )}
+        </div>
+
+        {(description || readme || item.ai_summary || item.keywords) && (
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-800">
+            <button
+              type="button"
+              onClick={() => setMetaOpen((v) => !v)}
+              className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-zinc-600 dark:text-zinc-300"
+            >
+              <span>平台元数据与 README 摘录</span>
+              {metaOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            </button>
+            {metaOpen && (
+              <div className="space-y-2.5 border-t border-zinc-100 px-3 py-2.5 text-xs dark:border-zinc-800">
+                {item.ai_summary && (
+                  <div>
+                    <div className="text-[10px] font-medium text-zinc-400">中文用途摘要</div>
+                    <p className="mt-0.5 text-zinc-700 dark:text-zinc-300">{item.ai_summary}</p>
+                  </div>
+                )}
+                {description && (
+                  <div>
+                    <div className="text-[10px] font-medium text-zinc-400">简介</div>
+                    <p className="mt-0.5 whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
+                      {description}
+                    </p>
+                  </div>
+                )}
+                {item.keywords && (
+                  <div>
+                    <div className="text-[10px] font-medium text-zinc-400">检索关键词</div>
+                    <p className="mt-0.5 font-mono text-[11px] text-zinc-500">{item.keywords}</p>
+                  </div>
+                )}
+                {readme && (
+                  <div>
+                    <div className="text-[10px] font-medium text-zinc-400">截断 README（≤ 16KB）</div>
+                    <pre className="mt-1 max-h-56 overflow-auto rounded-md border border-zinc-200 bg-zinc-50 p-2 font-mono text-[11px] whitespace-pre-wrap text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
+                      {readme}
+                    </pre>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="space-y-1 border-t border-zinc-100 pt-3 font-mono text-[10px] text-zinc-400 dark:border-zinc-800">
+          <div className="truncate">ID: {item.id}</div>
+          <div className="truncate">Key: {item.canonical_key}</div>
+          <div>
+            收录：{formatDateTime(item.created_at)} · 渠道：{item.capture_channel}
+          </div>
+          {item.source_created_at && <div>原平台时间：{formatDateTime(item.source_created_at)}</div>}
+        </div>
+      </div>
+
+      <div className="shrink-0 space-y-2 border-t border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-zinc-800 dark:bg-zinc-950/70">
+        {errorMsg && (
+          <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+            {errorMsg}
+          </p>
+        )}
+        {feedback && <p className="text-xs text-emerald-600 dark:text-emerald-400">{feedback}</p>}
+
+        {isTrashed ? (
+          <div className="space-y-2">
+            {confirmPurge ? (
+              <div className="rounded-lg border border-red-300 bg-red-50/80 p-2.5 text-xs dark:border-red-900 dark:bg-red-950/40">
+                <p className="font-medium text-red-800 dark:text-red-200">
+                  确认彻底清除？将同时写入墓碑，阻止后续平台查漏补缺重新导入。
+                </p>
+                <div className="mt-2 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setConfirmPurge(false)}
+                    className="rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs text-zinc-700 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300"
+                  >
+                    取消
+                  </button>
+                  <button
+                    type="button"
+                    disabled={purgeMutation.isPending}
+                    onClick={() => purgeMutation.mutate()}
+                    className="rounded-md bg-red-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-50"
+                  >
+                    {purgeMutation.isPending ? "清除中…" : "确认彻底清除"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <button
+                  type="button"
+                  disabled={restoreMutation.isPending}
+                  onClick={() => restoreMutation.mutate()}
+                  className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  还原条目
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmPurge(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 transition hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  彻底清除
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              disabled={softDeleteMutation.isPending}
+              onClick={() => softDeleteMutation.mutate()}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs text-zinc-600 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-red-900 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              移入回收站
+            </button>
+            <button
+              type="button"
+              disabled={saveMutation.isPending}
+              onClick={() => saveMutation.mutate()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+            >
+              <Save className="h-3.5 w-3.5" />
+              {saveMutation.isPending ? "保存中…" : "保存更改"}
+            </button>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}

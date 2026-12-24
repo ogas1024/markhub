@@ -1,0 +1,498 @@
+import { useState } from "react";
+import {
+  Archive,
+  ExternalLink,
+  FileText,
+  Film,
+  Folder,
+  GitBranch,
+  Globe,
+  RotateCcw,
+  Star,
+  Trash2,
+  User,
+} from "lucide-react";
+import { HighlightedMatches } from "../../components/HighlightedSnippet";
+import { TagBadge } from "../../components/TagBadge";
+import {
+  extractDomain,
+  formatCompactNumber,
+  formatDateShort,
+  formatDuration,
+  formatRelativeDate,
+  kindLabel,
+  metaBoolean,
+  metaNumber,
+  metaString,
+  platformLabel,
+  safeExternalHref,
+} from "../../lib/format";
+import type { ItemDTO, TagDisplayMode, ViewMode } from "../../lib/types";
+
+function ItemThumb({
+  item,
+  className,
+}: {
+  item: ItemDTO;
+  className: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  if (!item.thumbnail_path || failed) {
+    const Icon =
+      item.kind === "video"
+        ? Film
+        : item.kind === "repo"
+          ? GitBranch
+          : item.kind === "account"
+            ? User
+            : Globe;
+    return (
+      <div
+        className={`flex items-center justify-center bg-zinc-100 text-zinc-400 dark:bg-zinc-800/80 dark:text-zinc-500 ${className}`}
+      >
+        <Icon className="h-4 w-4" />
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={`/api/v1/thumbnails/${encodeURIComponent(item.id)}`}
+      alt=""
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className={`object-cover ${className}`}
+    />
+  );
+}
+
+interface ItemViewsProps {
+  items: ItemDTO[];
+  viewMode: ViewMode;
+  selectedItemId?: string;
+  selectedIds: Set<string>;
+  onToggleSelectId: (id: string) => void;
+  onSelectItem: (item: ItemDTO) => void;
+  onClickTag: (tagId: string) => void;
+  tagDisplay: TagDisplayMode;
+  isTrash?: boolean;
+  onRestoreItem?: (item: ItemDTO) => void;
+  onPurgeItem?: (item: ItemDTO) => void;
+}
+
+export function ItemViews({
+  items,
+  viewMode,
+  selectedItemId,
+  selectedIds,
+  onToggleSelectId,
+  onSelectItem,
+  onClickTag,
+  tagDisplay,
+  isTrash = false,
+  onRestoreItem,
+  onPurgeItem,
+}: ItemViewsProps) {
+  if (items.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center rounded-xl border border-zinc-200 bg-white px-6 py-16 text-center dark:border-zinc-800 dark:bg-zinc-900">
+        <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+          {isTrash ? "回收站为空" : "当前筛选条件下暂无条目"}
+        </p>
+        <p className="mt-1 text-xs text-zinc-400">
+          {isTrash
+            ? "软删除的条目会暂存在此，可随时还原或彻底清除。"
+            : "点击右上角「保存链接」或前往「导入与墓碑」批量导入存量书签。"}
+        </p>
+      </div>
+    );
+  }
+
+  if (viewMode === "card") {
+    return (
+      <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
+        {items.map((item) => {
+          const active = item.id === selectedItemId;
+          const duration = formatDuration(metaNumber(item.meta, "duration"));
+          const uploader = metaString(item.meta, "uploader") || metaString(item.meta, "nickname");
+          const isInvalid = metaBoolean(item.meta, "is_invalid");
+          const href = safeExternalHref(item.url);
+
+          return (
+            <article
+              key={item.id}
+              onClick={() => onSelectItem(item)}
+              className={`group flex cursor-pointer flex-col overflow-hidden rounded-xl border bg-white transition dark:bg-zinc-900 ${
+                active
+                  ? "border-zinc-900 ring-1 ring-zinc-900/10 dark:border-zinc-300 dark:ring-zinc-100/15"
+                  : "border-zinc-200 hover:border-zinc-300 dark:border-zinc-800 dark:hover:border-zinc-700"
+              }`}
+            >
+              <div className="relative aspect-video w-full overflow-hidden border-b border-zinc-100 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950">
+                <ItemThumb item={item} className="h-full w-full" />
+                {!isTrash && (
+                  <label
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute top-2 left-2 inline-flex h-5 w-5 items-center justify-center rounded bg-white/85 shadow-xs backdrop-blur-xs dark:bg-zinc-900/85"
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={`选择条目 ${item.title}`}
+                      checked={selectedIds.has(item.id)}
+                      onChange={() => onToggleSelectId(item.id)}
+                      className="rounded border-zinc-300"
+                    />
+                  </label>
+                )}
+                {isInvalid && (
+                  <span className="absolute top-2 right-2 rounded bg-red-600/90 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                    原视频已失效
+                  </span>
+                )}
+                {duration && (
+                  <span className="absolute right-2 bottom-2 rounded bg-zinc-950/80 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-white">
+                    {duration}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-1 flex-col p-3.5">
+                <div className="flex items-start justify-between gap-2">
+                  <h3 className="line-clamp-2 text-xs font-medium leading-snug text-zinc-900 dark:text-zinc-100">
+                    {item.title}
+                  </h3>
+                  {href && (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label="打开原始链接"
+                      className="shrink-0 rounded p-0.5 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                </div>
+
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  <span>{platformLabel(item.platform)}</span>
+                  {uploader && <span className="truncate">· {uploader}</span>}
+                  {item.folder_name && (
+                    <span className="inline-flex items-center gap-1 rounded bg-zinc-100 px-1.5 py-0 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                      <Folder className="h-2.5 w-2.5" />
+                      {item.folder_name}
+                    </span>
+                  )}
+                </div>
+
+                <HighlightedMatches matches={item.matches} maxItems={2} />
+
+                {item.tags && item.tags.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap gap-1">
+                    {item.tags.slice(0, 4).map((t) => (
+                      <TagBadge
+                        key={t.id}
+                        tag={t}
+                        compact
+                        displayMode={tagDisplay}
+                        onClick={() => onClickTag(t.id)}
+                      />
+                    ))}
+                    {item.tags.length > 4 && (
+                      <span className="font-mono text-[10px] text-zinc-400">
+                        +{item.tags.length - 4}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div className="mt-auto flex items-center justify-between pt-2.5 text-[10px] text-zinc-400">
+                  <span className="font-mono tabular-nums">
+                    {formatRelativeDate(item.source_created_at || item.created_at)}
+                  </span>
+                  {item.note && (
+                    <span className="inline-flex items-center gap-1 text-zinc-500 dark:text-zinc-400">
+                      <FileText className="h-3 w-3" />
+                      有笔记
+                    </span>
+                  )}
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    );
+  }
+
+  if (viewMode === "table") {
+    return (
+      <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-xs">
+            <thead>
+              <tr className="border-b border-zinc-100 text-[11px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+                {!isTrash && <th className="w-8 px-3 py-2.5" />}
+                <th className="px-3 py-2.5 font-medium">仓库 / 条目</th>
+                <th className="px-3 py-2.5 font-medium">语言 / 类型</th>
+                <th className="px-3 py-2.5 text-right font-medium">Stars</th>
+                <th className="px-3 py-2.5 font-medium">文件夹与标签</th>
+                <th className="px-3 py-2.5 text-right font-medium">更新时间</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+              {items.map((item) => {
+                const active = item.id === selectedItemId;
+                const desc = metaString(item.meta, "description") || item.ai_summary;
+                const lang = metaString(item.meta, "primary_language");
+                const stars = metaNumber(item.meta, "stars");
+                const archived = metaBoolean(item.meta, "archived");
+                const pushedAt = metaString(item.meta, "pushed_at");
+                const href = safeExternalHref(item.url);
+
+                return (
+                  <tr
+                    key={item.id}
+                    onClick={() => onSelectItem(item)}
+                    className={`cursor-pointer transition ${
+                      active
+                        ? "bg-zinc-100/90 dark:bg-zinc-800/70"
+                        : "hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                    }`}
+                  >
+                    {!isTrash && (
+                      <td className="px-3 py-2.5 align-top" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          aria-label={`选择条目 ${item.title}`}
+                          checked={selectedIds.has(item.id)}
+                          onChange={() => onToggleSelectId(item.id)}
+                          className="mt-0.5 rounded border-zinc-300"
+                        />
+                      </td>
+                    )}
+                    <td className="max-w-md px-3 py-2.5 align-top">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate font-medium text-zinc-900 dark:text-zinc-100">
+                          {item.title}
+                        </span>
+                        {archived && (
+                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-zinc-200 px-1 py-0 text-[10px] text-zinc-500 dark:border-zinc-700">
+                            <Archive className="h-2.5 w-2.5" />
+                            Archived
+                          </span>
+                        )}
+                        {href && (
+                          <a
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="shrink-0 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
+                          >
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        )}
+                      </div>
+                      {desc && (
+                        <p className="mt-0.5 line-clamp-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                          {desc}
+                        </p>
+                      )}
+                      <HighlightedMatches matches={item.matches} maxItems={1} />
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 align-top text-zinc-600 dark:text-zinc-400">
+                      {lang ? (
+                        <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] dark:bg-zinc-800">
+                          {lang}
+                        </span>
+                      ) : (
+                        <span className="text-[11px] text-zinc-400">
+                          {platformLabel(item.platform)} · {kindLabel(item.kind)}
+                        </span>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right align-top font-mono tabular-nums text-zinc-700 dark:text-zinc-300">
+                      {stars !== undefined ? (
+                        <span className="inline-flex items-center justify-end gap-1">
+                          <Star className="h-3 w-3 text-zinc-400" />
+                          {formatCompactNumber(stars)}
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="px-3 py-2.5 align-top">
+                      <div className="flex flex-wrap items-center gap-1">
+                        {item.folder_name && (
+                          <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                            {item.folder_name}
+                          </span>
+                        )}
+                        {(item.tags ?? []).slice(0, 3).map((t) => (
+                          <TagBadge
+                            key={t.id}
+                            tag={t}
+                            compact
+                            displayMode={tagDisplay}
+                            onClick={() => onClickTag(t.id)}
+                          />
+                        ))}
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right align-top font-mono text-[11px] tabular-nums text-zinc-400">
+                      {formatDateShort(pushedAt || item.source_created_at || item.created_at)}
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
+
+  // Default: compact, high-density list view
+  return (
+    <div className="divide-y divide-zinc-100 overflow-hidden rounded-xl border border-zinc-200 bg-white dark:divide-zinc-800/80 dark:border-zinc-800 dark:bg-zinc-900">
+      {items.map((item) => {
+        const active = item.id === selectedItemId;
+        const href = safeExternalHref(item.url);
+        const stars = metaNumber(item.meta, "stars");
+        const lang = metaString(item.meta, "primary_language");
+        const uploader = metaString(item.meta, "uploader") || metaString(item.meta, "nickname");
+        const duration = formatDuration(metaNumber(item.meta, "duration"));
+
+        return (
+          <div
+            key={item.id}
+            onClick={() => onSelectItem(item)}
+            className={`group flex cursor-pointer items-start gap-3 px-4 py-3 transition ${
+              active
+                ? "bg-zinc-100/90 dark:bg-zinc-800/70"
+                : "hover:bg-zinc-50 dark:hover:bg-zinc-800/35"
+            }`}
+          >
+            {!isTrash && (
+              <div className="pt-1" onClick={(e) => e.stopPropagation()}>
+                <input
+                  type="checkbox"
+                  aria-label={`选择条目 ${item.title}`}
+                  checked={selectedIds.has(item.id)}
+                  onChange={() => onToggleSelectId(item.id)}
+                  className="rounded border-zinc-300 dark:border-zinc-700"
+                />
+              </div>
+            )}
+
+            <ItemThumb item={item} className="mt-0.5 h-10 w-14 shrink-0 rounded-md border border-zinc-200/70 dark:border-zinc-800" />
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <h3 className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                    {item.title}
+                  </h3>
+                  {href && (
+                    <a
+                      href={href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label="打开原始链接"
+                      className="shrink-0 text-zinc-400 opacity-70 transition hover:text-zinc-900 hover:opacity-100 dark:hover:text-zinc-100"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  )}
+                </div>
+
+                <div className="flex shrink-0 items-center gap-2 text-[11px] text-zinc-400">
+                  {isTrash ? (
+                    <div className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                      {onRestoreItem && (
+                        <button
+                          type="button"
+                          onClick={() => onRestoreItem(item)}
+                          className="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-0.5 text-[11px] text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          还原
+                        </button>
+                      )}
+                      {onPurgeItem && (
+                        <button
+                          type="button"
+                          onClick={() => onPurgeItem(item)}
+                          className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2 py-0.5 text-[11px] text-red-600 transition hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          彻底清除
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="font-mono tabular-nums">
+                      {formatRelativeDate(item.source_created_at || item.created_at)}
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                <span className="font-mono text-[10px] text-zinc-500">
+                  {platformLabel(item.platform)} · {kindLabel(item.kind)}
+                </span>
+                <span className="truncate text-zinc-400">{extractDomain(item.url)}</span>
+                {uploader && <span className="truncate">UP: {uploader}</span>}
+                {duration && <span className="font-mono tabular-nums">{duration}</span>}
+                {lang && <span className="font-mono">{lang}</span>}
+                {stars !== undefined && (
+                  <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
+                    <Star className="h-3 w-3" />
+                    {formatCompactNumber(stars)}
+                  </span>
+                )}
+                {item.folder_name ? (
+                  <span className="inline-flex items-center gap-1 rounded bg-zinc-100 px-1.5 py-0 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                    <Folder className="h-2.5 w-2.5" />
+                    {item.folder_name}
+                  </span>
+                ) : (
+                  <span className="rounded bg-zinc-100/70 px-1.5 py-0 text-[10px] text-zinc-400 dark:bg-zinc-800/50">
+                    Inbox
+                  </span>
+                )}
+                {item.note && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] text-zinc-500">
+                    <FileText className="h-2.5 w-2.5" />
+                    笔记
+                  </span>
+                )}
+              </div>
+
+              {item.tags && item.tags.length > 0 && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {item.tags.map((t) => (
+                    <TagBadge
+                      key={t.id}
+                      tag={t}
+                      compact
+                      displayMode={tagDisplay}
+                      onClick={() => onClickTag(t.id)}
+                    />
+                  ))}
+                </div>
+              )}
+
+              <HighlightedMatches matches={item.matches} maxItems={2} />
+            </div>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
