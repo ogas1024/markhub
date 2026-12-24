@@ -25,6 +25,11 @@ describe("Platform page indicator & DOM metadata extraction (F-EXT-3)", () => {
     document.title = "(2) Rust Async Deep Dive - YouTube";
     const ytMeta = extractPageMetadata(document, "https://www.youtube.com/watch?v=dQw4w9WgXcQ");
     expect(ytMeta.title).toBe("Rust Async Deep Dive");
+
+    // Lookalike domains must NOT match bilibili.com or youtube.com suffix stripping
+    document.title = "Title_哔哩哔哩_bilibili";
+    const spoofMeta = extractPageMetadata(document, "https://notbilibili.com/video/1");
+    expect(spoofMeta.title).toBe("Title_哔哩哔哩_bilibili");
   });
 
   it("renders Shadow DOM saved indicator with folder path on saved platform pages", async () => {

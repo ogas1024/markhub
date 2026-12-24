@@ -24,12 +24,16 @@ function normalizeThumbnailUrl(raw: string, baseUrl: string): string {
   return "";
 }
 
+function isHostOrSubdomain(host: string, domain: string): boolean {
+  return host === domain || host.endsWith(`.${domain}`);
+}
+
 function cleanPageTitle(rawTitle: string, hostname: string): string {
   let title = rawTitle.trim();
   const host = hostname.toLowerCase();
-  if (host.endsWith("bilibili.com")) {
+  if (isHostOrSubdomain(host, "bilibili.com")) {
     title = title.replace(/_哔哩哔哩_bilibili$/i, "").trim();
-  } else if (host.endsWith("youtube.com")) {
+  } else if (isHostOrSubdomain(host, "youtube.com")) {
     title = title.replace(/^\(\d+\)\s*/, "").replace(/\s*-\s*YouTube$/i, "").trim();
   }
   return title || rawTitle.trim();
