@@ -75,14 +75,24 @@ jobs:
             tar -czf "${OUT}.tar.gz" -C dist "$(basename "${OUT}")"
             rm "${OUT}"
           done
-          (cd dist && sha256sum *.tar.gz > checksums.txt)
+      - name: Build & package Zen/Firefox extension (.xpi)
+        run: |
+          pnpm --dir extension install --frozen-lockfile
+          pnpm --dir extension run build:firefox
+          node extension/scripts/package-xpi.mjs --out="dist/markhub_${GITHUB_REF_NAME}_firefox.xpi"
+      - name: Generate release checksums
+        run: |
+          (cd dist && sha256sum *.tar.gz *.xpi > checksums.txt)
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: dist/*.tar.gz
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*.xpi
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz dist/checksums.txt \
+          gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz dist/*.xpi dist/checksums.txt \
             --generate-notes \
             --title "MarkHub ${GITHUB_REF_NAME}"

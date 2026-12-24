@@ -1,0 +1,445 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { PopupApp } from "../src/popup/App";
+import type { ExtMessage, PopupBootstrapResponse } from "../src/shared/messages";
+import {
+  DEFAULT_BILIBILI_SYNC_OPTIONS,
+  DEFAULT_SETTINGS,
+  IDLE_BILIBILI_SYNC_STATE,
+} from "../src/shared/types";
+
+afterEach(() => {
+  cleanup();
+});
+
+function buildBootstrap(overrides: Partial<PopupBootstrapResponse> = {}): PopupBootstrapResponse {
+  return {
+    settings: {
+      ...DEFAULT_SETTINGS,
+      serverUrl: "https://markhub.ogas.host",
+      apiToken: "mh_rw_token",
+    },
+    lookup: {
+      supported: true,
+      configured: true,
+      saved: false,
+      normalizedUrl: "https://github.com/ogas1024/markhub",
+      canonicalKey: "github:repo:ogas1024/markhub",
+      platform: "github",
+      kind: "repo",
+      isPlatformEntity: true,
+      indicatorMode: "always",
+    },
+    folders: [
+      {
+        id: "fld_tech",
+        parentId: null,
+        name: "技术",
+        path: "技术",
+        depth: 0,
+        isPrivate: false,
+        itemCount: 3,
+      },
+      {
+        id: "fld_priv",
+        parentId: null,
+        name: "私人财务",
+        path: "私人财务",
+        depth: 0,
+        isPrivate: true,
+        itemCount: 1,
+      },
+    ],
+    tags: [
+      {
+        id: "tag_sr",
+        name_en: "tech/soft-router",
+        name_zh: "软路由",
+        aliases: ["openwrt"],
+        status: "formal",
+        total_item_count: 10,
+      },
+    ],
+    aiStatus: {
+      enabled: true,
+      configured: true,
+      recommendEnabled: true,
+      checkedAt: "2026-12-24T04:00:00Z",
+    },
+    cacheMeta: {
+      syncedAt: "2026-12-24T04:00:00Z",
+      total: 3200,
+    },
+    biliSyncState: IDLE_BILIBILI_SYNC_STATE,
+    biliSyncOptions: DEFAULT_BILIBILI_SYNC_OPTIONS,
+    ...overrides,
+  };
+}
+
+describe("Popup UI flows (F-EXT-1, F-EXT-2, F-EXT-4, A10, A11)", () => {
+  it("shows async AI recommendation, supports bilingual tag + draft creation, and saves item", async () => {
+    const messages: ExtMessage[] = [];
+    const sendMessage = vi.fn(async (msg: ExtMessage) => {
+      messages.push(msg);
+      if (msg.type === "GET_POPUP_BOOTSTRAP") {
+        return buildBootstrap();
+      }
+      if (msg.type === "GET_AI_RECOMMEND") {
+        return {
+          available: true,
+          folder: { id: "fld_tech", name: "技术", path: "技术", reason: "开源项目" },
+          tags: [{ id: "tag_sr", name_en: "tech/soft-router", name_zh: "软路由" }],
+        };
+      }
+      if (msg.type === "SAVE_ITEM") {
+        return {
+          ok: true,
+          result: {
+            duplicate: false,
+            item: {
+              id: "itm_created",
+              url: msg.payload.url,
+              canonical_key: "github:repo:ogas1024/markhub",
+              platform: "github",
+              kind: "repo",
+              title: msg.payload.title || "MarkHub",
+              original_title: "MarkHub",
+              note: msg.payload.note || "",
+              folder_id: msg.payload.folder_id ?? null,
+              meta: {},
+              capture_channel: "extension",
+              created_at: "2026-12-24T04:00:00Z",
+              updated_at: "2026-12-24T04:00:00Z",
+              tags: [],
+            },
+          },
+        };
+      }
+      return { ok: true };
+    });
+
+    render(
+      <PopupApp
+        initialTabMeta={{
+          tabId: 11,
+          pageMeta: {
+            url: "https://github.com/ogas1024/markhub",
+            title: "ogas1024/markhub",
+            description: "Personal bookmark library",
+            thumbnailUrl: "https://opengraph.githubassets.com/1/ogas1024/markhub",
+          },
+        }}
+        sendMessageOverride={sendMessage}
+      />,
+    );
+
+    // Async AI recommendation appears and can be accepted in one click
+    await waitFor(() => {
+      expect(screen.getByTestId("ai-recommend-box")).toBeInTheDocument();
+      expect(screen.getByText("一键采纳")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByText("一键采纳"));
+
+    // Type a brand new tag and press Enter to zero-friction create a Draft Tag
+    const tagInput = screen.getByLabelText(/双语标签/);
+    fireEvent.change(tagInput, { target: { value: "自托管书签" } });
+    fireEvent.keyDown(tagInput, { key: "Enter" });
+    expect(screen.getByText("#自托管书签")).toBeInTheDocument();
+
+    // Add personal note and save
+    fireEvent.change(screen.getByLabelText(/个人笔记/), { target: { value: "核心书签库" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存到 MarkHub" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("已保存到 MarkHub")).toBeInTheDocument();
+    });
+
+    const saveMsg = messages.find((m) => m.type === "SAVE_ITEM");
+    expect(saveMsg).toMatchObject({
+      type: "SAVE_ITEM",
+      tabId: 11,
+      payload: {
+        url: "https://github.com/ogas1024/markhub",
+        folder_id: "fld_tech",
+        tag_ids: ["tag_sr"],
+        tag_names: ["自托管书签"],
+        note: "核心书签库",
+        capture_channel: "extension",
+      },
+    });
+  });
+
+  it("silently degrades AI recommendation when AI is unavailable/unreachable (A10)", async () => {
+    const sendMessage = vi.fn(async (msg: ExtMessage) => {
+      if (msg.type === "GET_POPUP_BOOTSTRAP") {
+        return buildBootstrap();
+      }
+      if (msg.type === "GET_AI_RECOMMEND") {
+        return { available: false, degraded: true, reason: "unreachable", tags: [] };
+      }
+      return { ok: true };
+    });
+
+    render(
+      <PopupApp
+        initialTabMeta={{
+          tabId: 12,
+          pageMeta: {
+            url: "https://example.com/post",
+            title: "Example Post",
+            description: "",
+            thumbnailUrl: "",
+          },
+        }}
+        sendMessageOverride={sendMessage}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "保存到 MarkHub" })).toBeEnabled();
+    });
+    expect(screen.queryByTestId("ai-recommend-box")).not.toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("shows already-saved folder and one-click hint append for Bilibili video part/timestamp", async () => {
+    const sendMessage = vi.fn(async (msg: ExtMessage) => {
+      if (msg.type === "GET_POPUP_BOOTSTRAP") {
+        return buildBootstrap({
+          lookup: {
+            supported: true,
+            configured: true,
+            saved: true,
+            itemId: "itm_bili",
+            folderId: "fld_tech",
+            folderPath: "技术",
+            platform: "bilibili",
+            kind: "video",
+            hints: { p: "2", t: "120" },
+            suggestedNoteAppend:
+              "P2 · t=120 (https://www.bilibili.com/video/BV17x411w7KC?p=2&t=120)",
+          },
+        });
+      }
+      if (msg.type === "GET_ITEM_DETAIL") {
+        return {
+          ok: true,
+          item: {
+            id: "itm_bili",
+            url: "https://www.bilibili.com/video/BV17x411w7KC",
+            canonical_key: "bilibili:video:BV17x411w7KC",
+            platform: "bilibili",
+            kind: "video",
+            title: "OpenWrt 指南",
+            original_title: "OpenWrt 指南",
+            note: "老笔记",
+            folder_id: "fld_tech",
+            folder_name: "技术",
+            meta: {},
+            capture_channel: "extension",
+            created_at: "2026-12-24T04:00:00Z",
+            updated_at: "2026-12-24T04:00:00Z",
+            tags: [],
+          },
+        };
+      }
+      if (msg.type === "UPDATE_ITEM") {
+        return {
+          ok: true,
+          item: {
+            id: "itm_bili",
+            url: "https://www.bilibili.com/video/BV17x411w7KC",
+            canonical_key: "bilibili:video:BV17x411w7KC",
+            platform: "bilibili",
+            kind: "video",
+            title: "OpenWrt 指南",
+            original_title: "OpenWrt 指南",
+            note: "老笔记\n- P2 · t=120 (https://www.bilibili.com/video/BV17x411w7KC?p=2&t=120)",
+            folder_id: "fld_tech",
+            folder_name: "技术",
+            meta: {},
+            capture_channel: "extension",
+            created_at: "2026-12-24T04:00:00Z",
+            updated_at: "2026-12-24T04:00:00Z",
+            tags: [],
+          },
+        };
+      }
+      return { ok: true };
+    });
+
+    render(
+      <PopupApp
+        initialTabMeta={{
+          tabId: 15,
+          pageMeta: {
+            url: "https://www.bilibili.com/video/BV17x411w7KC?p=2&t=120",
+            title: "OpenWrt 指南",
+            description: "",
+            thumbnailUrl: "",
+          },
+        }}
+        sendMessageOverride={sendMessage}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText(/已收藏 · 技术/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /追加到笔记/ })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /追加到笔记/ }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/已将当前分 P \/ 时间点 \/ 楼层追加到笔记/)).toBeInTheDocument();
+    });
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "UPDATE_ITEM",
+        itemId: "itm_bili",
+        payload: {
+          append_note: "P2 · t=120 (https://www.bilibili.com/video/BV17x411w7KC?p=2&t=120)",
+        },
+      }),
+    );
+  });
+
+  it("starts Bilibili one-click sync from Bilibili Sync tab and displays privacy notice & progress", async () => {
+    const sendMessage = vi.fn(async (msg: ExtMessage) => {
+      if (msg.type === "GET_POPUP_BOOTSTRAP") {
+        return buildBootstrap();
+      }
+      if (msg.type === "START_BILIBILI_SYNC") {
+        return {
+          ok: true,
+          state: {
+            status: "done",
+            phase: "done",
+            detail: "同步完成：新增 12、补全 0、跳过 4、墓碑拦截 1",
+            accountName: "ogas",
+            foldersFound: 2,
+            foldersDone: 2,
+            videosCollected: 15,
+            followingsCollected: 2,
+            importReport: {
+              source: "bilibili",
+              phase: "done",
+              total: 17,
+              processed: 17,
+              created: 12,
+              updated: 0,
+              skipped: 4,
+              tombstoned: 1,
+              failed: 0,
+              thumbnails_queued: 12,
+              folders_created: 0,
+              draft_tags_created: 2,
+            },
+          },
+        };
+      }
+      return { ok: true };
+    });
+
+    render(
+      <PopupApp
+        initialTabMeta={{
+          tabId: 16,
+          pageMeta: {
+            url: "https://www.bilibili.com/video/BV17x411w7KC",
+            title: "Test",
+            description: "",
+            thumbnailUrl: "",
+          },
+        }}
+        sendMessageOverride={sendMessage}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /B 站同步/ })).toBeInTheDocument();
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /B 站同步/ }));
+    expect(screen.getByText(/Cookie 永不离开本机/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /一键同步 B 站到 MarkHub/ }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("bili-sync-progress")).toBeInTheDocument();
+      expect(screen.getByText("同步完成")).toBeInTheDocument();
+      expect(screen.getByText("新增 12")).toBeInTheDocument();
+      expect(screen.getByText("墓碑拦截 1")).toBeInTheDocument();
+    });
+  });
+
+  it("tests connection, saves settings, and warns when using a read_only API token", async () => {
+    const sendMessage = vi.fn(async (msg: ExtMessage) => {
+      if (msg.type === "GET_POPUP_BOOTSTRAP") {
+        return buildBootstrap({
+          settings: { ...DEFAULT_SETTINGS },
+          lookup: { supported: true, configured: false, saved: false },
+          cacheMeta: { syncedAt: null, total: 0 },
+        });
+      }
+      if (msg.type === "TEST_CONNECTION") {
+        return {
+          ok: true,
+          me: {
+            actor: "zen-ro",
+            auth_method: "token",
+            scope: "read_only",
+            totp_enabled: false,
+          },
+        };
+      }
+      if (msg.type === "SAVE_SETTINGS") {
+        return { ok: true };
+      }
+      return { ok: true };
+    });
+
+    render(
+      <PopupApp
+        initialTabMeta={{
+          tabId: 17,
+          pageMeta: {
+            url: "https://example.com",
+            title: "Example",
+            description: "",
+            thumbnailUrl: "",
+          },
+        }}
+        sendMessageOverride={sendMessage}
+      />,
+    );
+
+    // Unconfigured popup opens straight to Settings tab
+    await waitFor(() => {
+      expect(screen.getByLabelText("服务器地址")).toBeInTheDocument();
+    });
+
+    fireEvent.change(screen.getByLabelText("服务器地址"), {
+      target: { value: "https://markhub.ogas.host" },
+    });
+    fireEvent.change(screen.getByLabelText(/API Token/), {
+      target: { value: "mh_ro_token" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存并测试连接" }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/当前 Token 为 read_only/)).toBeInTheDocument();
+    });
+    expect(sendMessage).toHaveBeenCalledWith({
+      type: "TEST_CONNECTION",
+      serverUrl: "https://markhub.ogas.host",
+      apiToken: "mh_ro_token",
+    });
+    expect(sendMessage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: "SAVE_SETTINGS",
+        triggerSync: true,
+      }),
+    );
+  });
+});

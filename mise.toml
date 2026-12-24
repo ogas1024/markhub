@@ -14,18 +14,28 @@ run = [
 ]
 
 [tasks.test]
-description = "Run Go race tests and frontend tests"
+description = "Run Go race tests, Web tests, and Extension tests"
 run = [
   "go test -race ./...",
   "pnpm --dir web run test",
+  "pnpm --dir extension run test",
 ]
 
 [tasks.lint]
-description = "Run Go and frontend linters and type checks"
+description = "Run Go, Web, and Extension linters and type checks"
 run = [
   "golangci-lint run ./...",
   "pnpm --dir web run typecheck",
   "pnpm --dir web run lint",
+  "pnpm --dir extension run typecheck",
+  "pnpm --dir extension run lint",
+]
+
+[tasks.build-ext]
+description = "Build Zen/Firefox & Chrome extension targets and package .xpi"
+run = [
+  "pnpm --dir extension run build",
+  "pnpm --dir extension run package:xpi",
 ]
 
 [tasks.check]

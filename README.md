@@ -103,6 +103,21 @@ markhub snapshots restore snp_01J...
 
 MCP 暴露的 10 组高杠杆深度工具：`get_guide` / `update_guide`、`export_library_digest`、`export_structure_yaml`、`search_items`、`get_item_detail`、`list_draft_tags`、`propose_structure_plan`、`apply_plan`、`list_snapshots` / `restore_snapshot`、`batch_update_items`。
 
+## Zen / Firefox 浏览器扩展（`extension/`）
+
+面向主力 **Zen Browser（Firefox MV3）** 设计（同时可构建 Chrome MV3 目标）：
+- **零上报即时已收藏标识**：在扩展本地同步并缓存全库规范化键 SHA-256 哈希（复用 `shared/url-rules.json`），浏览任意网页与 SPA 切换时纯本地匹配高亮工具栏图标，**浏览记录绝不发往服务器**；在 B 站、YouTube、GitHub 的视频/仓库/UP 主页面显示轻量 Shadow DOM 浮标与所在文件夹。
+- **一键保存与 AI 推荐**：弹窗支持文件夹选择（识别隐私文件夹）、双语标签补全（回车零压建 `draft`）、Markdown 笔记、已收藏条目的分 P/时间点/楼层一键追加，以及异步展示内置 AI 推荐（服务端关闭或断网时静默隐藏）。
+- **B 站客户端一键同步**：后台复用当前浏览器登录态与家用 IP（WBI 签名、BiliShelf 风格抖动节流与 `-352` 退避重试），采集自建收藏夹、收藏合集与关注 UP 主（`kind=account`）后通过 Bearer Token（`credentials: "omit"`）推送至 `/api/v1/imports/bilibili`；扩展**不申请 `cookies` 权限**，Cookie 永不离开浏览器。
+
+```bash
+pnpm --dir extension install
+pnpm --dir extension run package:xpi   # 生成 extension/web-ext-artifacts/markhub-0.1.0-firefox.xpi
+pnpm --dir extension run build:chrome  # 可选：生成 Chrome MV3 目标 extension/dist/chrome
+```
+
+在 Zen / Firefox 中打开 `about:debugging#/runtime/this-firefox` 加载 `extension/dist/firefox/manifest.json`（或从 GitHub Releases 下载 `.xpi`），在扩展设置页填写 MarkHub 地址与 `read_write` API Token 即可使用。
+
 ## 生产部署（Docker Compose + Caddy）
 
 生产镜像由 GitHub Actions 自动构建并推送至公开 GHCR，VPS 无需源码与编译环境：
