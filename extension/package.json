@@ -15,7 +15,7 @@
     "test:url-rules": "vitest run src/shared/urlnorm.test.ts"
   },
   "dependencies": {
-    "lucide-react": "^0.550.0",
+    "lucide-react": "^1.94.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
