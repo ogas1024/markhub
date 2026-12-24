@@ -19,6 +19,7 @@
 
 ## Workflow
 
+- **User communication language**: Always converse, discuss, and deliver status or handoff reports to the user in **Simplified Chinese (简体中文)**—even when the user opens a session with a bare English slash command like `/iterate`, `/feedback`, or `/run-plan` (code, comments, commits, PRs, issues, and internal reasoning may remain in English).
 - **Feedback & issue grooming**: Follow [.agents/skills/feedback/SKILL.md](./.agents/skills/feedback/SKILL.md) when the user shares bugs, UI polish, feature ideas, or refactor thoughts — inspect code, challenge assumptions critically, deduplicate against open issues, and file clean GitHub Issues without editing code.
 - **Iterative delivery**: Follow [.agents/skills/iterate/SKILL.md](./.agents/skills/iterate/SKILL.md) for day-to-day improvement rounds — autonomously rank open issues, pack one cohesive session-sized batch, ship via PR + CI + squash-merge, and tag a release when runtime code changes (hold tags only when manual VPS prep is required).
 - **Multi-slice plans**: Follow [.agents/skills/run-plan/SKILL.md](./.agents/skills/run-plan/SKILL.md) when `docs/plan.md` holds an active multi-session milestone or refactor DAG.
