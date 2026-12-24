@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./App";
 
@@ -750,7 +750,113 @@ function createMockFetch(overrides?: Record<string, (req: RecordedCall) => Respo
             cron: "0 4 * * *",
             retention_count: 30,
           },
+          ai: {
+            enabled: true,
+            recommend_enabled: true,
+            enrich_enabled: true,
+            enrich_paused: false,
+            primary: {
+              base_url: "https://api.openai.com/v1",
+              model: "gpt-4o-mini",
+              api_key_set: true,
+            },
+            fallback: {
+              base_url: "https://api.deepseek.com/v1",
+              model: "deepseek-chat",
+              api_key_set: true,
+            },
+            prompt_version: "v1",
+            configured: true,
+          },
           ui: { language: "zh-CN", tag_display: "en", theme: "system" },
+        });
+      case "GET /api/v1/ai/status":
+        return jsonResponse({
+          enabled: true,
+          configured: true,
+          recommend_enabled: true,
+          enrich_enabled: true,
+          enrich_paused: false,
+          has_fallback: true,
+          prompt_version: "v1",
+          queued_jobs: 0,
+          running_jobs: 0,
+          done_jobs: 5,
+          failed_jobs: 0,
+          enriched_items: 5,
+          eligible_unenriched_items: 2,
+          private_skipped_items: 1,
+        });
+      case "POST /api/v1/ai/recommend":
+        return jsonResponse({
+          available: true,
+          provider_used: "primary",
+          model_used: "gpt-4o-mini",
+          folder: {
+            id: "fld_01JNET",
+            name: "家庭网络",
+            path: "技术/家庭网络",
+            reason: "软路由相关开源项目",
+          },
+          tags: [
+            {
+              id: "tag_01JROUTER",
+              name_en: "tech/soft-router",
+              name_zh: "软路由",
+            },
+          ],
+        });
+      case "POST /api/v1/ai/test":
+        return jsonResponse({
+          ok: true,
+          slot: "auto",
+          provider_used: "fallback",
+          model_used: "deepseek-chat",
+          latency_ms: 142,
+        });
+      case "POST /api/v1/ai/enrichment/pause":
+        return jsonResponse({
+          status: {
+            enabled: true,
+            configured: true,
+            recommend_enabled: true,
+            enrich_enabled: true,
+            enrich_paused: true,
+            has_fallback: true,
+            prompt_version: "v1",
+            queued_jobs: 0,
+            running_jobs: 0,
+            done_jobs: 5,
+            failed_jobs: 0,
+            enriched_items: 5,
+            eligible_unenriched_items: 2,
+            private_skipped_items: 1,
+          },
+        });
+      case "POST /api/v1/ai/enrichment/backfill":
+        return jsonResponse({
+          scanned: 10,
+          queued: 2,
+          skipped_cached: 5,
+          skipped_private: 1,
+          skipped_ineligible: 2,
+        });
+      case "POST /api/v1/ai/items/itm_01JREPO/enrich":
+        return jsonResponse({
+          result: {
+            item_id: "itm_01JREPO",
+            status: "enriched",
+            ai_summary: "轻量级 OpenWrt 软路由配置与旁路由辅助工具",
+            keywords: "软路由, OpenWrt, 旁路由, 网关",
+            content_hash: "ai:v1:abc123",
+            provider_used: "primary",
+            model_used: "gpt-4o-mini",
+          },
+          item: {
+            ...sampleItems[1],
+            ai_summary: "轻量级 OpenWrt 软路由配置与旁路由辅助工具",
+            keywords: "软路由, OpenWrt, 旁路由, 网关",
+          },
         });
       case "GET /api/v1/tokens":
         return jsonResponse({
@@ -1154,5 +1260,159 @@ describe("MarkHub Web UI (S5b)", () => {
         sort_by: "stars",
       });
     });
+  });
+
+  it("M2-2: QuickSaveModal fetches real-time AI folder/formal-tag recommendations and accepts them", async () => {
+    const { calls } = createMockFetch({
+      "POST /api/v1/items/check-url": () =>
+        jsonResponse({
+          normalized_url: "https://github.com/openwrt/openwrt",
+          canonical_key: "github:repo:openwrt/openwrt",
+          platform: "github",
+          kind: "repo",
+          exists: false,
+          tombstoned: false,
+        }),
+      "POST /api/v1/items": (req) =>
+        jsonResponse(
+          {
+            duplicate: false,
+            item: {
+              id: "itm_01JNEWAI",
+              url: "https://github.com/openwrt/openwrt",
+              canonical_key: "github:repo:openwrt/openwrt",
+              platform: "github",
+              kind: "repo",
+              title: "openwrt/openwrt",
+              original_title: "openwrt/openwrt",
+              note: "",
+              folder_id: (req.body as { folder_id?: string })?.folder_id,
+              meta: {},
+              capture_channel: "web",
+              created_at: "2026-12-24T12:00:00Z",
+              updated_at: "2026-12-24T12:00:00Z",
+              tags: [],
+            },
+          },
+          201,
+        ),
+    });
+
+    renderApp("/");
+    expect(await screen.findByText("v42")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "保存新链接" }));
+    const urlInput = await screen.findByLabelText("URL");
+    fireEvent.change(urlInput, { target: { value: "https://github.com/openwrt/openwrt" } });
+    fireEvent.blur(urlInput);
+
+    const aiCard = await screen.findByLabelText("AI 归类推荐");
+    expect(within(aiCard).getByText("技术/家庭网络")).toBeInTheDocument();
+    expect(within(aiCard).getByText("#tech/soft-router")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "全部采纳" }));
+    fireEvent.click(screen.getByRole("button", { name: "保存条目" }));
+
+    await waitFor(() => {
+      const saveCall = calls.find((c) => c.method === "POST" && c.url === "/api/v1/items");
+      expect(saveCall).toBeDefined();
+      expect(saveCall?.body).toMatchObject({
+        url: "https://github.com/openwrt/openwrt",
+        folder_id: "fld_01JNET",
+        tag_ids: ["tag_01JROUTER"],
+      });
+    });
+  });
+
+  it("M2-2 (A10): hides AI suggestions silently when external AI is disconnected without blocking save", async () => {
+    const { calls } = createMockFetch({
+      "POST /api/v1/ai/recommend": () =>
+        jsonResponse({
+          available: false,
+          degraded: true,
+          reason: "upstream_unavailable",
+          tags: [],
+        }),
+      "POST /api/v1/items/check-url": () =>
+        jsonResponse({
+          normalized_url: "https://go.dev/doc/effective_go",
+          canonical_key: "https://go.dev/doc/effective_go",
+          platform: "web",
+          kind: "link",
+          exists: false,
+          tombstoned: false,
+        }),
+      "POST /api/v1/items": () =>
+        jsonResponse(
+          {
+            duplicate: false,
+            item: {
+              id: "itm_01JOFFLINE",
+              url: "https://go.dev/doc/effective_go",
+              canonical_key: "https://go.dev/doc/effective_go",
+              platform: "web",
+              kind: "link",
+              title: "Effective Go",
+              original_title: "Effective Go",
+              note: "",
+              meta: {},
+              capture_channel: "web",
+              created_at: "2026-12-24T12:00:00Z",
+              updated_at: "2026-12-24T12:00:00Z",
+              tags: [],
+            },
+          },
+          201,
+        ),
+    });
+
+    renderApp("/");
+    expect(await screen.findByText("v42")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "保存新链接" }));
+    const urlInput = await screen.findByLabelText("URL");
+    fireEvent.change(urlInput, { target: { value: "https://go.dev/doc/effective_go" } });
+    fireEvent.blur(urlInput);
+
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/ai/recommend")).toBe(true);
+    });
+    expect(screen.queryByLabelText("AI 归类推荐")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "保存条目" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/items")).toBe(true);
+    });
+  });
+
+  it("M2-2: configures AI settings, tests failover, controls backfill/pause, and enriches item in detail drawer", async () => {
+    const { calls } = createMockFetch();
+
+    renderApp("/settings/ai");
+    expect(await screen.findByText("内置轻量外部 AI（主 API + 1 个备用回退）")).toBeInTheDocument();
+    expect(await screen.findByText("后台中文用途摘要富化队列")).toBeInTheDocument();
+
+    // Test primary -> fallback connection
+    fireEvent.click(screen.getByRole("button", { name: "测试主备回退" }));
+    expect(await screen.findByText(/连通正常 · fallback \(deepseek-chat\) · 142 ms/)).toBeInTheDocument();
+
+    // Trigger backfill and pause enrichment
+    fireEvent.click(screen.getByRole("button", { name: "补全存量未摘要条目" }));
+    expect(await screen.findByText(/扫描 10 条活跃条目：新入队 2 条/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "暂停富化" }));
+    expect(await screen.findByText(/已暂停后台中文摘要富化/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/ai/enrichment/pause")).toBe(true);
+
+    // Navigate back to workbench, open repo item, and trigger on-demand Chinese summary generation
+    fireEvent.click(screen.getByRole("button", { name: "全部条目" }));
+    const repoTitle = await screen.findByText("example/openwrt-tool");
+    fireEvent.click(repoTitle);
+
+    const enrichBtn = await screen.findByRole("button", { name: "生成中文摘要" });
+    fireEvent.click(enrichBtn);
+
+    expect(await screen.findByText("轻量级 OpenWrt 软路由配置与旁路由辅助工具")).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/ai/items/itm_01JREPO/enrich")).toBe(true);
   });
 });

@@ -10,10 +10,13 @@ import {
   Globe,
   HardDrive,
   KeyRound,
+  Pause,
   Play,
+  RefreshCw,
   Settings,
   ShieldCheck,
   ShieldOff,
+  Sparkles,
   Trash2,
   Upload,
 } from "lucide-react";
@@ -30,7 +33,7 @@ import type {
   TokenDTO,
 } from "../../lib/types";
 
-type SettingsTab = "security" | "proxy" | "webdav" | "backup" | "preferences";
+type SettingsTab = "security" | "proxy" | "webdav" | "ai" | "backup" | "preferences";
 
 const PROXY_SCOPES = [
   { key: "github", label: "GitHub GraphQL" },
@@ -38,7 +41,7 @@ const PROXY_SCOPES = [
   { key: "thumbnail", label: "封面抓取" },
   { key: "webdav", label: "坚果云 WebDAV" },
   { key: "short_link", label: "短链解析（b23.tv）" },
-  { key: "ai", label: "外部 AI API（M2）" },
+  { key: "ai", label: "外部 AI API" },
   { key: "telegram", label: "Telegram Bot（M3）" },
 ] as const;
 
@@ -848,6 +851,496 @@ function WebDAVSection({ settings }: { settings: SettingsDTO }) {
   );
 }
 
+function AISection({ settings }: { settings: SettingsDTO }) {
+  const qc = useQueryClient();
+  const ai = settings.ai;
+  const [enabled, setEnabled] = useState(ai.enabled);
+  const [recommendEnabled, setRecommendEnabled] = useState(ai.recommend_enabled);
+  const [enrichEnabled, setEnrichEnabled] = useState(ai.enrich_enabled);
+  const [promptVersion, setPromptVersion] = useState(ai.prompt_version || "v1");
+
+  const [primaryBaseURL, setPrimaryBaseURL] = useState(ai.primary.base_url);
+  const [primaryModel, setPrimaryModel] = useState(ai.primary.model);
+  const [primaryAPIKey, setPrimaryAPIKey] = useState("");
+  const [clearPrimaryKey, setClearPrimaryKey] = useState(false);
+
+  const [fallbackBaseURL, setFallbackBaseURL] = useState(ai.fallback.base_url);
+  const [fallbackModel, setFallbackModel] = useState(ai.fallback.model);
+  const [fallbackAPIKey, setFallbackAPIKey] = useState("");
+  const [clearFallbackKey, setClearFallbackKey] = useState(false);
+
+  const [savedMsg, setSavedMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [testNotice, setTestNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [backfillNotice, setBackfillNotice] = useState("");
+
+  const statusQuery = useQuery({
+    queryKey: ["ai-status"],
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/ai/status");
+      if (error || !data) throw error ?? new Error("加载 AI 状态失败");
+      return data;
+    },
+    refetchInterval: (query) => {
+      const st = query.state.data;
+      return st && (st.queued_jobs > 0 || st.running_jobs > 0) ? 2500 : false;
+    },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.PUT("/api/v1/settings", {
+        body: {
+          ai: {
+            enabled,
+            recommend_enabled: recommendEnabled,
+            enrich_enabled: enrichEnabled,
+            prompt_version: promptVersion.trim() || "v1",
+            primary: {
+              base_url: primaryBaseURL.trim(),
+              model: primaryModel.trim(),
+              ...(primaryAPIKey.trim() ? { api_key: primaryAPIKey.trim() } : {}),
+              clear_api_key: clearPrimaryKey,
+            },
+            fallback: {
+              base_url: fallbackBaseURL.trim(),
+              model: fallbackModel.trim(),
+              ...(fallbackAPIKey.trim() ? { api_key: fallbackAPIKey.trim() } : {}),
+              clear_api_key: clearFallbackKey,
+            },
+          },
+        },
+      });
+      if (error || !data) throw error ?? new Error("保存 AI 配置失败");
+      return data;
+    },
+    onSuccess: (updated) => {
+      qc.setQueryData(["settings"], updated);
+      setPrimaryAPIKey("");
+      setClearPrimaryKey(false);
+      setFallbackAPIKey("");
+      setClearFallbackKey(false);
+      setErrorMsg("");
+      setSavedMsg("AI 配置已加密保存");
+      setTimeout(() => setSavedMsg(""), 2500);
+      void qc.invalidateQueries({ queryKey: ["ai-status"] });
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
+  const testMutation = useMutation({
+    mutationFn: async (slot: "primary" | "fallback" | "auto") => {
+      const { data, error } = await api.POST("/api/v1/ai/test", {
+        body: {
+          slot,
+          primary: {
+            base_url: primaryBaseURL.trim(),
+            model: primaryModel.trim(),
+            ...(primaryAPIKey.trim() ? { api_key: primaryAPIKey.trim() } : {}),
+            clear_api_key: clearPrimaryKey,
+          },
+          fallback: {
+            base_url: fallbackBaseURL.trim(),
+            model: fallbackModel.trim(),
+            ...(fallbackAPIKey.trim() ? { api_key: fallbackAPIKey.trim() } : {}),
+            clear_api_key: clearFallbackKey,
+          },
+        },
+      });
+      if (error || !data) throw error ?? new Error("测试连通失败");
+      return data;
+    },
+    onSuccess: (res) => {
+      if (res.ok) {
+        setTestNotice({
+          ok: true,
+          text: `连通正常 · ${res.provider_used || res.slot} (${res.model_used || "—"}) · ${res.latency_ms} ms`,
+        });
+      } else {
+        setTestNotice({
+          ok: false,
+          text: `连通失败（${res.slot}）：${res.error || "上游不可用"}`,
+        });
+      }
+    },
+    onError: (err) => setTestNotice({ ok: false, text: extractErrorDetail(err) }),
+  });
+
+  const pauseMutation = useMutation({
+    mutationFn: async (paused: boolean) => {
+      const { data, error } = await api.POST("/api/v1/ai/enrichment/pause", {
+        body: { paused },
+      });
+      if (error || !data) throw error ?? new Error("切换暂停状态失败");
+      return data;
+    },
+    onSuccess: (res, paused) => {
+      setErrorMsg("");
+      qc.setQueryData(["ai-status"], res.status);
+      void qc.invalidateQueries({ queryKey: ["settings"] });
+      if (paused) {
+        setBackfillNotice("已暂停后台中文摘要富化；可随时点击继续以从断点续跑。");
+      } else if (res.backfill) {
+        setBackfillNotice(
+          `已继续后台富化：新入队 ${res.backfill.queued} 条（已缓存 ${res.backfill.skipped_cached}，隐私跳过 ${res.backfill.skipped_private}）。`,
+        );
+      } else {
+        setBackfillNotice("已继续后台中文摘要富化。");
+      }
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
+  const backfillMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.POST("/api/v1/ai/enrichment/backfill");
+      if (error || !data) throw error ?? new Error("入队存量补全失败");
+      return data;
+    },
+    onSuccess: (res) => {
+      setErrorMsg("");
+      setBackfillNotice(
+        `扫描 ${res.scanned} 条活跃条目：新入队 ${res.queued} 条，缓存命中 ${res.skipped_cached} 条，隐私跳过 ${res.skipped_private} 条，无需摘要 ${res.skipped_ineligible} 条。`,
+      );
+      void qc.invalidateQueries({ queryKey: ["ai-status"] });
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
+  const status = statusQuery.data;
+
+  return (
+    <div className="space-y-5">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          saveMutation.mutate();
+        }}
+        className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-medium">内置轻量外部 AI（主 API + 1 个备用回退）</h2>
+            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+              仅调用外部 OpenAI 兼容接口（零本地模型），严格限定「保存时推荐文件夹与已有正式标签」及「后台中文用途摘要」；隐私文件夹条目绝不外发。
+            </p>
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+            />
+            启用内置 AI
+          </label>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-4 rounded-lg border border-zinc-200/80 bg-zinc-50/70 px-3.5 py-2.5 text-xs dark:border-zinc-800 dark:bg-zinc-950/60">
+          <label className="inline-flex items-center gap-2 text-zinc-700 dark:text-zinc-300">
+            <input
+              type="checkbox"
+              checked={recommendEnabled}
+              onChange={(e) => setRecommendEnabled(e.target.checked)}
+            />
+            保存弹窗实时推荐（文件夹 + 正式标签）
+          </label>
+          <label className="inline-flex items-center gap-2 text-zinc-700 dark:text-zinc-300">
+            <input
+              type="checkbox"
+              checked={enrichEnabled}
+              onChange={(e) => setEnrichEnabled(e.target.checked)}
+            />
+            后台异步中文用途摘要（GitHub / 外文页）
+          </label>
+          <div className="ml-auto flex items-center gap-1.5">
+            <label htmlFor="ai-prompt-version" className="text-[11px] text-zinc-500">
+              缓存版本
+            </label>
+            <input
+              id="ai-prompt-version"
+              type="text"
+              maxLength={32}
+              value={promptVersion}
+              onChange={(e) => setPromptVersion(e.target.value)}
+              className="w-16 rounded-md border border-zinc-200 bg-white px-2 py-0.5 font-mono text-[11px] outline-none focus:border-zinc-500 dark:border-zinc-800 dark:bg-zinc-900"
+            />
+          </div>
+        </div>
+
+        <div className="space-y-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
+          <div className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
+            主 API（Primary · OpenAI 兼容）
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label htmlFor="ai-primary-url" className="mb-1 block text-xs text-zinc-500">
+                Base URL
+              </label>
+              <input
+                id="ai-primary-url"
+                type="url"
+                value={primaryBaseURL}
+                onChange={(e) => setPrimaryBaseURL(e.target.value)}
+                placeholder="https://api.openai.com/v1 或 https://api.deepseek.com/v1"
+                className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+              />
+            </div>
+            <div>
+              <label htmlFor="ai-primary-model" className="mb-1 block text-xs text-zinc-500">
+                模型名称（Model）
+              </label>
+              <input
+                id="ai-primary-model"
+                type="text"
+                value={primaryModel}
+                onChange={(e) => setPrimaryModel(e.target.value)}
+                placeholder="gpt-4o-mini / deepseek-chat"
+                className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+              />
+            </div>
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <label htmlFor="ai-primary-key" className="text-xs text-zinc-500">
+                  API Key（AES-256-GCM 加密）
+                </label>
+                {ai.primary.api_key_set && (
+                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400">已配置密钥</span>
+                )}
+              </div>
+              <input
+                id="ai-primary-key"
+                type="password"
+                value={primaryAPIKey}
+                onChange={(e) => setPrimaryAPIKey(e.target.value)}
+                placeholder={ai.primary.api_key_set ? "留空保持现有密钥不变" : "sk-..."}
+                className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+              />
+              {ai.primary.api_key_set && (
+                <label className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-zinc-400">
+                  <input
+                    type="checkbox"
+                    checked={clearPrimaryKey}
+                    onChange={(e) => setClearPrimaryKey(e.target.checked)}
+                  />
+                  清除已存主密钥
+                </label>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
+          <div>
+            <div className="text-xs font-medium text-zinc-800 dark:text-zinc-200">
+              备用回退 API（Fallback · 可选）
+            </div>
+            <p className="mt-0.5 text-[11px] text-zinc-400">
+              主 API 遇 429 限流、超时或报错时自动回退至备用接口；留空则仅使用主 API。
+            </p>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label htmlFor="ai-fallback-url" className="mb-1 block text-xs text-zinc-500">
+                Base URL
+              </label>
+              <input
+                id="ai-fallback-url"
+                type="url"
+                value={fallbackBaseURL}
+                onChange={(e) => setFallbackBaseURL(e.target.value)}
+                placeholder="https://openrouter.ai/api/v1"
+                className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+              />
+            </div>
+            <div>
+              <label htmlFor="ai-fallback-model" className="mb-1 block text-xs text-zinc-500">
+                模型名称（Model）
+              </label>
+              <input
+                id="ai-fallback-model"
+                type="text"
+                value={fallbackModel}
+                onChange={(e) => setFallbackModel(e.target.value)}
+                placeholder="google/gemini-2.5-flash"
+                className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+              />
+            </div>
+            <div>
+              <div className="mb-1 flex items-center justify-between">
+                <label htmlFor="ai-fallback-key" className="text-xs text-zinc-500">
+                  API Key（AES-256-GCM 加密）
+                </label>
+                {ai.fallback.api_key_set && (
+                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400">已配置密钥</span>
+                )}
+              </div>
+              <input
+                id="ai-fallback-key"
+                type="password"
+                value={fallbackAPIKey}
+                onChange={(e) => setFallbackAPIKey(e.target.value)}
+                placeholder={ai.fallback.api_key_set ? "留空保持现有密钥不变" : "sk-..."}
+                className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+              />
+              {ai.fallback.api_key_set && (
+                <label className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-zinc-400">
+                  <input
+                    type="checkbox"
+                    checked={clearFallbackKey}
+                    onChange={(e) => setClearFallbackKey(e.target.checked)}
+                  />
+                  清除已存备用密钥
+                </label>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {testNotice && (
+          <p
+            className={`text-xs ${
+              testNotice.ok
+                ? "text-emerald-600 dark:text-emerald-400"
+                : "text-red-600 dark:text-red-400"
+            }`}
+          >
+            {testNotice.text}
+          </p>
+        )}
+        {errorMsg && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{errorMsg}</p>}
+        {savedMsg && <p className="text-xs text-emerald-600 dark:text-emerald-400">{savedMsg}</p>}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={testMutation.isPending}
+              onClick={() => testMutation.mutate("primary")}
+              className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              测试主 API
+            </button>
+            <button
+              type="button"
+              disabled={testMutation.isPending}
+              onClick={() => testMutation.mutate("fallback")}
+              className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              测试备用 API
+            </button>
+            <button
+              type="button"
+              disabled={testMutation.isPending}
+              onClick={() => testMutation.mutate("auto")}
+              className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              {testMutation.isPending ? "测试中…" : "测试主备回退"}
+            </button>
+          </div>
+
+          <button
+            type="submit"
+            disabled={saveMutation.isPending}
+            className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          >
+            {saveMutation.isPending ? "保存中…" : "保存 AI 设置"}
+          </button>
+        </div>
+      </form>
+
+      <section className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 className="text-sm font-medium">后台中文用途摘要富化队列</h3>
+            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+              按「内容哈希 + 提示词版本」缓存避免重复消耗，支持随时暂停与断点续跑；自动跳过隐私文件夹条目。
+            </p>
+          </div>
+          {status && (
+            <span
+              className={`rounded-md border px-2 py-0.5 font-mono text-[11px] ${
+                status.enrich_paused
+                  ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+                  : status.enrich_enabled
+                    ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    : "border-zinc-200 bg-zinc-50 text-zinc-500 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-400"
+              }`}
+            >
+              {status.enrich_paused ? "已暂停" : status.enrich_enabled ? "运行中" : "未启用"}
+            </span>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          <div className="rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+            <div className="text-[11px] text-zinc-500">已有中文摘要</div>
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+              {status?.enriched_items ?? 0}
+            </div>
+          </div>
+          <div className="rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+            <div className="text-[11px] text-zinc-500">待补全条目</div>
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+              {status?.eligible_unenriched_items ?? 0}
+            </div>
+          </div>
+          <div className="rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+            <div className="text-[11px] text-zinc-500">隐私文件夹跳过</div>
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+              {status?.private_skipped_items ?? 0}
+            </div>
+          </div>
+          <div className="rounded-lg border border-zinc-200/80 bg-zinc-50/70 p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+            <div className="text-[11px] text-zinc-500">队列中 / 运行 / 失败</div>
+            <div className="mt-1 font-mono text-base font-semibold tabular-nums text-zinc-900 dark:text-zinc-100">
+              {status?.queued_jobs ?? 0} / {status?.running_jobs ?? 0} / {status?.failed_jobs ?? 0}
+            </div>
+          </div>
+        </div>
+
+        {backfillNotice && (
+          <p className="text-xs text-zinc-600 dark:text-zinc-300">{backfillNotice}</p>
+        )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={pauseMutation.isPending}
+            onClick={() => pauseMutation.mutate(!(status?.enrich_paused ?? ai.enrich_paused))}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          >
+            {status?.enrich_paused ?? ai.enrich_paused ? (
+              <>
+                <Play className="h-3.5 w-3.5" />
+                继续富化（自动续跑）
+              </>
+            ) : (
+              <>
+                <Pause className="h-3.5 w-3.5" />
+                暂停富化
+              </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            disabled={
+              backfillMutation.isPending ||
+              !(status?.enrich_enabled ?? (ai.enabled && ai.enrich_enabled && ai.configured)) ||
+              Boolean(status?.enrich_paused ?? ai.enrich_paused)
+            }
+            onClick={() => backfillMutation.mutate()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            {backfillMutation.isPending ? "入队中…" : "补全存量未摘要条目"}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function ExportRestoreSection() {
   const qc = useQueryClient();
   const [restoreJson, setRestoreJson] = useState("");
@@ -1209,6 +1702,7 @@ export function SettingsPage({
   const validInitial: SettingsTab =
     initialTab === "proxy" ||
     initialTab === "webdav" ||
+    initialTab === "ai" ||
     initialTab === "backup" ||
     initialTab === "preferences"
       ? initialTab
@@ -1219,6 +1713,7 @@ export function SettingsPage({
     { id: "security", label: "安全与 Token", icon: ShieldCheck },
     { id: "proxy", label: "出站代理", icon: Globe },
     { id: "webdav", label: "坚果云 WebDAV", icon: Cloud },
+    { id: "ai", label: "AI 推荐与摘要", icon: Sparkles },
     { id: "backup", label: "导出与恢复", icon: HardDrive },
     { id: "preferences", label: "外观与 Guide", icon: BookOpen },
   ];
@@ -1272,6 +1767,12 @@ export function SettingsPage({
                 <WebDAVSection key={JSON.stringify(settings.webdav)} settings={settings} />
               ) : (
                 <p className="py-12 text-center text-xs text-zinc-400">正在加载 WebDAV 设置…</p>
+              ))}
+            {tab === "ai" &&
+              (settings ? (
+                <AISection key={JSON.stringify(settings.ai)} settings={settings} />
+              ) : (
+                <p className="py-12 text-center text-xs text-zinc-400">正在加载 AI 设置…</p>
               ))}
             {tab === "backup" && <ExportRestoreSection />}
             {tab === "preferences" &&

@@ -85,3 +85,9 @@ SELECT id, kind, payload_json, result_json, status,
 FROM jobs
 WHERE status = 'running' AND updated_at <= ?
 ORDER BY updated_at ASC;
+
+-- name: CountJobsByKindGroupedStatus :many
+SELECT status, COUNT(*) AS cnt
+FROM jobs
+WHERE kind = ?
+GROUP BY status;

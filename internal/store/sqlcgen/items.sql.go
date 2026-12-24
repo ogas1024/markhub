@@ -292,6 +292,62 @@ func (q *Queries) ListActiveCanonicalKeys(ctx context.Context) ([]ListActiveCano
 	return items, nil
 }
 
+const listActiveItemsFull = `-- name: ListActiveItemsFull :many
+SELECT id, url, canonical_key, platform, kind, external_id,
+       title, original_title, note, folder_id,
+       thumbnail_path, thumbnail_source_url, ai_summary, keywords, meta_json,
+       capture_channel, source_created_at, content_hash,
+       created_at, updated_at, deleted_at
+FROM items
+WHERE deleted_at IS NULL
+ORDER BY created_at DESC, id DESC
+`
+
+func (q *Queries) ListActiveItemsFull(ctx context.Context) ([]Item, error) {
+	rows, err := q.db.QueryContext(ctx, listActiveItemsFull)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Item{}
+	for rows.Next() {
+		var i Item
+		if err := rows.Scan(
+			&i.ID,
+			&i.Url,
+			&i.CanonicalKey,
+			&i.Platform,
+			&i.Kind,
+			&i.ExternalID,
+			&i.Title,
+			&i.OriginalTitle,
+			&i.Note,
+			&i.FolderID,
+			&i.ThumbnailPath,
+			&i.ThumbnailSourceUrl,
+			&i.AiSummary,
+			&i.Keywords,
+			&i.MetaJson,
+			&i.CaptureChannel,
+			&i.SourceCreatedAt,
+			&i.ContentHash,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.DeletedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAllItemsForReclassify = `-- name: ListAllItemsForReclassify :many
 SELECT id, url, canonical_key, platform, kind, external_id, deleted_at
 FROM items
@@ -448,6 +504,34 @@ func (q *Queries) UpdateItem(ctx context.Context, arg UpdateItemParams) (int64, 
 		arg.ThumbnailSourceUrl,
 		arg.Keywords,
 		arg.MetaJson,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const updateItemAIEnrichment = `-- name: UpdateItemAIEnrichment :execrows
+UPDATE items
+SET ai_summary = ?, keywords = ?, content_hash = ?, updated_at = ?
+WHERE id = ?
+`
+
+type UpdateItemAIEnrichmentParams struct {
+	AiSummary   string
+	Keywords    string
+	ContentHash string
+	UpdatedAt   string
+	ID          string
+}
+
+func (q *Queries) UpdateItemAIEnrichment(ctx context.Context, arg UpdateItemAIEnrichmentParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateItemAIEnrichment,
+		arg.AiSummary,
+		arg.Keywords,
+		arg.ContentHash,
 		arg.UpdatedAt,
 		arg.ID,
 	)

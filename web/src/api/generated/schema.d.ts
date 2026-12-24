@@ -4,6 +4,108 @@
  */
 
 export interface paths {
+    "/api/v1/ai/enrichment/backfill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enqueue deduplicated background Chinese summary enrichment jobs for all eligible non-private unenriched items (Web session only) */
+        post: operations["backfillAIEnrichment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/enrichment/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Pause or resume background AI enrichment; resuming automatically queues remaining eligible non-private items (Web session only) */
+        post: operations["setAIEnrichmentPaused"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/items/{id}/enrich": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Generate or regenerate Chinese purpose summary and retrieval keywords for a single non-private Item */
+        post: operations["enrichItemAI"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/recommend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Recommend an existing non-private Folder and 1-5 existing Formal Tags for a URL being saved (gracefully degrades when AI is off/unreachable) */
+        post: operations["recommendItemOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read secret-free built-in AI capability flags and background Chinese summary enrichment progress */
+        get: operations["getAIStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ai/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Probe external OpenAI-compatible primary/fallback AI connectivity (Web session only) */
+        post: operations["testAIConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/login": {
         parameters: {
             query?: never;
@@ -907,6 +1009,151 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AIBackfillResultDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/AIBackfillResultDTO.json
+             */
+            readonly $schema?: string;
+            /** Format: int64 */
+            queued: number;
+            /** Format: int64 */
+            scanned: number;
+            /** Format: int64 */
+            skipped_cached: number;
+            /** Format: int64 */
+            skipped_ineligible: number;
+            /** Format: int64 */
+            skipped_private: number;
+        };
+        AIEnrichResultDTO: {
+            ai_summary?: string;
+            content_hash?: string;
+            item_id: string;
+            keywords?: string;
+            model_used?: string;
+            provider_used?: string;
+            /** @enum {string} */
+            status: "enriched" | "cached" | "skipped_private" | "skipped_disabled" | "skipped_paused" | "skipped_ineligible" | "skipped_not_found";
+        };
+        AIFolderSuggestionDTO: {
+            id: string;
+            name: string;
+            path: string;
+            reason?: string;
+        };
+        AIProviderDTO: {
+            /** @description Indicates whether an API key is stored (plaintext key is never returned). */
+            api_key_set: boolean;
+            base_url: string;
+            model: string;
+        };
+        AIRecommendInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/AIRecommendInputBody.json
+             */
+            readonly $schema?: string;
+            description?: string;
+            /** @description Optional currently selected target folder; if private, third-party AI is never called. */
+            folder_id?: string;
+            /** @enum {string} */
+            kind?: "video" | "repo" | "account" | "link";
+            platform?: string;
+            title?: string;
+            url: string;
+        };
+        AIRecommendOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/AIRecommendOutputBody.json
+             */
+            readonly $schema?: string;
+            available: boolean;
+            degraded?: boolean;
+            folder?: components["schemas"]["AIFolderSuggestionDTO"];
+            model_used?: string;
+            provider_used?: string;
+            reason?: string;
+            tags: components["schemas"]["AITagSuggestionDTO"][] | null;
+        };
+        AISettingsDTO: {
+            configured: boolean;
+            enabled: boolean;
+            enrich_enabled: boolean;
+            enrich_paused: boolean;
+            fallback: components["schemas"]["AIProviderDTO"];
+            primary: components["schemas"]["AIProviderDTO"];
+            prompt_version: string;
+            recommend_enabled: boolean;
+        };
+        AIStatusDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/AIStatusDTO.json
+             */
+            readonly $schema?: string;
+            configured: boolean;
+            /** Format: int64 */
+            done_jobs: number;
+            /** Format: int64 */
+            eligible_unenriched_items: number;
+            enabled: boolean;
+            enrich_enabled: boolean;
+            enrich_paused: boolean;
+            /** Format: int64 */
+            enriched_items: number;
+            /** Format: int64 */
+            failed_jobs: number;
+            has_fallback: boolean;
+            /** Format: int64 */
+            private_skipped_items: number;
+            prompt_version: string;
+            /** Format: int64 */
+            queued_jobs: number;
+            recommend_enabled: boolean;
+            /** Format: int64 */
+            running_jobs: number;
+        };
+        AITagSuggestionDTO: {
+            id: string;
+            name_en: string;
+            name_zh?: string;
+        };
+        AITestConnectionInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/AITestConnectionInputBody.json
+             */
+            readonly $schema?: string;
+            fallback?: components["schemas"]["UpdateAIProviderDTO"];
+            primary?: components["schemas"]["UpdateAIProviderDTO"];
+            /**
+             * @default auto
+             * @enum {string}
+             */
+            slot: "primary" | "fallback" | "auto";
+        };
+        AITestConnectionOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/AITestConnectionOutputBody.json
+             */
+            readonly $schema?: string;
+            error?: string;
+            /** Format: int64 */
+            latency_ms: number;
+            model_used?: string;
+            ok: boolean;
+            provider_used?: string;
+            slot: string;
+        };
         APITokenDTO: {
             /** Format: date-time */
             created_at: string;
@@ -1247,6 +1494,26 @@ export interface components {
             oldest_draft_at?: string;
             /** Format: int64 */
             overdue_draft_count: number;
+        };
+        EnrichItemAIInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/EnrichItemAIInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Force regeneration even when content_hash + prompt_version cache matches or the item title is already Chinese. */
+            force?: boolean;
+        };
+        EnrichItemAIOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/EnrichItemAIOutputBody.json
+             */
+            readonly $schema?: string;
+            item: components["schemas"]["ItemDTO"];
+            result: components["schemas"]["AIEnrichResultDTO"];
         };
         ErrorDetail: {
             /** @description Where the error occurred, e.g. 'body.items[3].tags' or 'path.thing-id' */
@@ -2116,6 +2383,25 @@ export interface components {
             ranges?: components["schemas"]["TextRangeDTO"][] | null;
             snippet: string;
         };
+        SetAIEnrichPausedInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/SetAIEnrichPausedInputBody.json
+             */
+            readonly $schema?: string;
+            paused: boolean;
+        };
+        SetAIEnrichPausedOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/SetAIEnrichPausedOutputBody.json
+             */
+            readonly $schema?: string;
+            backfill?: components["schemas"]["AIBackfillResultDTO"];
+            status: components["schemas"]["AIStatusDTO"];
+        };
         SettingsDTO: {
             /**
              * Format: uri
@@ -2123,6 +2409,7 @@ export interface components {
              * @example https://example.com/SettingsDTO.json
              */
             readonly $schema?: string;
+            ai: components["schemas"]["AISettingsDTO"];
             proxy: components["schemas"]["ProxyConfigDTO"];
             ui: components["schemas"]["UIPrefsDTO"];
             webdav: components["schemas"]["WebDAVSettingsDTO"];
@@ -2367,6 +2654,23 @@ export interface components {
             /** @enum {string} */
             theme: "system" | "light" | "dark";
         };
+        UpdateAIProviderDTO: {
+            /** @description Optional API key. Omit or leave empty to keep the stored secret. */
+            api_key?: string;
+            base_url?: string;
+            /** @description Set true to remove the stored API key. */
+            clear_api_key?: boolean;
+            model?: string;
+        };
+        UpdateAISettingsDTO: {
+            enabled?: boolean;
+            enrich_enabled?: boolean;
+            enrich_paused?: boolean;
+            fallback?: components["schemas"]["UpdateAIProviderDTO"];
+            primary?: components["schemas"]["UpdateAIProviderDTO"];
+            prompt_version?: string;
+            recommend_enabled?: boolean;
+        };
         UpdateFolderInputBody: {
             /**
              * Format: uri
@@ -2421,6 +2725,7 @@ export interface components {
              * @example https://example.com/UpdateSettingsInputBody.json
              */
             readonly $schema?: string;
+            ai?: components["schemas"]["UpdateAISettingsDTO"];
             proxy?: components["schemas"]["ProxyConfigDTO"];
             ui?: components["schemas"]["UpdateUIPrefsDTO"];
             webdav?: components["schemas"]["UpdateWebDAVSettingsDTO"];
@@ -2558,6 +2863,198 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    backfillAIEnrichment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIBackfillResultDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    setAIEnrichmentPaused: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetAIEnrichPausedInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetAIEnrichPausedOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    enrichItemAI: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EnrichItemAIInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EnrichItemAIOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    recommendItemOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIRecommendInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIRecommendOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getAIStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIStatusDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    testAIConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AITestConnectionInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AITestConnectionOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
     authLogin: {
         parameters: {
             query?: never;

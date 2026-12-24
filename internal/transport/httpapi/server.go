@@ -33,6 +33,7 @@ type Config struct {
 	Importer     *core.Importer
 	Structure    *core.Structure
 	Backup       *core.Backup
+	AI           *core.AI
 	MCPHandler   http.Handler
 }
 
@@ -45,6 +46,7 @@ type Server struct {
 	imp       *core.Importer
 	structure *core.Structure
 	backup    *core.Backup
+	ai        *core.AI
 	cfg       Config
 }
 
@@ -83,6 +85,7 @@ func NewServer(auth *core.Auth, lib *core.Library, cfg Config) *Server {
 		imp:       cfg.Importer,
 		structure: cfg.Structure,
 		backup:    cfg.Backup,
+		ai:        cfg.AI,
 		cfg:       cfg,
 	}
 
@@ -96,6 +99,7 @@ func NewServer(auth *core.Auth, lib *core.Library, cfg Config) *Server {
 	s.registerImportRoutes()
 	s.registerStructureRoutes()
 	s.registerBackupRoutes()
+	s.registerAIRoutes()
 	if cfg.MCPHandler != nil {
 		r.Handle("/mcp", cfg.MCPHandler)
 	}

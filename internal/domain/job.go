@@ -32,6 +32,8 @@ const (
 	JobKindImportBilibili = "import_bilibili"
 	// JobKindBackupWebDAV executes an online SQLite + full JSON backup archive upload and retention prune via WebDAV.
 	JobKindBackupWebDAV = "backup_webdav" //nolint:gosec // Job kind identifier, not a credential.
+	// JobKindAIEnrich generates a Chinese purpose summary and retrieval keywords for an eligible non-private Item.
+	JobKindAIEnrich = "ai_enrich"
 )
 
 // IsImportJobKind reports whether kind is one of the supported platform import job kinds.
@@ -64,6 +66,12 @@ type FetchThumbnailPayload struct {
 	ItemID    string `json:"item_id"`
 	SourceURL string `json:"source_url"`
 	Platform  string `json:"platform,omitempty"`
+}
+
+// AIEnrichPayload is the JSON payload for JobKindAIEnrich jobs.
+type AIEnrichPayload struct {
+	ItemID string `json:"item_id"`
+	Force  bool   `json:"force,omitempty"`
 }
 
 // ThumbnailData holds a locally cached WebP thumbnail and HTTP cache validators.

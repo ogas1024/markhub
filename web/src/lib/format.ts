@@ -160,14 +160,20 @@ export interface FlatFolderOption {
   isPrivate: boolean;
 }
 
-export function flattenFolderTree(nodes: FolderTreeNodeDTO[] | null | undefined, parentPath = "", depth = 0): FlatFolderOption[] {
+export function flattenFolderTree(
+  nodes: FolderTreeNodeDTO[] | null | undefined,
+  parentPath = "",
+  depth = 0,
+  parentPrivate = false,
+): FlatFolderOption[] {
   if (!nodes || nodes.length === 0) return [];
   const out: FlatFolderOption[] = [];
   for (const n of nodes) {
     const path = parentPath ? `${parentPath} / ${n.name}` : n.name;
-    out.push({ id: n.id, name: n.name, path, depth, isPrivate: n.is_private });
+    const isPrivate = parentPrivate || n.is_private;
+    out.push({ id: n.id, name: n.name, path, depth, isPrivate });
     if (n.children && n.children.length > 0) {
-      out.push(...flattenFolderTree(n.children, path, depth + 1));
+      out.push(...flattenFolderTree(n.children, path, depth + 1, isPrivate));
     }
   }
   return out;

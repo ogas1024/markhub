@@ -178,6 +178,40 @@ type UpdateWebDAVSettingsDTO struct {
 	RetentionCount int     `json:"retention_count,omitempty" minimum:"0" maximum:"365"`
 }
 
+type AIProviderDTO struct {
+	BaseURL   string `json:"base_url"`
+	Model     string `json:"model"`
+	APIKeySet bool   `json:"api_key_set" doc:"Indicates whether an API key is stored (plaintext key is never returned)."`
+}
+
+type AISettingsDTO struct {
+	Enabled          bool          `json:"enabled"`
+	RecommendEnabled bool          `json:"recommend_enabled"`
+	EnrichEnabled    bool          `json:"enrich_enabled"`
+	EnrichPaused     bool          `json:"enrich_paused"`
+	Primary          AIProviderDTO `json:"primary"`
+	Fallback         AIProviderDTO `json:"fallback"`
+	PromptVersion    string        `json:"prompt_version"`
+	Configured       bool          `json:"configured"`
+}
+
+type UpdateAIProviderDTO struct {
+	BaseURL     *string `json:"base_url,omitempty" maxLength:"2048"`
+	Model       *string `json:"model,omitempty" maxLength:"128"`
+	APIKey      *string `json:"api_key,omitempty" maxLength:"512" doc:"Optional API key. Omit or leave empty to keep the stored secret."`
+	ClearAPIKey bool    `json:"clear_api_key,omitempty" doc:"Set true to remove the stored API key."`
+}
+
+type UpdateAISettingsDTO struct {
+	Enabled          *bool                `json:"enabled,omitempty"`
+	RecommendEnabled *bool                `json:"recommend_enabled,omitempty"`
+	EnrichEnabled    *bool                `json:"enrich_enabled,omitempty"`
+	EnrichPaused     *bool                `json:"enrich_paused,omitempty"`
+	Primary          *UpdateAIProviderDTO `json:"primary,omitempty"`
+	Fallback         *UpdateAIProviderDTO `json:"fallback,omitempty"`
+	PromptVersion    *string              `json:"prompt_version,omitempty" maxLength:"32"`
+}
+
 type UIPrefsDTO struct {
 	Language   string `json:"language" enum:"system,zh-CN,en"`
 	TagDisplay string `json:"tag_display" enum:"en,zh"`
@@ -193,6 +227,7 @@ type UpdateUIPrefsDTO struct {
 type SettingsDTO struct {
 	Proxy  ProxyConfigDTO    `json:"proxy"`
 	WebDAV WebDAVSettingsDTO `json:"webdav"`
+	AI     AISettingsDTO     `json:"ai"`
 	UI     UIPrefsDTO        `json:"ui"`
 }
 
@@ -204,6 +239,7 @@ type UpdateSettingsInput struct {
 	Body struct {
 		Proxy  *ProxyConfigDTO          `json:"proxy,omitempty"`
 		WebDAV *UpdateWebDAVSettingsDTO `json:"webdav,omitempty"`
+		AI     *UpdateAISettingsDTO     `json:"ai,omitempty"`
 		UI     *UpdateUIPrefsDTO        `json:"ui,omitempty"`
 	}
 }
@@ -390,6 +426,9 @@ func (s *Server) registerBackupRoutes() {
 				RetentionCount: in.Body.WebDAV.RetentionCount,
 			}
 		}
+		if in.Body.AI != nil {
+			coreIn.AI = fromUpdateAISettingsDTO(in.Body.AI)
+		}
 		if in.Body.UI != nil {
 			u := domain.UIPrefs{
 				Language:   in.Body.UI.Language,
@@ -477,6 +516,24 @@ func toSettingsDTO(s domain.AppSettings) SettingsDTO {
 			Cron:           s.WebDAV.Cron,
 			RetentionCount: s.WebDAV.RetentionCount,
 			NextRunAt:      s.WebDAV.NextRunAt,
+		},
+		AI: AISettingsDTO{
+			Enabled:          s.AI.Enabled,
+			RecommendEnabled: s.AI.RecommendEnabled,
+			EnrichEnabled:    s.AI.EnrichEnabled,
+			EnrichPaused:     s.AI.EnrichPaused,
+			Primary: AIProviderDTO{
+				BaseURL:   s.AI.Primary.BaseURL,
+				Model:     s.AI.Primary.Model,
+				APIKeySet: s.AI.Primary.APIKeySet,
+			},
+			Fallback: AIProviderDTO{
+				BaseURL:   s.AI.Fallback.BaseURL,
+				Model:     s.AI.Fallback.Model,
+				APIKeySet: s.AI.Fallback.APIKeySet,
+			},
+			PromptVersion: s.AI.PromptVersion,
+			Configured:    s.AI.Configured,
 		},
 		UI: UIPrefsDTO{
 			Language:   s.UI.Language,

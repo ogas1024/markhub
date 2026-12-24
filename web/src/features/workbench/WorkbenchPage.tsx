@@ -66,6 +66,7 @@ export function WorkbenchPage({
   tags,
   draftStats,
   tagDisplay,
+  aiConfigured = false,
   onEditSmartList,
   onCreateChildSmartList,
   onSaveAsSmartList,
@@ -84,6 +85,7 @@ export function WorkbenchPage({
   tags: TagDTO[];
   draftStats?: DraftTagStatsDTO;
   tagDisplay: TagDisplayMode;
+  aiConfigured?: boolean;
   onEditSmartList: (smartList: SmartListDTO) => void;
   onCreateChildSmartList: (parentId: string) => void;
   onSaveAsSmartList: (initial: {
@@ -800,6 +802,7 @@ export function WorkbenchPage({
           folderOptions={folderOptions}
           allTags={tags}
           tagDisplay={tagDisplay}
+          aiConfigured={aiConfigured}
           onClose={() => onSelectItem(null)}
           onUpdated={(updated) => onSelectItem(updated)}
           onRemoved={() => onSelectItem(null)}
