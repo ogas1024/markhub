@@ -256,7 +256,7 @@ func extractResultText(res *sdkmcp.CallToolResult) string {
 
 func TestStreamableHTTPMCPAuthAndReverseProxyHost(t *testing.T) {
 	t.Parallel()
-	env := setupMCPTestEnv(t, "https://markhub.ogas.host")
+	env := setupMCPTestEnv(t, "https://markhub.example.com")
 	mcpURL := env.server.URL + "/mcp"
 
 	postMCP := func(headers map[string]string, cookies []*http.Cookie) *http.Response {
@@ -302,7 +302,7 @@ func TestStreamableHTTPMCPAuthAndReverseProxyHost(t *testing.T) {
 	}
 
 	// 4. Reverse-proxied public Host header over 127.0.0.1 succeeds (no 403 DNS rebinding false positive).
-	session := connectStreamableMCP(t, mcpURL, env.roToken, "markhub.ogas.host")
+	session := connectStreamableMCP(t, mcpURL, env.roToken, "markhub.example.com")
 	toolsRes, err := session.ListTools(context.Background(), nil)
 	if err != nil {
 		t.Fatalf("ListTools via reverse-proxy Host: %v", err)
@@ -409,13 +409,13 @@ func TestStreamableHTTPMCPConcurrentPrincipalIsolation(t *testing.T) {
 
 func TestStdioBridgeConfigAndAuthFailure(t *testing.T) {
 	t.Parallel()
-	env := setupMCPTestEnv(t, "https://markhub.ogas.host")
+	env := setupMCPTestEnv(t, "https://markhub.example.com")
 
 	// Endpoint resolution handles both root URL and explicit /mcp URL.
-	if got, err := mcptransport.ResolveEndpoint("https://markhub.ogas.host/"); err != nil || got != "https://markhub.ogas.host/mcp" {
+	if got, err := mcptransport.ResolveEndpoint("https://markhub.example.com/"); err != nil || got != "https://markhub.example.com/mcp" {
 		t.Fatalf("ResolveEndpoint root: got %q err=%v", got, err)
 	}
-	if got, err := mcptransport.ResolveEndpoint("https://markhub.ogas.host/mcp"); err != nil || got != "https://markhub.ogas.host/mcp" {
+	if got, err := mcptransport.ResolveEndpoint("https://markhub.example.com/mcp"); err != nil || got != "https://markhub.example.com/mcp" {
 		t.Fatalf("ResolveEndpoint /mcp: got %q err=%v", got, err)
 	}
 	if _, err := mcptransport.ResolveEndpoint("ftp://invalid"); err == nil {
@@ -485,9 +485,9 @@ func TestMCPEndToEndBothTransports(t *testing.T) {
 	}{
 		{
 			name:      "streamable_http",
-			publicURL: "https://markhub.ogas.host",
+			publicURL: "https://markhub.example.com",
 			connect: func(t *testing.T, env *mcpTestEnv, token string) *sdkmcp.ClientSession {
-				return connectStreamableMCP(t, env.server.URL+"/mcp", token, "markhub.ogas.host")
+				return connectStreamableMCP(t, env.server.URL+"/mcp", token, "markhub.example.com")
 			},
 		},
 		{

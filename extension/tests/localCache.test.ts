@@ -12,7 +12,7 @@ import { DEFAULT_SETTINGS, type ExtensionSettings, type FolderTreeNodeDTO } from
 
 const CONFIGURED_SETTINGS: ExtensionSettings = {
   ...DEFAULT_SETTINGS,
-  serverUrl: "https://markhub.ogas.host",
+  serverUrl: "https://markhub.example.com",
   apiToken: "mh_test_token",
 };
 

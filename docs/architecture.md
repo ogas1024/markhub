@@ -18,7 +18,7 @@ flowchart LR
     end
 
     subgraph VPS["国内 VPS"]
-        Caddy["现有 Caddy<br/>markhub.ogas.host:443"]
+        Caddy["现有 Caddy<br/>markhub.example.com:443"]
         subgraph Container["Docker Compose 单容器: markhub"]
             HTTP["transport/httpapi<br/>Chi + Huma OpenAPI 3.1<br/>+ /mcp Streamable HTTP<br/>+ embed Web 静态资源"]
             Core["internal/core<br/>零框架/零驱动依赖"]
@@ -53,7 +53,7 @@ flowchart LR
    - `markhub serve`（VPS 容器入口）：启动 Web UI、REST API `/api/v1/*`、远程 Streamable HTTP MCP `/mcp` 及进程内 `worker`。
    - `markhub <subcommand>` & `markhub mcp --stdio`（本机运行）：通过 `MARKHUB_URL` + `MARKHUB_TOKEN` 分别调用 VPS 的 REST `/api/v1/*` 与透传桥接远程 Streamable HTTP `/mcp`，所有业务逻辑与 MCP 工具定义单一真源驻留在 VPS `internal/core`，本机任何只支持 stdio MCP 或终端命令的外部 Agent 均可零漂移操控远程库。
    - `markhub admin reset-password` / `markhub admin reclassify`（容器内运维命令）：直连本地 SQLite 执行运维任务。
-2. **端口与反代**：Docker Compose 仅绑定 `127.0.0.1:8080:8080`，由你现有的 Caddy 反代至 `markhub.ogas.host:443`（不内置第二个 Caddy）。
+2. **端口与反代**：Docker Compose 仅绑定 `127.0.0.1:8080:8080`，由你现有的 Caddy 反代至 `markhub.example.com:443`（不内置第二个 Caddy）。
 
 ---
 
@@ -648,16 +648,16 @@ services:
       TZ: Asia/Shanghai
       MARKHUB_DATA_DIR: /data
       MARKHUB_LISTEN: ":8080"
-      MARKHUB_PUBLIC_URL: "https://markhub.ogas.host"
+      MARKHUB_PUBLIC_URL: "${MARKHUB_PUBLIC_URL:-}"   # 生产 HTTPS 域名在 .env 中设置，如 https://markhub.example.com
       MARKHUB_SECRET_KEY: "${MARKHUB_SECRET_KEY}"     # 32-byte hex/base64，加密 DB 内第三方密钥
-      MARKHUB_INIT_USER: "${MARKHUB_INIT_USER:-ogas}" # 仅首次空库初始化生效
+      MARKHUB_INIT_USER: "${MARKHUB_INIT_USER:-}"     # 仅首次空库初始化生效
       MARKHUB_INIT_PASS: "${MARKHUB_INIT_PASS}"       # 仅首次空库初始化生效
 ```
 
 现有 Caddy 只需新增 3 行反代配置：
 
 ```caddyfile
-markhub.ogas.host {
+markhub.example.com {
     reverse_proxy 127.0.0.1:8080
 }
 ```

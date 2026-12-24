@@ -16,7 +16,7 @@ function buildBootstrap(overrides: Partial<PopupBootstrapResponse> = {}): PopupB
   return {
     settings: {
       ...DEFAULT_SETTINGS,
-      serverUrl: "https://markhub.ogas.host",
+      serverUrl: "https://markhub.example.com",
       apiToken: "mh_rw_token",
     },
     lookup: {
@@ -420,7 +420,7 @@ describe("Popup UI flows (F-EXT-1, F-EXT-2, F-EXT-4, A10, A11)", () => {
     });
 
     fireEvent.change(screen.getByLabelText("服务器地址"), {
-      target: { value: "https://markhub.ogas.host" },
+      target: { value: "https://markhub.example.com" },
     });
     fireEvent.change(screen.getByLabelText(/API Token/), {
       target: { value: "mh_ro_token" },
@@ -432,7 +432,7 @@ describe("Popup UI flows (F-EXT-1, F-EXT-2, F-EXT-4, A10, A11)", () => {
     });
     expect(sendMessage).toHaveBeenCalledWith({
       type: "TEST_CONNECTION",
-      serverUrl: "https://markhub.ogas.host",
+      serverUrl: "https://markhub.example.com",
       apiToken: "mh_ro_token",
     });
     expect(sendMessage).toHaveBeenCalledWith(

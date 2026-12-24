@@ -150,7 +150,7 @@ describe("Client-side DOM page collectors (YouTube Watch Later / X / Forums, zer
 
     const storage = new ExtensionStorage(new MemoryStorageArea());
     await storage.setSettings({
-      serverUrl: "https://markhub.ogas.host",
+      serverUrl: "https://markhub.example.com",
       apiToken: "mh_rw_test",
       aiRecommendEnabled: true,
       platformIndicatorMode: "always",
