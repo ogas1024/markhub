@@ -17,6 +17,7 @@ import type {
   ItemDetailResponse,
   LocalLookupResult,
   PopupBootstrapResponse,
+  PushCollectedBatchResponse,
   SaveItemResponse,
   SimpleOkResponse,
   SyncCacheResponse,
@@ -555,6 +556,62 @@ export class BackgroundController {
 
       case "GET_BILIBILI_SYNC_STATE":
         return this.biliSyncState;
+
+      case "PUSH_COLLECTED_BATCH": {
+        if (!this.settings.serverUrl || !this.settings.apiToken) {
+          return {
+            ok: false,
+            error: "请先在设置页配置 MarkHub 服务器地址和读写 API Token",
+          } satisfies PushCollectedBatchResponse;
+        }
+        try {
+          const client = this.createClient();
+          const commonOpts = {
+            preserve_folders: msg.options.preserveFolders,
+            group_as_draft_tag: msg.options.groupAsDraftTag,
+            ...(!msg.options.preserveFolders && msg.options.targetFolderId
+              ? { target_folder_id: msg.options.targetFolderId }
+              : {}),
+          };
+          let job =
+            msg.batch.source === "youtube"
+              ? await client.importYouTube({
+                  mode: "json",
+                  data: msg.batch.payload,
+                  ...commonOpts,
+                })
+              : msg.batch.source === "x"
+                ? await client.importX({
+                    data: msg.batch.payload,
+                    ...commonOpts,
+                  })
+                : await client.importForum({
+                    mode: "file",
+                    forum_type: msg.batch.forumType ?? "json",
+                    ...(msg.batch.baseUrl ? { base_url: msg.batch.baseUrl } : {}),
+                    data: msg.batch.payload,
+                    ...commonOpts,
+                  });
+
+          // Brief bounded poll so small batches display final report immediately in popup.
+          const sleepFn =
+            this.sleep ??
+            ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+          for (let i = 0; i < 10 && (job.status === "queued" || job.status === "running"); i++) {
+            await sleepFn(250);
+            job = await client.getImportJob(job.id);
+          }
+          if (job.status === "done") {
+            await this.syncLocalCache();
+          }
+          return { ok: true, job } satisfies PushCollectedBatchResponse;
+        } catch (err) {
+          return {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          } satisfies PushCollectedBatchResponse;
+        }
+      }
 
       case "OPEN_MARKHUB": {
         if (!this.settings.serverUrl || !this.ext.tabs?.create) {

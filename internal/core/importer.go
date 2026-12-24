@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -69,6 +70,25 @@ type BilibiliParser interface {
 	ParseJSON(data []byte) ([]domain.ImportEntry, error)
 }
 
+// YouTubeProvider imports YouTube playlists/likes/subscriptions via OAuth, Takeout CSV, or extension JSON.
+type YouTubeProvider interface {
+	FetchOAuth(ctx context.Context, accessToken string, opts domain.YouTubeFetchOptions, onProgress func(fetched, total int64)) ([]domain.ImportEntry, error)
+	ParseTakeoutCSV(data []byte, playlistName string) ([]domain.ImportEntry, error)
+	ParseJSON(data []byte, defaultPlaylist string) ([]domain.ImportEntry, error)
+}
+
+// XParser parses client-extracted X / Twitter JSON (twitter-web-exporter or extension push).
+type XParser interface {
+	ParseJSON(data []byte) ([]domain.ImportEntry, error)
+}
+
+// ForumProvider fetches or parses Discourse (Linux.DO), Reddit, NodeSeek, NGA, and generic forum exports.
+type ForumProvider interface {
+	FetchDiscourseAPI(ctx context.Context, baseURL, username, apiKey string, onProgress func(fetched, total int64)) ([]domain.ImportEntry, error)
+	FetchRedditAPI(ctx context.Context, username, accessToken string, onProgress func(fetched, total int64)) ([]domain.ImportEntry, error)
+	ParseExport(forumType, baseURL string, data []byte) ([]domain.ImportEntry, error)
+}
+
 // ImporterOptions configures Importer dependencies.
 type ImporterOptions struct {
 	Now              func() time.Time
@@ -80,11 +100,15 @@ type ImporterOptions struct {
 	Raindrop         RaindropProvider
 	GitHub           GitHubProvider
 	Bilibili         BilibiliParser
+	YouTube          YouTubeProvider
+	X                XParser
+	Forum            ForumProvider
 }
 
 // Importer is the deep core module orchestrating idempotent multi-platform imports
-// (Raindrop, GitHub Stars, Bilibili JSON) with Tombstone blocking, personal-field preservation,
-// optional one-shot Draft Tag conversion, cover thumbnail queueing, and live job progress.
+// (Raindrop, GitHub Stars, Bilibili, YouTube, X, Forums) with Tombstone blocking,
+// personal-field preservation, optional one-shot Draft Tag conversion, cover thumbnail queueing,
+// and live job progress.
 type Importer struct {
 	store    ImportStore
 	norm     *urlnorm.Normalizer
@@ -95,6 +119,9 @@ type Importer struct {
 	raindrop RaindropProvider
 	github   GitHubProvider
 	bilibili BilibiliParser
+	youtube  YouTubeProvider
+	x        XParser
+	forum    ForumProvider
 	now      func() time.Time
 }
 
@@ -118,6 +145,9 @@ func NewImporter(store ImportStore, opts ImporterOptions) *Importer {
 		raindrop: opts.Raindrop,
 		github:   opts.GitHub,
 		bilibili: opts.Bilibili,
+		youtube:  opts.YouTube,
+		x:        opts.X,
+		forum:    opts.Forum,
 		now:      nowFn,
 	}
 }
@@ -145,6 +175,36 @@ type BilibiliImportInput struct {
 	Options domain.ImportOptions
 }
 
+// YouTubeImportInput configures a YouTube OAuth API, Takeout CSV, or client/extension JSON import.
+type YouTubeImportInput struct {
+	Mode         string // "oauth" | "takeout" | "json" (inferred when omitted)
+	AccessToken  string
+	Fetch        domain.YouTubeFetchOptions
+	Content      string
+	RawJSON      []byte
+	PlaylistName string
+	Options      domain.ImportOptions
+}
+
+// XImportInput configures a client-extracted X / Twitter JSON import (Cookie never touches server).
+type XImportInput struct {
+	RawJSON []byte
+	Options domain.ImportOptions
+}
+
+// ForumImportInput configures a Discourse (Linux.DO), Reddit, or generic NodeSeek/NGA forum import.
+type ForumImportInput struct {
+	Mode        string // "api" | "file" (inferred when omitted)
+	ForumType   string // "discourse" | "reddit" | "json"
+	BaseURL     string
+	Username    string
+	APIKey      string
+	AccessToken string
+	Content     string
+	RawJSON     []byte
+	Options     domain.ImportOptions
+}
+
 type raindropJobPayload struct {
 	Mode         string               `json:"mode"`
 	TokenEnc     string               `json:"token_enc,omitempty"`
@@ -162,6 +222,27 @@ type githubJobPayload struct {
 type bilibiliJobPayload struct {
 	Entries []domain.ImportEntry `json:"entries,omitempty"`
 	Options domain.ImportOptions `json:"options"`
+}
+
+type youtubeJobPayload struct {
+	Mode     string                     `json:"mode"`
+	TokenEnc string                     `json:"token_enc,omitempty"`
+	Fetch    domain.YouTubeFetchOptions `json:"fetch"`
+	Entries  []domain.ImportEntry       `json:"entries,omitempty"`
+	Options  domain.ImportOptions       `json:"options"`
+}
+
+type xJobPayload struct {
+	Entries []domain.ImportEntry `json:"entries,omitempty"`
+	Options domain.ImportOptions `json:"options"`
+}
+
+type forumJobPayload struct {
+	Mode      string                   `json:"mode"`
+	Fetch     domain.ForumFetchOptions `json:"fetch"`
+	SecretEnc string                   `json:"secret_enc,omitempty"`
+	Entries   []domain.ImportEntry     `json:"entries,omitempty"`
+	Options   domain.ImportOptions     `json:"options"`
 }
 
 // StartRaindropImport validates input, encrypts API tokens (or pre-parses export files),
@@ -285,6 +366,225 @@ func (im *Importer) StartBilibiliImport(ctx context.Context, principal domain.Pr
 		Options: opts,
 	}
 	return im.enqueueImportJob(ctx, domain.ImportSourceBilibili, payload, int64(len(entries)))
+}
+
+// StartYouTubeImport validates input and enqueues an idempotent YouTube import job
+// supporting OAuth Data API v3, Google Takeout CSV, and client/extension Watch Later JSON.
+func (im *Importer) StartYouTubeImport(ctx context.Context, principal domain.Principal, in YouTubeImportInput) (domain.ImportJob, error) {
+	if !principal.CanWrite() {
+		return domain.ImportJob{}, domain.ErrForbidden
+	}
+	if im.jobs == nil || im.youtube == nil {
+		return domain.ImportJob{}, fmt.Errorf("%w: youtube importer is not configured", domain.ErrInvalidInput)
+	}
+	opts, err := im.validateOptions(ctx, in.Options)
+	if err != nil {
+		return domain.ImportJob{}, err
+	}
+
+	mode := strings.ToLower(strings.TrimSpace(in.Mode))
+	token := strings.TrimSpace(in.AccessToken)
+	content := strings.TrimSpace(in.Content)
+	rawJSON := bytesTrimSpace(in.RawJSON)
+
+	if mode == "" {
+		switch {
+		case token != "" && content == "" && len(rawJSON) == 0:
+			mode = "oauth"
+		case len(rawJSON) > 0:
+			mode = "json"
+		case content != "":
+			if strings.HasPrefix(content, "{") || strings.HasPrefix(content, "[") {
+				mode = "json"
+			} else {
+				mode = "takeout"
+			}
+		default:
+			return domain.ImportJob{}, fmt.Errorf("%w: provide access_token, takeout CSV content, or youtube JSON", domain.ErrInvalidInput)
+		}
+	}
+
+	var payload youtubeJobPayload
+	var initialTotal int64
+
+	switch mode {
+	case "oauth":
+		if token == "" {
+			return domain.ImportJob{}, fmt.Errorf("%w: access_token is required for YouTube OAuth mode", domain.ErrInvalidInput)
+		}
+		if !in.Fetch.IncludePlaylists && !in.Fetch.IncludeLiked && !in.Fetch.IncludeSubscriptions {
+			return domain.ImportJob{}, fmt.Errorf("%w: select at least one YouTube OAuth source (playlists, liked, or subscriptions)", domain.ErrInvalidInput)
+		}
+		enc, err := im.encryptSecret(token)
+		if err != nil {
+			return domain.ImportJob{}, err
+		}
+		payload = youtubeJobPayload{
+			Mode:     "oauth",
+			TokenEnc: enc,
+			Fetch:    in.Fetch,
+			Options:  opts,
+		}
+	case "takeout":
+		if content == "" {
+			return domain.ImportJob{}, fmt.Errorf("%w: content is required for YouTube Takeout CSV mode", domain.ErrInvalidInput)
+		}
+		entries, err := im.youtube.ParseTakeoutCSV([]byte(in.Content), in.PlaylistName)
+		if err != nil {
+			return domain.ImportJob{}, fmt.Errorf("%w: parse youtube takeout csv: %w", domain.ErrInvalidInput, err)
+		}
+		initialTotal = int64(len(entries))
+		payload = youtubeJobPayload{
+			Mode:    "entries",
+			Entries: entries,
+			Options: opts,
+		}
+	case "json":
+		src := rawJSON
+		if len(src) == 0 {
+			src = []byte(in.Content)
+		}
+		if len(bytesTrimSpace(src)) == 0 {
+			return domain.ImportJob{}, fmt.Errorf("%w: youtube json payload is required", domain.ErrInvalidInput)
+		}
+		entries, err := im.youtube.ParseJSON(src, in.PlaylistName)
+		if err != nil {
+			return domain.ImportJob{}, fmt.Errorf("%w: parse youtube json: %w", domain.ErrInvalidInput, err)
+		}
+		initialTotal = int64(len(entries))
+		payload = youtubeJobPayload{
+			Mode:    "entries",
+			Entries: entries,
+			Options: opts,
+		}
+	default:
+		return domain.ImportJob{}, fmt.Errorf("%w: unsupported youtube import mode %q (use oauth, takeout, or json)", domain.ErrInvalidInput, mode)
+	}
+
+	return im.enqueueImportJob(ctx, domain.ImportSourceYouTube, payload, initialTotal)
+}
+
+// StartXImport synchronously parses client-extracted X / Twitter JSON (twitter-web-exporter or
+// extension push; cookies never touch the server) and enqueues an async import job.
+func (im *Importer) StartXImport(ctx context.Context, principal domain.Principal, in XImportInput) (domain.ImportJob, error) {
+	if !principal.CanWrite() {
+		return domain.ImportJob{}, domain.ErrForbidden
+	}
+	if im.jobs == nil || im.x == nil {
+		return domain.ImportJob{}, fmt.Errorf("%w: x importer is not configured", domain.ErrInvalidInput)
+	}
+	if len(bytesTrimSpace(in.RawJSON)) == 0 {
+		return domain.ImportJob{}, fmt.Errorf("%w: x json payload is required", domain.ErrInvalidInput)
+	}
+	opts, err := im.validateOptions(ctx, in.Options)
+	if err != nil {
+		return domain.ImportJob{}, err
+	}
+	entries, err := im.x.ParseJSON(in.RawJSON)
+	if err != nil {
+		return domain.ImportJob{}, fmt.Errorf("%w: parse x json: %w", domain.ErrInvalidInput, err)
+	}
+	payload := xJobPayload{
+		Entries: entries,
+		Options: opts,
+	}
+	return im.enqueueImportJob(ctx, domain.ImportSourceX, payload, int64(len(entries)))
+}
+
+// StartForumImport validates input and enqueues an idempotent forum import job supporting
+// Discourse (Linux.DO) API/JSON, Reddit Saved API/JSON/CSV, and NodeSeek/NGA generic JSON.
+func (im *Importer) StartForumImport(ctx context.Context, principal domain.Principal, in ForumImportInput) (domain.ImportJob, error) {
+	if !principal.CanWrite() {
+		return domain.ImportJob{}, domain.ErrForbidden
+	}
+	if im.jobs == nil || im.forum == nil {
+		return domain.ImportJob{}, fmt.Errorf("%w: forum importer is not configured", domain.ErrInvalidInput)
+	}
+	opts, err := im.validateOptions(ctx, in.Options)
+	if err != nil {
+		return domain.ImportJob{}, err
+	}
+
+	mode := strings.ToLower(strings.TrimSpace(in.Mode))
+	forumType := strings.ToLower(strings.TrimSpace(in.ForumType))
+	username := strings.TrimSpace(in.Username)
+	secret := strings.TrimSpace(in.APIKey)
+	if secret == "" {
+		secret = strings.TrimSpace(in.AccessToken)
+	}
+	rawExport := bytesTrimSpace(in.RawJSON)
+	if len(rawExport) == 0 && strings.TrimSpace(in.Content) != "" {
+		rawExport = []byte(in.Content)
+	}
+
+	if mode == "" {
+		if len(rawExport) > 0 {
+			mode = "file"
+		} else if username != "" || secret != "" {
+			mode = "api"
+		} else {
+			return domain.ImportJob{}, fmt.Errorf("%w: provide forum export content or API credentials/username", domain.ErrInvalidInput)
+		}
+	}
+
+	var payload forumJobPayload
+	var initialTotal int64
+
+	switch mode {
+	case "api":
+		if forumType == "" {
+			if strings.TrimSpace(in.AccessToken) != "" && strings.TrimSpace(in.APIKey) == "" {
+				forumType = "reddit"
+			} else {
+				forumType = "discourse"
+			}
+		}
+		if username == "" {
+			return domain.ImportJob{}, fmt.Errorf("%w: username is required for forum API mode", domain.ErrInvalidInput)
+		}
+		if forumType != "discourse" && forumType != "reddit" {
+			return domain.ImportJob{}, fmt.Errorf("%w: forum API mode supports discourse or reddit, got %q", domain.ErrInvalidInput, forumType)
+		}
+		if forumType == "reddit" && secret == "" {
+			return domain.ImportJob{}, fmt.Errorf("%w: access_token is required for Reddit API mode", domain.ErrInvalidInput)
+		}
+		var secretEnc string
+		if secret != "" {
+			enc, err := im.encryptSecret(secret)
+			if err != nil {
+				return domain.ImportJob{}, err
+			}
+			secretEnc = enc
+		}
+		payload = forumJobPayload{
+			Mode: "api",
+			Fetch: domain.ForumFetchOptions{
+				ForumType: forumType,
+				BaseURL:   strings.TrimSpace(in.BaseURL),
+				Username:  username,
+			},
+			SecretEnc: secretEnc,
+			Options:   opts,
+		}
+	case "file":
+		if len(bytesTrimSpace(rawExport)) == 0 {
+			return domain.ImportJob{}, fmt.Errorf("%w: forum export content is required for file mode", domain.ErrInvalidInput)
+		}
+		entries, err := im.forum.ParseExport(forumType, strings.TrimSpace(in.BaseURL), rawExport)
+		if err != nil {
+			return domain.ImportJob{}, fmt.Errorf("%w: parse forum export: %w", domain.ErrInvalidInput, err)
+		}
+		initialTotal = int64(len(entries))
+		payload = forumJobPayload{
+			Mode:    "entries",
+			Entries: entries,
+			Options: opts,
+		}
+	default:
+		return domain.ImportJob{}, fmt.Errorf("%w: unsupported forum import mode %q (use api or file)", domain.ErrInvalidInput, mode)
+	}
+
+	return im.enqueueImportJob(ctx, domain.ImportSourceForum, payload, initialTotal)
 }
 
 // GetImportJob returns the current status and live progress report for a single import job.
@@ -434,6 +734,102 @@ func (im *Importer) ProcessImportJob(ctx context.Context, job domain.Job) (strin
 		}
 		opts = payload.Options
 		entries = payload.Entries
+
+	case domain.JobKindImportYouTube:
+		if im.youtube == nil {
+			return "", fmt.Errorf("%w: youtube provider not configured", domain.ErrPermanent)
+		}
+		var payload youtubeJobPayload
+		if decErr := json.Unmarshal([]byte(job.PayloadJSON), &payload); decErr != nil {
+			return "", fmt.Errorf("%w: decode youtube job payload: %w", domain.ErrPermanent, decErr)
+		}
+		opts = payload.Options
+		switch payload.Mode {
+		case "oauth":
+			persistProgress(report)
+			token, decErr := im.decryptSecret(payload.TokenEnc)
+			if decErr != nil {
+				report.Phase = domain.ImportPhaseFailed
+				persistProgress(report)
+				scrubPayload(`{"mode":"oauth","scrubbed":true}`)
+				return "", fmt.Errorf("%w: decrypt youtube token: %w", domain.ErrPermanent, decErr)
+			}
+			lastEmit := im.now()
+			entries, err = im.youtube.FetchOAuth(ctx, token, payload.Fetch, func(fetched, total int64) {
+				if total > 0 {
+					report.Total = total
+				} else if fetched > report.Total {
+					report.Total = fetched
+				}
+				now := im.now()
+				if now.Sub(lastEmit) >= importProgressTimeInterval {
+					persistProgress(report)
+					lastEmit = now
+				}
+			})
+		case "entries":
+			entries = payload.Entries
+		default:
+			return "", fmt.Errorf("%w: unknown youtube payload mode %q", domain.ErrPermanent, payload.Mode)
+		}
+
+	case domain.JobKindImportX:
+		var payload xJobPayload
+		if decErr := json.Unmarshal([]byte(job.PayloadJSON), &payload); decErr != nil {
+			return "", fmt.Errorf("%w: decode x job payload: %w", domain.ErrPermanent, decErr)
+		}
+		opts = payload.Options
+		entries = payload.Entries
+
+	case domain.JobKindImportForum:
+		if im.forum == nil {
+			return "", fmt.Errorf("%w: forum provider not configured", domain.ErrPermanent)
+		}
+		var payload forumJobPayload
+		if decErr := json.Unmarshal([]byte(job.PayloadJSON), &payload); decErr != nil {
+			return "", fmt.Errorf("%w: decode forum job payload: %w", domain.ErrPermanent, decErr)
+		}
+		opts = payload.Options
+		switch payload.Mode {
+		case "api":
+			persistProgress(report)
+			var secret string
+			if payload.SecretEnc != "" {
+				dec, decErr := im.decryptSecret(payload.SecretEnc)
+				if decErr != nil {
+					report.Phase = domain.ImportPhaseFailed
+					persistProgress(report)
+					scrubPayload(`{"mode":"api","scrubbed":true}`)
+					return "", fmt.Errorf("%w: decrypt forum credential: %w", domain.ErrPermanent, decErr)
+				}
+				secret = dec
+			}
+			lastEmit := im.now()
+			onProg := func(fetched, total int64) {
+				if total > 0 {
+					report.Total = total
+				} else if fetched > report.Total {
+					report.Total = fetched
+				}
+				now := im.now()
+				if now.Sub(lastEmit) >= importProgressTimeInterval {
+					persistProgress(report)
+					lastEmit = now
+				}
+			}
+			switch payload.Fetch.ForumType {
+			case "discourse":
+				entries, err = im.forum.FetchDiscourseAPI(ctx, payload.Fetch.BaseURL, payload.Fetch.Username, secret, onProg)
+			case "reddit":
+				entries, err = im.forum.FetchRedditAPI(ctx, payload.Fetch.Username, secret, onProg)
+			default:
+				return "", fmt.Errorf("%w: unsupported forum api type %q", domain.ErrPermanent, payload.Fetch.ForumType)
+			}
+		case "entries":
+			entries = payload.Entries
+		default:
+			return "", fmt.Errorf("%w: unknown forum payload mode %q", domain.ErrPermanent, payload.Mode)
+		}
 	}
 
 	if err != nil {
@@ -1185,4 +1581,8 @@ func truncateRunes(s string, maxRunes int) string {
 		n++
 	}
 	return strings.TrimSpace(b.String())
+}
+
+func bytesTrimSpace(b []byte) []byte {
+	return bytes.TrimSpace(b)
 }

@@ -22,7 +22,7 @@ type ImportErrorItemDTO struct {
 }
 
 type ImportReportDTO struct {
-	Source           string               `json:"source" enum:"raindrop,github,bilibili"`
+	Source           string               `json:"source" enum:"raindrop,github,bilibili,youtube,x,forum"`
 	Phase            string               `json:"phase" enum:"queued,fetching,importing,done,failed"`
 	Total            int64                `json:"total"`
 	Processed        int64                `json:"processed"`
@@ -39,8 +39,8 @@ type ImportReportDTO struct {
 
 type ImportJobDTO struct {
 	ID          string          `json:"id"`
-	Kind        string          `json:"kind" enum:"import_raindrop,import_github,import_bilibili"`
-	Source      string          `json:"source" enum:"raindrop,github,bilibili"`
+	Kind        string          `json:"kind" enum:"import_raindrop,import_github,import_bilibili,import_youtube,import_x,import_forum"`
+	Source      string          `json:"source" enum:"raindrop,github,bilibili,youtube,x,forum"`
 	Status      string          `json:"status" enum:"queued,running,done,failed"`
 	Attempts    int64           `json:"attempts"`
 	MaxAttempts int64           `json:"max_attempts"`
@@ -147,6 +147,55 @@ type ImportBilibiliInput struct {
 		DraftTagPrefix  string                   `json:"draft_tag_prefix,omitempty" maxLength:"32"`
 		TargetFolderID  *string                  `json:"target_folder_id,omitempty"`
 		SkipThumbnails  bool                     `json:"skip_thumbnails,omitempty"`
+	}
+}
+
+type ImportYouTubeInput struct {
+	Body struct {
+		Mode                 string  `json:"mode,omitempty" enum:"oauth,takeout,json" doc:"Import mode: oauth (YouTube Data API v3), takeout (Google Takeout CSV), or json (client/extension Watch Later push). Auto-inferred when omitted."`
+		AccessToken          string  `json:"access_token,omitempty" doc:"YouTube OAuth 2.0 access token (AES-256-GCM encrypted while queued; scrubbed upon completion)."`
+		IncludePlaylists     *bool   `json:"include_playlists,omitempty" doc:"OAuth mode: import user playlists. Defaults to true."`
+		IncludeLiked         *bool   `json:"include_liked,omitempty" doc:"OAuth mode: import Liked Videos (LL, up to 5000 cap). Defaults to true."`
+		IncludeSubscriptions *bool   `json:"include_subscriptions,omitempty" doc:"OAuth mode: import subscribed channels as kind=account. Defaults to true."`
+		EnrichVideos         *bool   `json:"enrich_videos,omitempty" doc:"OAuth mode: batch fetch video duration, description, and tags. Defaults to true."`
+		Content              string  `json:"content,omitempty" doc:"Raw Google Takeout CSV or client JSON string."`
+		Data                 any     `json:"data,omitempty" doc:"Structured JSON object/array pushed by the Zen/Firefox extension (e.g. Watch Later)."`
+		PlaylistName         string  `json:"playlist_name,omitempty" maxLength:"128" doc:"Optional fallback playlist/group name for Takeout CSV or flat JSON."`
+		PreserveFolders      bool    `json:"preserve_folders,omitempty"`
+		GroupAsDraftTag      bool    `json:"group_as_draft_tag,omitempty"`
+		DraftTagPrefix       string  `json:"draft_tag_prefix,omitempty" maxLength:"32"`
+		TargetFolderID       *string `json:"target_folder_id,omitempty"`
+		SkipThumbnails       bool    `json:"skip_thumbnails,omitempty"`
+	}
+}
+
+type ImportXInput struct {
+	Body struct {
+		Content         string  `json:"content,omitempty" doc:"Raw twitter-web-exporter JSON or MarkHub extension X push JSON string."`
+		Data            any     `json:"data,omitempty" doc:"Structured JSON object/array from twitter-web-exporter or browser extension."`
+		PreserveFolders bool    `json:"preserve_folders,omitempty"`
+		GroupAsDraftTag bool    `json:"group_as_draft_tag,omitempty" doc:"Optionally convert X bookmark folders into one-shot Draft Tags."`
+		DraftTagPrefix  string  `json:"draft_tag_prefix,omitempty" maxLength:"32"`
+		TargetFolderID  *string `json:"target_folder_id,omitempty"`
+		SkipThumbnails  bool    `json:"skip_thumbnails,omitempty"`
+	}
+}
+
+type ImportForumInput struct {
+	Body struct {
+		Mode            string  `json:"mode,omitempty" enum:"api,file" doc:"Import mode: api (Discourse/Linux.DO or Reddit API) or file (Discourse bookmarks.json, Reddit Listing JSON/GDPR CSV, NodeSeek/NGA JSON)."`
+		ForumType       string  `json:"forum_type,omitempty" enum:"discourse,reddit,json" doc:"Forum dialect: discourse (Linux.DO), reddit, or json (NodeSeek/NGA/generic). Auto-detected when omitted."`
+		BaseURL         string  `json:"base_url,omitempty" maxLength:"2048" doc:"Discourse site URL (defaults to https://linux.do)."`
+		Username        string  `json:"username,omitempty" maxLength:"128" doc:"Discourse or Reddit username for API mode."`
+		APIKey          string  `json:"api_key,omitempty" doc:"Optional Discourse Api-Key (encrypted while queued; scrubbed after completion)."`
+		AccessToken     string  `json:"access_token,omitempty" doc:"Reddit OAuth access token for /user/{name}/saved API mode (encrypted while queued; scrubbed after completion)."`
+		Content         string  `json:"content,omitempty" doc:"Raw Discourse JSON, Reddit JSON/CSV, or generic forum JSON export."`
+		Data            any     `json:"data,omitempty" doc:"Structured JSON object/array pushed from browser extension."`
+		PreserveFolders bool    `json:"preserve_folders,omitempty"`
+		GroupAsDraftTag bool    `json:"group_as_draft_tag,omitempty" doc:"Optionally convert category/subreddit/board names into one-shot Draft Tags."`
+		DraftTagPrefix  string  `json:"draft_tag_prefix,omitempty" maxLength:"32"`
+		TargetFolderID  *string `json:"target_folder_id,omitempty"`
+		SkipThumbnails  bool    `json:"skip_thumbnails,omitempty"`
 	}
 }
 
@@ -262,6 +311,139 @@ func (s *Server) registerImportRoutes() {
 	})
 
 	huma.Register(s.api, huma.Operation{
+		OperationID:   "importYouTube",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/imports/youtube",
+		Summary:       "Start an idempotent YouTube import via OAuth Data API v3, Google Takeout CSV, or client/extension Watch Later JSON",
+		Tags:          []string{"Imports"},
+		Security:      anyAuth,
+		Middlewares:   huma.Middlewares{s.requireWriteMiddleware},
+		DefaultStatus: http.StatusAccepted,
+		MaxBodyBytes:  maxImportRequestBodyBytes,
+	}, func(ctx context.Context, in *ImportYouTubeInput) (*ImportJobOutput, error) {
+		if s.imp == nil {
+			return nil, huma.Error503ServiceUnavailable("importer service unavailable")
+		}
+		var rawJSON []byte
+		if in.Body.Data != nil {
+			if strings.TrimSpace(in.Body.Content) != "" {
+				return nil, huma.Error422UnprocessableEntity("provide either content or data, not both")
+			}
+			encoded, err := json.Marshal(in.Body.Data)
+			if err != nil {
+				return nil, huma.Error422UnprocessableEntity("invalid data JSON payload")
+			}
+			rawJSON = encoded
+		}
+		job, err := s.imp.StartYouTubeImport(ctx, principalFromCtx(ctx), core.YouTubeImportInput{
+			Mode:        in.Body.Mode,
+			AccessToken: in.Body.AccessToken,
+			Fetch: domain.YouTubeFetchOptions{
+				IncludePlaylists:     boolOrDefault(in.Body.IncludePlaylists, true),
+				IncludeLiked:         boolOrDefault(in.Body.IncludeLiked, true),
+				IncludeSubscriptions: boolOrDefault(in.Body.IncludeSubscriptions, true),
+				EnrichVideos:         boolOrDefault(in.Body.EnrichVideos, true),
+			},
+			Content:      in.Body.Content,
+			RawJSON:      rawJSON,
+			PlaylistName: in.Body.PlaylistName,
+			Options: domain.ImportOptions{
+				PreserveFolders: in.Body.PreserveFolders,
+				GroupAsDraftTag: in.Body.GroupAsDraftTag,
+				DraftTagPrefix:  in.Body.DraftTagPrefix,
+				TargetFolderID:  in.Body.TargetFolderID,
+				SkipThumbnails:  in.Body.SkipThumbnails,
+			},
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &ImportJobOutput{Body: toImportJobDTO(job)}, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID:   "importX",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/imports/x",
+		Summary:       "Start an idempotent client-extracted X / Twitter JSON import (twitter-web-exporter or extension push; cookies never touch server)",
+		Tags:          []string{"Imports"},
+		Security:      anyAuth,
+		Middlewares:   huma.Middlewares{s.requireWriteMiddleware},
+		DefaultStatus: http.StatusAccepted,
+		MaxBodyBytes:  maxImportRequestBodyBytes,
+	}, func(ctx context.Context, in *ImportXInput) (*ImportJobOutput, error) {
+		if s.imp == nil {
+			return nil, huma.Error503ServiceUnavailable("importer service unavailable")
+		}
+		rawJSON, err := extractContentOrDataJSON(in.Body.Content, in.Body.Data)
+		if err != nil {
+			return nil, huma.Error422UnprocessableEntity(err.Error())
+		}
+		job, err := s.imp.StartXImport(ctx, principalFromCtx(ctx), core.XImportInput{
+			RawJSON: rawJSON,
+			Options: domain.ImportOptions{
+				PreserveFolders: in.Body.PreserveFolders,
+				GroupAsDraftTag: in.Body.GroupAsDraftTag,
+				DraftTagPrefix:  in.Body.DraftTagPrefix,
+				TargetFolderID:  in.Body.TargetFolderID,
+				SkipThumbnails:  in.Body.SkipThumbnails,
+			},
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &ImportJobOutput{Body: toImportJobDTO(job)}, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID:   "importForum",
+		Method:        http.MethodPost,
+		Path:          "/api/v1/imports/forum",
+		Summary:       "Start an idempotent forum import (Discourse / Linux.DO API or bookmarks.json, Reddit Saved API/JSON/CSV, NodeSeek / NGA JSON)",
+		Tags:          []string{"Imports"},
+		Security:      anyAuth,
+		Middlewares:   huma.Middlewares{s.requireWriteMiddleware},
+		DefaultStatus: http.StatusAccepted,
+		MaxBodyBytes:  maxImportRequestBodyBytes,
+	}, func(ctx context.Context, in *ImportForumInput) (*ImportJobOutput, error) {
+		if s.imp == nil {
+			return nil, huma.Error503ServiceUnavailable("importer service unavailable")
+		}
+		var rawJSON []byte
+		if in.Body.Data != nil {
+			if strings.TrimSpace(in.Body.Content) != "" {
+				return nil, huma.Error422UnprocessableEntity("provide either content or data, not both")
+			}
+			encoded, err := json.Marshal(in.Body.Data)
+			if err != nil {
+				return nil, huma.Error422UnprocessableEntity("invalid data JSON payload")
+			}
+			rawJSON = encoded
+		}
+		job, err := s.imp.StartForumImport(ctx, principalFromCtx(ctx), core.ForumImportInput{
+			Mode:        in.Body.Mode,
+			ForumType:   in.Body.ForumType,
+			BaseURL:     in.Body.BaseURL,
+			Username:    in.Body.Username,
+			APIKey:      in.Body.APIKey,
+			AccessToken: in.Body.AccessToken,
+			Content:     in.Body.Content,
+			RawJSON:     rawJSON,
+			Options: domain.ImportOptions{
+				PreserveFolders: in.Body.PreserveFolders,
+				GroupAsDraftTag: in.Body.GroupAsDraftTag,
+				DraftTagPrefix:  in.Body.DraftTagPrefix,
+				TargetFolderID:  in.Body.TargetFolderID,
+				SkipThumbnails:  in.Body.SkipThumbnails,
+			},
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &ImportJobOutput{Body: toImportJobDTO(job)}, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
 		OperationID: "listImportJobs",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/imports/jobs",
@@ -341,6 +523,28 @@ func extractBilibiliPayloadJSON(in *ImportBilibiliInput) ([]byte, error) {
 		"folders":        in.Body.Folders,
 		"followings":     in.Body.Followings,
 	})
+}
+
+func extractContentOrDataJSON(content string, data any) ([]byte, error) {
+	hasContent := strings.TrimSpace(content) != ""
+	hasData := data != nil
+	if !hasContent && !hasData {
+		return nil, errors.New("provide content or data")
+	}
+	if hasContent && hasData {
+		return nil, errors.New("provide either content or data, not both")
+	}
+	if hasContent {
+		return []byte(content), nil
+	}
+	return json.Marshal(data)
+}
+
+func boolOrDefault(ptr *bool, fallback bool) bool {
+	if ptr == nil {
+		return fallback
+	}
+	return *ptr
 }
 
 func toImportJobDTO(job domain.ImportJob) ImportJobDTO {

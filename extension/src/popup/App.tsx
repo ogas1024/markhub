@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Bookmark, BookmarkCheck, Settings, Tv } from "lucide-react";
+import { Bookmark, BookmarkCheck, Layers, Settings, Tv } from "lucide-react";
 import { getWebExt, type WebExtAPI } from "../shared/browser";
 import type { ExtMessage, PageMetadata, PopupBootstrapResponse } from "../shared/messages";
 import {
@@ -9,10 +9,11 @@ import {
   type ItemDTO,
 } from "../shared/types";
 import { BilibiliSyncPanel } from "./BilibiliSyncPanel";
+import { PageCollectPanel } from "./PageCollectPanel";
 import { SavePanel } from "./SavePanel";
 import { SettingsPanel } from "./SettingsPanel";
 
-type PopupTab = "save" | "bilibili" | "settings";
+type PopupTab = "save" | "bilibili" | "collect" | "settings";
 
 export interface PopupAppProps {
   ext?: WebExtAPI;
@@ -171,6 +172,14 @@ export function PopupApp({ ext = getWebExt(), initialTabMeta, sendMessageOverrid
           </button>
           <button
             type="button"
+            className={`mh-tab ${activeTab === "collect" ? "is-active" : ""}`}
+            onClick={() => setActiveTab("collect")}
+          >
+            <Layers size={11} />
+            页内采集
+          </button>
+          <button
+            type="button"
             className={`mh-tab ${activeTab === "settings" ? "is-active" : ""}`}
             onClick={() => setActiveTab("settings")}
           >
@@ -204,6 +213,16 @@ export function PopupApp({ ext = getWebExt(), initialTabMeta, sendMessageOverrid
             folders={bootstrap.folders}
             initialState={bootstrap.biliSyncState ?? IDLE_BILIBILI_SYNC_STATE}
             initialOptions={bootstrap.biliSyncOptions ?? DEFAULT_BILIBILI_SYNC_OPTIONS}
+            sendMessage={sendMessage}
+            onOpenSettings={() => setActiveTab("settings")}
+            onSyncCompleted={() => void loadBootstrap(pageMeta.url)}
+          />
+        ) : activeTab === "collect" ? (
+          <PageCollectPanel
+            ext={ext}
+            tabId={tabId}
+            settings={bootstrap.settings}
+            folders={bootstrap.folders}
             sendMessage={sendMessage}
             onOpenSettings={() => setActiveTab("settings")}
             onSyncCompleted={() => void loadBootstrap(pageMeta.url)}

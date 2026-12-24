@@ -7,20 +7,19 @@
 
 ## 0. 当前状态与待办队列（实时维护）
 
-> **M3 推进中**：`M3-1`（`/start` 轻量启动页 + 响应式 Web / PWA 系统分享）已完成，仅剩最后一个规划切片 **`M3-2`**；完成后 M1–M3 规划切片将全部收官，可打 `v0.3.0` Tag 并退役临时 `next-slice` Skill。
+> **M1–M3 全部规划切片已收官**：`M3-2`（Telegram Bot 出站代理长轮询 + YouTube / X / 论坛导入 + 扩展页内纯 DOM 采集）已完成，M3 已具备发布 **`v0.3.0`** Tag 的全部交付能力，临时 `next-slice` Skill（`.agents/skills/next-slice/`）可按需退役，后续进入日常使用打磨或按需开启远期 P3 能力。
 
 ### 首要任务（默认执行）
 
-- **#1 `M3-2`（待建 M3 Issue）** — Telegram Bot 代理长轮询与 YouTube / X / 论坛导入（进程内出站代理长轮询 TG Bot、URL-only 入库与 AI 推荐内联归档按钮、YouTube OAuth/Takeout + X JSON + 论坛导入）
-  - 依赖：`M2-1`（已满足）、`M2-3`（已满足）
+- 暂无（M1–M3 全部规划切片已收官；可按需打 `v0.3.0` Tag 触发 GHCR + Releases + `.xpi` 发布，或移除临时 `.agents/skills/next-slice/` Skill）。
 
 ### 其他已解锁（可指定执行或并行）
 
-- 暂无（仅余 `M3-2` 一个规划切片）。
+- 暂无。
 
 ### 后续待解锁队列
 
-- 暂无（`M3-2` 完成后 M1–M3 规划切片全部收官，可退役临时 `next-slice` Skill）。
+- 远期按需能力（P3，见 `docs/requirements.md` §9）：5 态健康与 LLM 停放域名检测、可插拔内容归档任务、视体验决定的原生移动端 App。
 
 ### 已完成
 
@@ -38,6 +37,7 @@
 | **M2-2** | `#33` | `#34` | 内置轻量外部 AI 接入（`adapter/llm` 主+备 OpenAI 兼容自动回退与 SSRF 禁本地模型、AES-256-GCM 加密设置 API 与连通测试、保存弹窗实时推荐已有非隐私文件夹与 `formal` 正式标签 + 零信任校验与断网静默降级 A10、后台按内容哈希+提示词版本缓存生成中文用途摘要与检索关键词、暂停/续跑与存量补全、祖先链隐私文件夹严格排除、15 条中文用途回忆 Top-5 召回与高亮验收 A09、React 设置页/保存弹窗/详情抽屉完整集成） |
 | **M2-3** | `#35` | `#36` | Zen / Firefox 跨浏览器扩展与 B 站一键同步（`extension/` 复用 `shared/url-rules.json` 与三端一致性测试、本地 SHA-256 规范化键缓存零浏览上报即时高亮图标、B 站/YouTube/GitHub Shadow DOM 轻量浮标、一键保存弹窗含双语标签与异步 AI 推荐及分 P/时间点追加、后台 WBI 签名+BiliShelf 抖动节流+`-352` 退避的 B 站自建/合集收藏与关注 UP 主一键同步且无 `cookies` 权限 Cookie 不离浏览器 A11、CI/Release `.xpi` 与 Dependabot 集成） |
 | **M3-1** | `#42` | `#43` | `/start` 轻量启动页与响应式 Web / PWA（`core.StartPage` 多预设 JSON + 作用域隔离自定义 CSS 持久化与安全校验、`GET/PUT /api/v1/start-page` + 单次往返 `/api/v1/start-page/view` + 全量导出恢复与 `markhub start-page get|set` CLI、不劫持 Zen 新标签页 D23、3 模块极简 `/start` 与 `localStorage` 秒开缓存、移动端响应式滑出详情抽屉与小屏适配、PWA Manifest / 仅缓存静态壳层的 Service Worker 与 `/share` 系统分享快速收藏及未登录续接） |
+| **M3-2** | `#44` | `#45` | Telegram Bot 代理长轮询与扩展平台导入（`adapter/telegram` + `core.Telegram` 进程内出站代理长轮询、`telegram_config_enc` AES-256-GCM 加密与严格 `allowed_chat_ids` 白名单、URL-only 入库至 Inbox 附带文字存 `note` 且纯文本友好提示留给 Stash、AI 推荐非隐私文件夹+正式标签与快捷文件夹内联归档按钮及断网降级 A10；YouTube OAuth/Takeout CSV/扩展 JSON、X `twitter-web-exporter`/扩展 JSON、论坛 Linux.DO Discourse/Reddit/NodeSeek/NGA 幂等导入与凭据用完擦除；Zen 扩展无 `cookies` 权限页内纯 DOM 批量采集推送及 Web 设置/导入页完整集成） |
 
 ---
 
@@ -194,7 +194,7 @@ flowchart LR
 | **[已完成] M2-2** | 内置轻量 AI 接入（`#33` / PR `#34`） | 主+备 OpenAI 兼容 API（禁本地模型）、保存弹窗实时推荐文件夹与已有正式标签、后台异步生成中文用途摘要与隐私文件夹开关（A09、A10） |
 | **[已完成] M2-3** | Zen / Firefox 浏览器扩展（`#35` / PR `#36`） | `extension/`（复用 `shared/url-rules.json`）、本地规范化键缓存零上报即时已收藏标识、一键保存弹窗（含 AI 推荐）、B 站收藏/关注一键采集推送（A11） |
 | **[已完成] M3-1** | `/start` 启动页与移动端 PWA（`#42` / PR `#43`） | JSON + 可选 CSS 驱动的 3 模块轻量启动页 `/start`、响应式与 PWA 系统分享 |
-| **M3-2** | Telegram Bot 与扩展平台导入 | 进程内代理长轮询 TG Bot（URL-only + 内联归档按钮）、YouTube / X / 论坛导入 |
+| **[已完成] M3-2** | Telegram Bot 与扩展平台导入（`#44` / PR `#45`） | 进程内代理长轮询 TG Bot（URL-only + 内联归档按钮）、YouTube / X / 论坛导入与扩展页内 DOM 采集 |
 
 ---
 

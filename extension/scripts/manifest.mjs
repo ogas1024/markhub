@@ -5,6 +5,15 @@ export const CONTENT_SCRIPT_MATCHES = [
   "https://www.youtube.com/*",
   "https://m.youtube.com/*",
   "https://github.com/*",
+  "https://x.com/*",
+  "https://twitter.com/*",
+  "https://linux.do/*",
+  "https://www.nodeseek.com/*",
+  "https://nodeseek.com/*",
+  "https://bbs.nga.cn/*",
+  "https://ngabbs.com/*",
+  "https://www.reddit.com/*",
+  "https://old.reddit.com/*",
 ];
 
 export function buildManifest(target, version) {

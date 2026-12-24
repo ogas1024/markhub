@@ -768,7 +768,34 @@ function createMockFetch(overrides?: Record<string, (req: RecordedCall) => Respo
             prompt_version: "v1",
             configured: true,
           },
+          telegram: {
+            enabled: false,
+            bot_token_set: false,
+            allowed_chat_ids: [],
+            poll_timeout_seconds: 25,
+            ai_recommend_enabled: true,
+            api_base_url: "",
+            configured: false,
+          },
           ui: { language: "zh-CN", tag_display: "en", theme: "system" },
+        });
+      case "GET /api/v1/telegram/status":
+        return jsonResponse({
+          enabled: false,
+          configured: false,
+          running: false,
+          allowed_chat_count: 0,
+          messages_processed: 0,
+          items_saved: 0,
+          items_archived: 0,
+        });
+      case "POST /api/v1/telegram/test":
+        return jsonResponse({
+          ok: true,
+          bot_id: 999,
+          bot_username: "markhub_bot",
+          first_name: "MarkHub",
+          latency_ms: 88,
         });
       case "GET /api/v1/ai/status":
         return jsonResponse({
@@ -1599,5 +1626,167 @@ describe("MarkHub Web UI (S5b)", () => {
       expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/items")).toBe(true);
       expect(window.location.pathname).toBe("/");
     });
+  });
+
+  it("M3-2: configures & tests Telegram Bot in settings and submits YouTube / X / Forum imports", async () => {
+    const { calls } = createMockFetch({
+      "PUT /api/v1/settings": (req) =>
+        jsonResponse({
+          proxy: { default_url: "socks5h://127.0.0.1:7890", no_proxy: [], scopes: {} },
+          webdav: {
+            enabled: false,
+            url: "",
+            username: "",
+            password_set: false,
+            remote_path: "/markhub-backups",
+            cron: "0 4 * * *",
+            retention_count: 30,
+          },
+          ai: {
+            enabled: false,
+            recommend_enabled: false,
+            enrich_enabled: false,
+            enrich_paused: false,
+            primary: { base_url: "", model: "", api_key_set: false },
+            fallback: { base_url: "", model: "", api_key_set: false },
+            prompt_version: "v1",
+            configured: false,
+          },
+          telegram: {
+            enabled: true,
+            bot_token_set: true,
+            allowed_chat_ids: [42001],
+            poll_timeout_seconds: 25,
+            ai_recommend_enabled: true,
+            api_base_url: "",
+            configured: true,
+          },
+          ui: { language: "zh-CN", tag_display: "en", theme: "system" },
+          _echo: req.body,
+        }),
+      "POST /api/v1/imports/youtube": () =>
+        jsonResponse(
+          {
+            id: "job_01JYT",
+            kind: "import_youtube",
+            source: "youtube",
+            status: "queued",
+            attempts: 0,
+            max_attempts: 3,
+            created_at: "2026-12-24T12:00:00Z",
+            updated_at: "2026-12-24T12:00:00Z",
+            report: {
+              source: "youtube",
+              phase: "queued",
+              total: 1,
+              processed: 0,
+              created: 0,
+              updated: 0,
+              skipped: 0,
+              tombstoned: 0,
+              failed: 0,
+              thumbnails_queued: 0,
+              folders_created: 0,
+              draft_tags_created: 0,
+            },
+          },
+          202,
+        ),
+      "POST /api/v1/imports/x": () =>
+        jsonResponse(
+          {
+            id: "job_01JX",
+            kind: "import_x",
+            source: "x",
+            status: "queued",
+            attempts: 0,
+            max_attempts: 3,
+            created_at: "2026-12-24T12:00:00Z",
+            updated_at: "2026-12-24T12:00:00Z",
+            report: {
+              source: "x",
+              phase: "queued",
+              total: 1,
+              processed: 0,
+              created: 0,
+              updated: 0,
+              skipped: 0,
+              tombstoned: 0,
+              failed: 0,
+              thumbnails_queued: 0,
+              folders_created: 0,
+              draft_tags_created: 0,
+            },
+          },
+          202,
+        ),
+      "POST /api/v1/imports/forum": () =>
+        jsonResponse(
+          {
+            id: "job_01JFORUM",
+            kind: "import_forum",
+            source: "forum",
+            status: "queued",
+            attempts: 0,
+            max_attempts: 3,
+            created_at: "2026-12-24T12:00:00Z",
+            updated_at: "2026-12-24T12:00:00Z",
+            report: {
+              source: "forum",
+              phase: "queued",
+              total: 1,
+              processed: 0,
+              created: 0,
+              updated: 0,
+              skipped: 0,
+              tombstoned: 0,
+              failed: 0,
+              thumbnails_queued: 0,
+              folders_created: 0,
+              draft_tags_created: 0,
+            },
+          },
+          202,
+        ),
+    });
+
+    // 1. Settings -> Telegram Bot tab: test connectivity & save config
+    renderApp("/settings");
+    fireEvent.click(await screen.findByRole("button", { name: "Telegram Bot" }));
+    expect(await screen.findByText("Telegram Bot 进程内出站代理长轮询")).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText(/Bot Token/), { target: { value: "123456:test-token" } });
+    fireEvent.change(screen.getByLabelText(/允许的 Chat ID 白名单/), { target: { value: "42001" } });
+    fireEvent.click(screen.getByRole("button", { name: "测试 Bot 连通" }));
+    expect(await screen.findByText(/连通正常 · @markhub_bot · 88 ms/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("启用 Telegram Bot"));
+    fireEvent.click(screen.getByRole("button", { name: "保存 Telegram 设置" }));
+    expect(await screen.findByText(/Telegram Bot 设置已加密保存/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "PUT" && c.url === "/api/v1/settings")).toBe(true);
+
+    // 2. Navigate to Imports page and submit YouTube, X, and Forum imports
+    fireEvent.click(screen.getByRole("button", { name: "导入与墓碑" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "YouTube" }));
+    fireEvent.change(screen.getByPlaceholderText(/Video ID,Playlist Video Creation Timestamp/), {
+      target: { value: "Video ID,Time Added\ndQw4w9WgXcQ,2026-01-01T00:00:00Z" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "开始 YouTube 导入" }));
+    expect(await screen.findByText(/YouTube 导入任务 job_01JYT/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "X / Twitter" }));
+    fireEvent.change(screen.getByPlaceholderText(/karpathy/), {
+      target: { value: '[{"id":"1899999999999999999","screen_name":"karpathy","full_text":"hi"}]' },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "开始 X JSON 导入" }));
+    expect(await screen.findByText(/X \/ Twitter 导入任务 job_01JX/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "论坛（Linux.DO / Reddit）" }));
+    fireEvent.change(screen.getByPlaceholderText(/user_bookmark_list/), {
+      target: { value: '{"items":[{"url":"https://www.nodeseek.com/post-1-1","title":"Hello"}]}' },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "开始论坛导入" }));
+    expect(await screen.findByText(/论坛导入任务 job_01JFORUM/)).toBeInTheDocument();
   });
 });

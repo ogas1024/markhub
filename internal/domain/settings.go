@@ -14,13 +14,15 @@ const (
 	ScopeWebDAV    OutboundScope = "webdav"
 	ScopeShortLink OutboundScope = "short_link"
 	ScopeTelegram  OutboundScope = "telegram"
+	ScopeYouTube   OutboundScope = "youtube"
+	ScopeForum     OutboundScope = "forum"
 )
 
 // Valid reports whether s is a supported outbound proxy scope.
 func (s OutboundScope) Valid() bool {
 	switch s {
 	case ScopeDefault, ScopeThumbnail, ScopeGitHub, ScopeRaindrop,
-		ScopeAI, ScopeWebDAV, ScopeShortLink, ScopeTelegram:
+		ScopeAI, ScopeWebDAV, ScopeShortLink, ScopeTelegram, ScopeYouTube, ScopeForum:
 		return true
 	default:
 		return false
@@ -87,10 +89,11 @@ func DefaultUIPrefs() UIPrefs {
 
 // AppSettings is the aggregate masked settings view returned to Web Session admins.
 type AppSettings struct {
-	Proxy  ProxyConfig
-	WebDAV WebDAVSettingsView
-	AI     AISettingsView
-	UI     UIPrefs
+	Proxy    ProxyConfig
+	WebDAV   WebDAVSettingsView
+	AI       AISettingsView
+	Telegram TelegramSettingsView
+	UI       UIPrefs
 }
 
 // WebDAVFile represents a remote file discovered via WebDAV PROPFIND.

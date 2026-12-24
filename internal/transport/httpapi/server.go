@@ -34,6 +34,7 @@ type Config struct {
 	Structure    *core.Structure
 	Backup       *core.Backup
 	AI           *core.AI
+	Telegram     *core.Telegram
 	StartPage    *core.StartPage
 	MCPHandler   http.Handler
 }
@@ -48,6 +49,7 @@ type Server struct {
 	structure *core.Structure
 	backup    *core.Backup
 	ai        *core.AI
+	telegram  *core.Telegram
 	startPage *core.StartPage
 	cfg       Config
 }
@@ -88,6 +90,7 @@ func NewServer(auth *core.Auth, lib *core.Library, cfg Config) *Server {
 		structure: cfg.Structure,
 		backup:    cfg.Backup,
 		ai:        cfg.AI,
+		telegram:  cfg.Telegram,
 		startPage: cfg.StartPage,
 		cfg:       cfg,
 	}
@@ -103,6 +106,7 @@ func NewServer(auth *core.Auth, lib *core.Library, cfg Config) *Server {
 	s.registerStructureRoutes()
 	s.registerBackupRoutes()
 	s.registerAIRoutes()
+	s.registerTelegramRoutes()
 	s.registerStartPageRoutes()
 	if cfg.MCPHandler != nil {
 		r.Handle("/mcp", cfg.MCPHandler)

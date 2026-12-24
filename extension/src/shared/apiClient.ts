@@ -65,6 +65,31 @@ export interface ImportBilibiliPayload {
   target_folder_id?: string;
 }
 
+export interface ImportYouTubeJSONPayload {
+  mode: "json";
+  data: Record<string, unknown>;
+  preserve_folders?: boolean;
+  group_as_draft_tag?: boolean;
+  target_folder_id?: string;
+}
+
+export interface ImportXJSONPayload {
+  data: Record<string, unknown>;
+  preserve_folders?: boolean;
+  group_as_draft_tag?: boolean;
+  target_folder_id?: string;
+}
+
+export interface ImportForumJSONPayload {
+  mode: "file";
+  forum_type?: "discourse" | "reddit" | "json";
+  base_url?: string;
+  data: Record<string, unknown>;
+  preserve_folders?: boolean;
+  group_as_draft_tag?: boolean;
+  target_folder_id?: string;
+}
+
 export class MarkHubApiClient {
   private readonly baseUrl: string;
   private readonly token: string;
@@ -187,6 +212,30 @@ export class MarkHubApiClient {
 
   importBilibili(payload: ImportBilibiliPayload, signal?: AbortSignal): Promise<ImportJobDTO> {
     return this.request<ImportJobDTO>("/api/v1/imports/bilibili", {
+      method: "POST",
+      body: payload,
+      signal,
+    });
+  }
+
+  importYouTube(payload: ImportYouTubeJSONPayload, signal?: AbortSignal): Promise<ImportJobDTO> {
+    return this.request<ImportJobDTO>("/api/v1/imports/youtube", {
+      method: "POST",
+      body: payload,
+      signal,
+    });
+  }
+
+  importX(payload: ImportXJSONPayload, signal?: AbortSignal): Promise<ImportJobDTO> {
+    return this.request<ImportJobDTO>("/api/v1/imports/x", {
+      method: "POST",
+      body: payload,
+      signal,
+    });
+  }
+
+  importForum(payload: ImportForumJSONPayload, signal?: AbortSignal): Promise<ImportJobDTO> {
+    return this.request<ImportJobDTO>("/api/v1/imports/forum", {
       method: "POST",
       body: payload,
       signal,
