@@ -30,7 +30,8 @@ Turn raw usage observations into verified, critically vetted, deduplicated GitHu
    - **Area label**: `area:web` | `area:core` | `area:ext` | `area:ops`
    - **Priority**: add `pinned` when the user flags strong frustration or explicitly asks to prioritize it.
    - **Dependencies**: note `depends-on: #N` whenever an item should wait for another issue (e.g., avoid polishing UI slated for redesign).
-3. Present a structured summary per item: verified reality, critical opinion (agree / refine / push back), proposed classification, and any open questions needing alignment.
+3. Present a structured summary per item in **Simplified Chinese (简体中文)**: verified reality, critical opinion (agree / refine / push back), proposed classification, and any open questions needing alignment.
+4. **Auto-title Antigravity session** (only when the session opened with a bare command like `/feedback` and `ANTIGRAVITY_LS_ADDRESS` + `ANTIGRAVITY_CONVERSATION_ID` are set): once the feedback topics are clear, call `conversations` skill's `UpdateConversation` (retrying outside sandbox if localhost is blocked) with a concise Chinese title such as `反馈：<核心主题>`.
 
 **Done when**: every reported item has a clear verified assessment and any design trade-offs or disagreements are surfaced to the user before creating tickets.
 

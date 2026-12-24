@@ -34,9 +34,12 @@ Pick the highest-value cohesive batch of open GitHub Issues, implement and verif
 3. Follow the user's branch:
    - **Queue preview only** ("看看积压", "下一步打算做什么"): report the ranked backlog and proposed next batch with rationale, then stop.
    - **Unaligned design**: if the top issue still has unresolved design questions, pause and align with the user before editing code.
-   - **Execute** ("开工", "迭代", "修一批", honoring any user scope/budget hint): state the selected `#N` issues and batch rationale concisely, auto-title the Antigravity session when `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CONVERSATION_ID` are set (best-effort via `conversations` skill), and cut a branch (`fix/...`, `polish/...`, `feat/...`, or `refactor/...`).
+   - **Execute** ("开工", "迭代", "修一批", `/iterate`, honoring any user scope/budget hint): state the selected `#N` issues and batch rationale concisely in Simplified Chinese, and cut a branch (`fix/...`, `polish/...`, `feat/...`, or `refactor/...`).
+4. **Auto-title Antigravity session** (whenever `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CONVERSATION_ID` are set, on Execute):
+   - Read the built-in `conversations` skill and call `UpdateConversation` on `$ANTIGRAVITY_CONVERSATION_ID` to set a concise Chinese title reflecting the selected batch (single issue: `#<N> <中文短标题>`, e.g. `#52 简化单主名标签模型`; multi-issue batch: `#<N1>,#<N2> <中文短标题>` or `批次(#<N1>等) <中文短标题>`, ~16–22 chars so the sidebar stays readable).
+   - If the terminal sandbox blocks the localhost HTTP call, rerun only that `curl` with `BypassSandbox: true`. Skip only when `ANTIGRAVITY_LS_ADDRESS` is unset.
 
-**Done when**: one cohesive batch is locked in on a dedicated branch from `main`, or preview/design-alignment cleanly stopped.
+**Done when**: one cohesive batch is locked in on a dedicated branch from `main` and the Antigravity session title reflects the chosen batch (or preview/design-alignment cleanly stopped).
 
 ### 3. Implement, test, and sync contracts & docs
 1. Implement all issues in the batch with focused tests:
@@ -61,7 +64,7 @@ Pick the highest-value cohesive batch of open GitHub Issues, implement and verif
 **Done when**: PR is squash-merged, local `main` is clean and synced, and release tagging is executed, skipped, or explicitly held per rule.
 
 ### 5. Concise handoff
-Report:
+Report in **Simplified Chinese (简体中文)**:
 - PR link, closed `#N` issues, and key changes;
 - Release tag status (pushed tag, skipped, or held with exact VPS prep instructions) and whether local CLI or Zen/Firefox `.xpi` also needs updating;
 - Remaining top queued work for the next round.

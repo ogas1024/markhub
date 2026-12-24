@@ -168,3 +168,4 @@ docker compose up -d markhub
 > 之后在真实使用与多轮 `feedback` / `iterate` 中，凡是沉淀出的新习惯、省额度技巧或运维坑点，都可以直接追加在这里，并同步更新对应的 Skill：
 
 - **2026-12-24（初始基线）**：确立 `feedback`（讨论建单不动代码）+ `iterate`（自主排优装箱交付）+ `run-plan`（多切片大计划）三套 Skill；放弃 `-rc` 预发布通道，改用「需手动动 VPS 的破坏性更新暂缓打 Tag」；补齐启动迁移前 `VACUUM INTO` 自动冷备与 `deploy/update.sh` 失败自回滚。
+- **2026-12-24（首轮实战调优）**：在 `AGENTS.md` 固化“面向用户的讨论与汇报始终使用简体中文”（即便以纯英文 `/iterate` 开场）；将 `iterate` / `run-plan` / `feedback` 的 Antigravity 会话自动中文重命名提升为独立必做步骤并写入 `Done when`（遇沙盒拦截本地端口时自动提权单次重试 `UpdateConversation`），彻底避免侧边栏出现无意义的 `Iterate Request` 标题。

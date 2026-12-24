@@ -21,9 +21,11 @@ Execute one planned vertical slice from `docs/plan.md` end-to-end and leave `mai
    - **Status only** ("看看计划进度"): summarize completed slices, `#1` primary slice, and unlocked slices, then stop.
    - **Explicit target** (e.g., `S4b`, `#5`, `M4-1`): match it in `docs/plan.md`; if any DAG prerequisite is still open, report the blocker and stop.
    - **No target specified** ("按计划继续", `/run-plan`): immediately select the **#1 首要任务** from `docs/plan.md`.
-4. Auto-title the Antigravity session when `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CONVERSATION_ID` are set (best-effort via `conversations` skill: `<SliceID> (#<N>) <短标题>`).
+4. **Auto-title Antigravity session** (whenever `ANTIGRAVITY_LS_ADDRESS` and `ANTIGRAVITY_CONVERSATION_ID` are set):
+   - Read the built-in `conversations` skill and call `UpdateConversation` on `$ANTIGRAVITY_CONVERSATION_ID` to set `<SliceID> (#<N>) <中文短标题>` (keep concise so the sidebar stays readable, e.g. `M3-2 (#44) Telegram Bot 与导入`).
+   - If the terminal sandbox blocks the localhost HTTP call, rerun only that `curl` with `BypassSandbox: true`. Skip only when `ANTIGRAVITY_LS_ADDRESS` is unset.
 
-**Done when**: one unblocked slice (with its Issue `#N` and branch name) is locked in.
+**Done when**: one unblocked slice (with its Issue `#N` and branch name) is locked in and the Antigravity session title reflects it.
 
 ### 2. Load slice context and cut branch
 1. Read `AGENTS.md`, `GLOSSARY.md`, `docs/architecture.md`, and the target slice brief in `docs/plan.md`.
@@ -57,4 +59,4 @@ Before committing, update `## 0. 当前状态与待办队列` in `docs/plan.md` 
 **Done when**: PR is squash-merged, Issue `#N` is closed, branch is deleted, and local `main` is clean and up to date.
 
 ### 6. Concise handoff
-Report PR link, key changes, verification status, and the updated **#1 首要任务** (or milestone readiness to tag) from `docs/plan.md`.
+Report in **Simplified Chinese (简体中文)**: PR link, key changes, verification status, and the updated **#1 首要任务** (or milestone readiness to tag) from `docs/plan.md`.
