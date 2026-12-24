@@ -1,31 +1,914 @@
-import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App } from "./App";
 
-describe("App unauthenticated view", () => {
-  it("renders minimal login form without leaking app fingerprint when /auth/me returns 401", async () => {
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function renderApp(initialPath = "/") {
+  window.history.pushState({}, "", initialPath);
+  const qc = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  });
+  return render(
+    <QueryClientProvider client={qc}>
+      <App />
+    </QueryClientProvider>,
+  );
+}
+
+interface RecordedCall {
+  method: string;
+  url: string;
+  body?: unknown;
+}
+
+function createMockFetch(overrides?: Record<string, (req: RecordedCall) => Response>) {
+  const calls: RecordedCall[] = [];
+
+  const sampleItems = [
+    {
+      id: "itm_01JVIDEO",
+      url: "https://www.bilibili.com/video/BV1xx411c7mD",
+      canonical_key: "bilibili:video:BV1xx411c7mD",
+      platform: "bilibili",
+      kind: "video",
+      title: "家庭软路由 OpenWrt 实操教程",
+      original_title: "家庭软路由 OpenWrt 实操教程",
+      note: "重点看 **P2** 的旁路由配置",
+      folder_id: "fld_01JNET",
+      folder_name: "家庭网络",
+      thumbnail_path: "itm_01JVIDEO.webp",
+      meta: { uploader: "网络极客", duration: 605, is_invalid: false },
+      capture_channel: "import",
+      created_at: "2026-12-20T08:00:00Z",
+      updated_at: "2026-12-20T08:00:00Z",
+      tags: [
+        {
+          id: "tag_01JROUTER",
+          name_en: "tech/soft-router",
+          name_zh: "软路由",
+          aliases: ["openwrt", "旁路由"],
+          status: "formal",
+          description: "",
+          created_at: "2026-12-01T00:00:00Z",
+          updated_at: "2026-12-01T00:00:00Z",
+        },
+      ],
+      matches: [
+        {
+          field: "readme",
+          snippet: "一键部署 OpenWrt 旁路由网关配置",
+          ranges: [{ start: 5, end: 12 }],
+        },
+      ],
+    },
+    {
+      id: "itm_01JREPO",
+      url: "https://github.com/example/openwrt-tool",
+      canonical_key: "github:repo:example/openwrt-tool",
+      platform: "github",
+      kind: "repo",
+      title: "example/openwrt-tool",
+      original_title: "example/openwrt-tool",
+      note: "",
+      meta: {
+        primary_language: "Go",
+        stars: 1280,
+        archived: true,
+        description: "Lightweight router helper",
+        pushed_at: "2026-12-18T00:00:00Z",
+      },
+      capture_channel: "import",
+      created_at: "2026-12-19T08:00:00Z",
+      updated_at: "2026-12-19T08:00:00Z",
+      tags: [],
+    },
+  ];
+
+  const mockFn = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const rawUrl = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+    let parsedBody: unknown;
+    const rawBody = init?.body ?? (input instanceof Request && method !== "GET" ? await input.clone().text() : undefined);
+    if (typeof rawBody === "string" && rawBody.trim()) {
+      try {
+        parsedBody = JSON.parse(rawBody);
+      } catch {
+        parsedBody = rawBody;
+      }
+    }
+    const urlObj = new URL(rawUrl, "http://localhost");
+    const pathname = urlObj.pathname;
+    const key = `${method} ${pathname}`;
+    const call: RecordedCall = { method, url: `${pathname}${urlObj.search}`, body: parsedBody };
+    calls.push(call);
+
+    if (overrides?.[key]) {
+      return overrides[key](call);
+    }
+
+    switch (key) {
+      case "GET /api/v1/auth/me":
+        return jsonResponse({
+          actor: "ogas",
+          auth_method: "session",
+          scope: "admin",
+          totp_enabled: false,
+        });
+      case "GET /api/v1/folders":
+        return jsonResponse({
+          structure_version: 42,
+          inbox_count: 5,
+          trash_count: 1,
+          folders: [
+            {
+              id: "fld_01JTECH",
+              name: "技术",
+              icon: "",
+              sort_order: 0,
+              is_private: false,
+              item_count: 0,
+              subtree_item_count: 3,
+              created_at: "2026-12-01T00:00:00Z",
+              updated_at: "2026-12-01T00:00:00Z",
+            },
+            {
+              id: "fld_01JNET",
+              parent_id: "fld_01JTECH",
+              name: "家庭网络",
+              icon: "",
+              sort_order: 0,
+              is_private: false,
+              item_count: 3,
+              subtree_item_count: 3,
+              created_at: "2026-12-01T00:00:00Z",
+              updated_at: "2026-12-01T00:00:00Z",
+            },
+          ],
+          tree: [
+            {
+              id: "fld_01JTECH",
+              name: "技术",
+              icon: "",
+              sort_order: 0,
+              is_private: false,
+              item_count: 0,
+              subtree_item_count: 3,
+              created_at: "2026-12-01T00:00:00Z",
+              updated_at: "2026-12-01T00:00:00Z",
+              children: [
+                {
+                  id: "fld_01JNET",
+                  parent_id: "fld_01JTECH",
+                  name: "家庭网络",
+                  icon: "",
+                  sort_order: 0,
+                  is_private: false,
+                  item_count: 3,
+                  subtree_item_count: 3,
+                  created_at: "2026-12-01T00:00:00Z",
+                  updated_at: "2026-12-01T00:00:00Z",
+                  children: [],
+                },
+              ],
+            },
+          ],
+        });
+      case "GET /api/v1/tags":
+        return jsonResponse({
+          stats: {
+            formal_count: 1,
+            draft_count: 12,
+            overdue_draft_count: 2,
+            needs_cleanup: true,
+          },
+          tags: [
+            {
+              id: "tag_01JROUTER",
+              name_en: "tech/soft-router",
+              name_zh: "软路由",
+              aliases: ["openwrt", "旁路由"],
+              status: "formal",
+              description: "",
+              item_count: 4,
+              total_item_count: 4,
+              created_at: "2026-12-01T00:00:00Z",
+              updated_at: "2026-12-01T00:00:00Z",
+            },
+            {
+              id: "tag_01JDRAFT",
+              name_en: "temp-inbox-list",
+              name_zh: "",
+              aliases: [],
+              status: "draft",
+              description: "",
+              item_count: 3,
+              total_item_count: 3,
+              created_at: "2026-12-01T00:00:00Z",
+              updated_at: "2026-12-01T00:00:00Z",
+            },
+          ],
+        });
+      case "GET /api/v1/items":
+        return jsonResponse({
+          items: sampleItems,
+          total: sampleItems.length,
+          limit: 50,
+          offset: 0,
+        });
+      case "GET /api/v1/plans":
+        return jsonResponse({
+          current_structure_version: 42,
+          total: 1,
+          limit: 20,
+          offset: 0,
+          plans: [
+            {
+              id: "pln_01JTEST",
+              title: "梳理技术目录并升格草稿标签",
+              actor: "claude-code",
+              status: "pending",
+              base_version: 42,
+              current_structure_version: 42,
+              is_stale: false,
+              preview_path: "/plans/pln_01JTEST",
+              created_at: "2026-12-23T10:00:00Z",
+              summary: {
+                folders_created: 1,
+                folders_updated: 0,
+                folders_deleted: 0,
+                tags_created: 0,
+                tags_promoted: 1,
+                tags_updated: 0,
+                tags_merged: 1,
+                tags_deleted: 0,
+                items_moved: 3,
+                items_retagged: 2,
+                total_item_ops: 3,
+              },
+            },
+          ],
+        });
+      case "GET /api/v1/plans/pln_01JTEST":
+        return jsonResponse({
+          id: "pln_01JTEST",
+          title: "梳理技术目录并升格草稿标签",
+          actor: "claude-code",
+          status: "pending",
+          base_version: 42,
+          current_structure_version: 42,
+          is_stale: false,
+          preview_path: "/plans/pln_01JTEST",
+          plan_yaml: "schema_version: 1\nbase_version: 42\n",
+          created_at: "2026-12-23T10:00:00Z",
+          diff: {
+            intent: "建立 AI Agents 子目录并清理草稿标签",
+            item_mode: "partial",
+            summary: {
+              folders_created: 1,
+              folders_updated: 0,
+              folders_deleted: 0,
+              tags_created: 0,
+              tags_promoted: 1,
+              tags_updated: 0,
+              tags_merged: 1,
+              tags_deleted: 0,
+              items_moved: 3,
+              items_retagged: 2,
+              total_item_ops: 3,
+            },
+            before_tree: [
+              { id: "fld_01JTECH", name: "技术", item_count: 3, children: [] },
+            ],
+            after_tree: [
+              {
+                id: "fld_01JTECH",
+                name: "技术",
+                item_count: 3,
+                children: [
+                  { id: "new:ai", name: "AI Agents", item_count: 3, change: "added", children: [] },
+                ],
+              },
+            ],
+            folder_changes: [{ action: "created", id: "new:ai", new_name: "AI Agents", new_path: "技术 / AI Agents" }],
+            tag_changes: [
+              {
+                action: "promoted",
+                id: "tag_01JDRAFT",
+                name_en: "topic/agents",
+                name_zh: "智能体",
+                old_status: "draft",
+                new_status: "formal",
+                affected_items: 3,
+              },
+            ],
+            item_moves: [
+              {
+                from_folder_path: "Inbox",
+                to_folder_path: "技术 / AI Agents",
+                count: 3,
+                samples: [
+                  { item_id: "itm_01JREPO", title: "example/openwrt-tool", platform: "github", kind: "repo" },
+                ],
+              },
+            ],
+          },
+        });
+      case "POST /api/v1/plans/pln_01JTEST/apply":
+        return jsonResponse({
+          structure_version: 43,
+          snapshot: {
+            id: "snp_01JPRE",
+            label: "plan_apply: 梳理技术目录并升格草稿标签",
+            trigger: "plan_apply",
+            structure_version: 42,
+            created_at: "2026-12-23T10:05:00Z",
+            stats: {
+              folder_count: 2,
+              tag_count: 2,
+              formal_tag_count: 1,
+              draft_tag_count: 1,
+              item_count: 2,
+              inbox_item_count: 1,
+              smartlist_count: 0,
+            },
+          },
+          plan: {
+            id: "pln_01JTEST",
+            title: "梳理技术目录并升格草稿标签",
+            actor: "claude-code",
+            status: "applied",
+            base_version: 42,
+            current_structure_version: 43,
+            is_stale: false,
+            snapshot_id: "snp_01JPRE",
+            preview_path: "/plans/pln_01JTEST",
+            plan_yaml: "schema_version: 1\nbase_version: 42\n",
+            created_at: "2026-12-23T10:00:00Z",
+            applied_at: "2026-12-23T10:05:00Z",
+            diff: {
+              intent: "建立 AI Agents 子目录并清理草稿标签",
+              item_mode: "partial",
+              summary: {
+                folders_created: 1,
+                folders_updated: 0,
+                folders_deleted: 0,
+                tags_created: 0,
+                tags_promoted: 1,
+                tags_updated: 0,
+                tags_merged: 1,
+                tags_deleted: 0,
+                items_moved: 3,
+                items_retagged: 2,
+                total_item_ops: 3,
+              },
+              before_tree: [],
+              after_tree: [],
+              folder_changes: [],
+              tag_changes: [],
+              item_moves: [],
+            },
+          },
+        });
+      case "GET /api/v1/snapshots":
+        return jsonResponse({
+          total: 1,
+          limit: 100,
+          offset: 0,
+          snapshots: [
+            {
+              id: "snp_01JPRE",
+              label: "重构技术目录前备份",
+              trigger: "plan_apply",
+              structure_version: 42,
+              created_at: "2026-12-23T10:05:00Z",
+              stats: {
+                folder_count: 2,
+                tag_count: 2,
+                formal_tag_count: 1,
+                draft_tag_count: 1,
+                item_count: 10,
+                inbox_item_count: 2,
+                smartlist_count: 0,
+              },
+            },
+          ],
+        });
+      case "GET /api/v1/snapshots/snp_01JPRE/diff":
+        return jsonResponse({
+          current_structure_version: 43,
+          guide_changed: true,
+          items_added_since_count: 2,
+          items_missing_count: 0,
+          snapshot: {
+            id: "snp_01JPRE",
+            label: "重构技术目录前备份",
+            trigger: "plan_apply",
+            structure_version: 42,
+            created_at: "2026-12-23T10:05:00Z",
+            guide_markdown: "# 分类规范\n- 保持目录扁平",
+            stats: {
+              folder_count: 2,
+              tag_count: 2,
+              formal_tag_count: 1,
+              draft_tag_count: 1,
+              item_count: 10,
+              inbox_item_count: 2,
+              smartlist_count: 0,
+            },
+          },
+          diff: {
+            item_mode: "full",
+            summary: {
+              folders_created: 0,
+              folders_updated: 0,
+              folders_deleted: 1,
+              tags_created: 0,
+              tags_promoted: 0,
+              tags_updated: 0,
+              tags_merged: 0,
+              tags_deleted: 0,
+              items_moved: 3,
+              items_retagged: 0,
+              total_item_ops: 3,
+            },
+            before_tree: [],
+            after_tree: [],
+            folder_changes: [],
+            tag_changes: [],
+            item_moves: [],
+          },
+        });
+      case "POST /api/v1/snapshots/snp_01JPRE/restore":
+        return jsonResponse({
+          structure_version: 44,
+          guide_restored: false,
+          items_missing_count: 0,
+          items_preserved_count: 2,
+          restored_snapshot: {
+            id: "snp_01JPRE",
+            label: "重构技术目录前备份",
+            trigger: "plan_apply",
+            structure_version: 42,
+            created_at: "2026-12-23T10:05:00Z",
+            stats: {
+              folder_count: 2,
+              tag_count: 2,
+              formal_tag_count: 1,
+              draft_tag_count: 1,
+              item_count: 10,
+              inbox_item_count: 2,
+              smartlist_count: 0,
+            },
+          },
+          pre_rollback_snapshot: {
+            id: "snp_01JROLLBACK",
+            label: "pre_rollback",
+            trigger: "pre_rollback",
+            structure_version: 43,
+            created_at: "2026-12-23T11:00:00Z",
+            stats: {
+              folder_count: 3,
+              tag_count: 2,
+              formal_tag_count: 2,
+              draft_tag_count: 0,
+              item_count: 12,
+              inbox_item_count: 0,
+              smartlist_count: 0,
+            },
+          },
+          summary: {
+            folders_created: 0,
+            folders_updated: 0,
+            folders_deleted: 1,
+            tags_created: 0,
+            tags_promoted: 0,
+            tags_updated: 0,
+            tags_merged: 0,
+            tags_deleted: 0,
+            items_moved: 3,
+            items_retagged: 0,
+            total_item_ops: 3,
+          },
+        });
+      case "GET /api/v1/imports/jobs":
+        return jsonResponse({
+          total: 1,
+          limit: 20,
+          offset: 0,
+          jobs: [
+            {
+              id: "job_01JIMP",
+              kind: "import_github",
+              source: "github",
+              status: "done",
+              attempts: 1,
+              max_attempts: 3,
+              created_at: "2026-12-23T09:00:00Z",
+              updated_at: "2026-12-23T09:01:00Z",
+              report: {
+                source: "github",
+                phase: "done",
+                total: 10,
+                processed: 10,
+                created: 8,
+                updated: 0,
+                skipped: 1,
+                tombstoned: 1,
+                failed: 0,
+                thumbnails_queued: 8,
+                folders_created: 0,
+                draft_tags_created: 2,
+              },
+            },
+          ],
+        });
+      case "GET /api/v1/tombstones":
+        return jsonResponse({
+          total: 1,
+          limit: 100,
+          offset: 0,
+          tombstones: [
+            {
+              id: "tmb_01JGH",
+              canonical_key: "github:repo:old/repo",
+              platform: "github",
+              title_snapshot: "old/repo",
+              url_snapshot: "https://github.com/old/repo",
+              deleted_at: "2026-12-22T00:00:00Z",
+            },
+          ],
+        });
+      case "DELETE /api/v1/tombstones/tmb_01JGH":
+        return jsonResponse({ ok: true });
+      case "GET /api/v1/settings":
+        return jsonResponse({
+          proxy: { default_url: "socks5h://127.0.0.1:7890", no_proxy: ["dav.jianguoyun.com"], scopes: {} },
+          webdav: {
+            enabled: true,
+            url: "https://dav.jianguoyun.com/dav/",
+            username: "user@example.com",
+            password_set: true,
+            remote_path: "/markhub-backups",
+            cron: "0 4 * * *",
+            retention_count: 30,
+          },
+          ui: { language: "zh-CN", tag_display: "en", theme: "system" },
+        });
+      case "GET /api/v1/tokens":
+        return jsonResponse({
+          tokens: [
+            {
+              id: "tok_01JCLI",
+              name: "claude-code",
+              scope: "read_write",
+              token_prefix: "mh_ab12c",
+              created_at: "2026-12-10T00:00:00Z",
+            },
+          ],
+        });
+      case "GET /api/v1/backups/webdav/history":
+        return jsonResponse({
+          enabled: true,
+          cron: "0 4 * * *",
+          retention_count: 30,
+          total: 1,
+          limit: 20,
+          offset: 0,
+          runs: [
+            {
+              id: "job_01JBAK",
+              status: "done",
+              trigger: "scheduled",
+              attempts: 1,
+              max_attempts: 3,
+              created_at: "2026-12-23T04:00:00Z",
+              updated_at: "2026-12-23T04:00:12Z",
+              result: {
+                trigger: "scheduled",
+                filename: "markhub-backup-20261223-040000.tar.gz",
+                size_bytes: 1_536_000,
+                item_count: 3200,
+                snapshot_count: 4,
+              },
+            },
+          ],
+        });
+      case "POST /api/v1/backups/webdav/run":
+        return jsonResponse(
+          {
+            id: "job_01JMAN",
+            status: "queued",
+            trigger: "manual",
+            attempts: 0,
+            max_attempts: 3,
+            created_at: "2026-12-24T00:00:00Z",
+            updated_at: "2026-12-24T00:00:00Z",
+            result: { trigger: "manual" },
+          },
+          202,
+        );
+      case "GET /api/v1/guide":
+        return jsonResponse({ markdown: "# Guide\n- 保持目录简洁" });
+      default:
+        return jsonResponse({ title: "Not Found", status: 404 }, 404);
+    }
+  });
+
+  vi.stubGlobal("fetch", mockFn);
+  return { calls, mockFn };
+}
+
+beforeEach(() => {
+  if (typeof window.localStorage?.clear === "function") {
+    window.localStorage.clear();
+  }
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+describe("MarkHub Web UI (S5b)", () => {
+  it("A01: renders minimal login form without leaking app fingerprint when unauthenticated", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ title: "Unauthorized", status: 401 }), {
-          status: 401,
-          headers: { "Content-Type": "application/json" },
-        }),
-      ),
+      vi.fn().mockResolvedValue(jsonResponse({ title: "Unauthorized", status: 401 }, 401)),
     );
 
-    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(
-      <QueryClientProvider client={qc}>
-        <App />
-      </QueryClientProvider>,
-    );
+    renderApp("/");
 
     expect(await screen.findByLabelText("用户名")).toBeInTheDocument();
     expect(screen.getByLabelText("密码")).toBeInTheDocument();
     expect(screen.queryByText(/MarkHub/i)).not.toBeInTheDocument();
+  });
 
-    vi.unstubAllGlobals();
+  it("renders workbench with sidebar counters, search match highlights, view switches, and draft tag cleanup copy", async () => {
+    createMockFetch();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+
+    renderApp("/");
+
+    // Sidebar badges & nested folder tree
+    expect(await screen.findByText("v42")).toBeInTheDocument();
+    expect(screen.getAllByText("MarkHub").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("技术")).toBeInTheDocument();
+    expect(screen.getAllByText("家庭网络").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("12")).toBeInTheDocument();
+
+    // Item list & search match field highlight (F-SEARCH-2)
+    expect(await screen.findByText("家庭软路由 OpenWrt 实操教程")).toBeInTheDocument();
+    expect(screen.getByText("命中：README")).toBeInTheDocument();
+    expect(screen.getByText("OpenWrt").tagName.toLowerCase()).toBe("mark");
+
+    // Switch to Video Card view
+    fireEvent.click(screen.getByRole("button", { name: /视频卡片/ }));
+    expect(screen.getByText("10:05")).toBeInTheDocument();
+
+    // Switch to Repo Table view
+    fireEvent.click(screen.getByRole("button", { name: /仓库表格/ }));
+    expect(screen.getByText("Archived")).toBeInTheDocument();
+    expect(screen.getByText("1.3k")).toBeInTheDocument();
+
+    // Open Draft Tags view and copy Agent cleanup prompt
+    fireEvent.click(screen.getByRole("button", { name: /草稿标签/ }));
+    expect(await screen.findByText(/草稿标签待整理队列/)).toBeInTheDocument();
+    expect(screen.getByText(/2 个已超 14 天/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /一键复制 Agent 整理指令/ }));
+    await waitFor(() => {
+      expect(writeText).toHaveBeenCalledTimes(1);
+    });
+    expect(writeText.mock.calls[0][0]).toContain("markhub tags list --draft");
+  });
+
+  it("A04 & A05: checks duplicate URL with video part hint and edits item bilingual tags + Markdown note", async () => {
+    const { calls } = createMockFetch({
+      "POST /api/v1/items/check-url": () =>
+        jsonResponse({
+          normalized_url: "https://www.bilibili.com/video/BV1xx411c7mD",
+          canonical_key: "bilibili:video:BV1xx411c7mD",
+          platform: "bilibili",
+          kind: "video",
+          exists: true,
+          tombstoned: false,
+          hints: { p: "2" },
+          suggested_note_append: "分P P2",
+          existing_item: {
+            id: "itm_01JVIDEO",
+            url: "https://www.bilibili.com/video/BV1xx411c7mD",
+            canonical_key: "bilibili:video:BV1xx411c7mD",
+            platform: "bilibili",
+            kind: "video",
+            title: "家庭软路由 OpenWrt 实操教程",
+            original_title: "家庭软路由 OpenWrt 实操教程",
+            note: "重点看 **P2** 的旁路由配置",
+            folder_id: "fld_01JNET",
+            folder_name: "家庭网络",
+            meta: {},
+            capture_channel: "import",
+            created_at: "2026-12-20T08:00:00Z",
+            updated_at: "2026-12-20T08:00:00Z",
+            tags: [],
+          },
+        }),
+      "POST /api/v1/items": () =>
+        jsonResponse({
+          duplicate: true,
+          suggested_note_append: "分P P2",
+          item: {
+            id: "itm_01JVIDEO",
+            url: "https://www.bilibili.com/video/BV1xx411c7mD",
+            canonical_key: "bilibili:video:BV1xx411c7mD",
+            platform: "bilibili",
+            kind: "video",
+            title: "家庭软路由 OpenWrt 实操教程",
+            original_title: "家庭软路由 OpenWrt 实操教程",
+            note: "重点看 **P2** 的旁路由配置\n- 分P P2",
+            folder_id: "fld_01JNET",
+            folder_name: "家庭网络",
+            meta: {},
+            capture_channel: "import",
+            created_at: "2026-12-20T08:00:00Z",
+            updated_at: "2026-12-20T08:00:00Z",
+            tags: [],
+          },
+        }),
+      "PATCH /api/v1/items/itm_01JVIDEO": (req) =>
+        jsonResponse({
+          id: "itm_01JVIDEO",
+          url: "https://www.bilibili.com/video/BV1xx411c7mD",
+          canonical_key: "bilibili:video:BV1xx411c7mD",
+          platform: "bilibili",
+          kind: "video",
+          title: (req.body as { title?: string })?.title ?? "家庭软路由 OpenWrt 实操教程",
+          original_title: "家庭软路由 OpenWrt 实操教程",
+          note: (req.body as { note?: string })?.note ?? "",
+          folder_id: "fld_01JNET",
+          folder_name: "家庭网络",
+          meta: {},
+          capture_channel: "import",
+          created_at: "2026-12-20T08:00:00Z",
+          updated_at: "2026-12-24T00:00:00Z",
+          tags: [
+            {
+              id: "tag_01JROUTER",
+              name_en: "tech/soft-router",
+              name_zh: "软路由",
+              aliases: ["openwrt", "旁路由"],
+              status: "formal",
+              description: "",
+              created_at: "2026-12-01T00:00:00Z",
+              updated_at: "2026-12-01T00:00:00Z",
+            },
+            {
+              id: "tag_01JNEWDRAFT",
+              name_en: "zero-friction-draft",
+              name_zh: "",
+              aliases: [],
+              status: "draft",
+              description: "",
+              created_at: "2026-12-24T00:00:00Z",
+              updated_at: "2026-12-24T00:00:00Z",
+            },
+          ],
+        }),
+    });
+
+    renderApp("/");
+
+    // Quick Save modal duplicate check & hint append
+    fireEvent.click(await screen.findByRole("button", { name: "保存链接" }));
+    const urlInput = screen.getByLabelText("URL");
+    fireEvent.change(urlInput, {
+      target: { value: "https://www.bilibili.com/video/BV1xx411c7mD?p=2" },
+    });
+    fireEvent.blur(urlInput);
+
+    const appendBtn = await screen.findByRole("button", { name: /追加定位到已有笔记（分P P2）/ });
+    fireEvent.click(appendBtn);
+
+    await waitFor(() => {
+      const saveCall = calls.find((c) => c.method === "POST" && c.url === "/api/v1/items");
+      expect(saveCall?.body).toMatchObject({ append_hint_to_note: true });
+    });
+
+    // Item detail drawer opens automatically with saved item; test bilingual autocomplete + zero-friction draft tag + note save
+    const tagInput = await screen.findByLabelText(/双语标签/);
+    fireEvent.focus(tagInput);
+    fireEvent.change(tagInput, { target: { value: "openwrt" } });
+    expect(await screen.findByText("tech/soft-router")).toBeInTheDocument();
+    fireEvent.keyDown(tagInput, { key: "Enter" });
+
+    fireEvent.change(tagInput, { target: { value: "zero-friction-draft" } });
+    expect(await screen.findByText(/新建草稿标签/)).toBeInTheDocument();
+    fireEvent.keyDown(tagInput, { key: "Enter" });
+
+    const noteTextarea = screen.getByLabelText(/个人笔记/);
+    fireEvent.change(noteTextarea, { target: { value: "新增 **Markdown** 备注" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "预览" }));
+    expect(screen.getByText("Markdown").tagName.toLowerCase()).toBe("strong");
+
+    fireEvent.click(screen.getByRole("button", { name: /保存更改/ }));
+    await waitFor(() => {
+      const patchCall = calls.find((c) => c.method === "PATCH" && c.url === "/api/v1/items/itm_01JVIDEO");
+      expect(patchCall?.body).toMatchObject({
+        note: "新增 **Markdown** 备注",
+        tag_ids: ["tag_01JROUTER"],
+        tag_names: ["zero-friction-draft"],
+      });
+    });
+  });
+
+  it("A06: renders /plans/:id dry-run tree diff, tag changes, move samples, and applies plan", async () => {
+    const { calls } = createMockFetch();
+
+    renderApp("/plans/pln_01JTEST");
+
+    expect(await screen.findByText("梳理技术目录并升格草稿标签")).toBeInTheDocument();
+    expect(screen.getByText(/建立 AI Agents 子目录并清理草稿标签/)).toBeInTheDocument();
+    expect(screen.getByText("AI Agents")).toBeInTheDocument();
+    expect(screen.getByText("topic/agents")).toBeInTheDocument();
+    expect(screen.getByText("技术 / AI Agents")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /确认执行计划/ }));
+    expect(await screen.findByText(/snp_01JPRE/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/plans/pln_01JTEST/apply")).toBe(true);
+  });
+
+  it("A07: renders /snapshots timeline, diff, and performs one-click restore with pre_rollback confirmation", async () => {
+    const { calls } = createMockFetch();
+
+    renderApp("/snapshots");
+
+    expect(await screen.findByRole("heading", { name: "重构技术目录前备份" })).toBeInTheDocument();
+    expect(screen.getByText(/快照后新增 2 条/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /一键恢复此快照/ }));
+    fireEvent.click(screen.getByRole("button", { name: /确认恢复结构/ }));
+
+    expect(await screen.findByText(/snp_01JROLLBACK/)).toBeInTheDocument();
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/snapshots/snp_01JPRE/restore")).toBe(true);
+  });
+
+  it("A03 & A08: manages imports/tombstones and WebDAV backup settings", async () => {
+    const { calls } = createMockFetch();
+
+    renderApp("/imports");
+
+    expect(await screen.findByText("平台导入与墓碑管理")).toBeInTheDocument();
+    expect(await screen.findByText(/新增 8/)).toBeInTheDocument();
+
+    // Bilibili tab highlights no-cookie policy
+    fireEvent.click(screen.getByRole("button", { name: "B 站 JSON" }));
+    expect(screen.getByText("Cookie 永不上服务器")).toBeInTheDocument();
+
+    // Tombstones tab unblocks a purged item
+    fireEvent.click(screen.getByRole("button", { name: /墓碑列表/ }));
+    expect(await screen.findByText("old/repo")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /解除墓碑/ }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/v1/tombstones/tmb_01JGH")).toBe(true);
+    });
+
+    // Navigate to Settings -> WebDAV and trigger manual backup
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    expect(await screen.findByText("API Token（供外部 Agent / CLI / MCP / 扩展使用）")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "坚果云 WebDAV" }));
+    expect(await screen.findByText("markhub-backup-20261223-040000.tar.gz")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /立即手动备份/ }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/backups/webdav/run")).toBe(true);
+    });
+  });
+
+  it("opens ⌘K command palette, searches metadata with highlights, and navigates via keyboard", async () => {
+    const { calls } = createMockFetch();
+
+    renderApp("/");
+    expect(await screen.findByText("v42")).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const paletteInput = await screen.findByPlaceholderText(/搜索标题、笔记、双语标签别名/);
+    fireEvent.change(paletteInput, { target: { value: "OpenWrt" } });
+
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "GET" && c.url.includes("q=OpenWrt"))).toBe(true);
+    });
+    expect(await screen.findAllByText("命中：README")).not.toHaveLength(0);
   });
 });

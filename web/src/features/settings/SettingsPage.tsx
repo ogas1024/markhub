@@ -1,0 +1,1290 @@
+import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  BookOpen,
+  Check,
+  CheckCircle2,
+  Cloud,
+  Copy,
+  Download,
+  Globe,
+  HardDrive,
+  KeyRound,
+  Play,
+  Settings,
+  ShieldCheck,
+  ShieldOff,
+  Trash2,
+  Upload,
+} from "lucide-react";
+import { api, downloadAuthenticatedFile, extractErrorDetail } from "../../api/client";
+import { MarkdownView } from "../../components/MarkdownView";
+import { formatBytes, formatDateTime } from "../../lib/format";
+import type {
+  FullExportDTO,
+  Me,
+  RestoreReportDTO,
+  SettingsDTO,
+  TagDisplayMode,
+  ThemePref,
+  TokenDTO,
+} from "../../lib/types";
+
+type SettingsTab = "security" | "proxy" | "webdav" | "backup" | "preferences";
+
+const PROXY_SCOPES = [
+  { key: "github", label: "GitHub GraphQL" },
+  { key: "raindrop", label: "Raindrop API" },
+  { key: "thumbnail", label: "封面抓取" },
+  { key: "webdav", label: "坚果云 WebDAV" },
+  { key: "short_link", label: "短链解析（b23.tv）" },
+  { key: "ai", label: "外部 AI API（M2）" },
+  { key: "telegram", label: "Telegram Bot（M3）" },
+] as const;
+
+function SecuritySection({
+  me,
+  onPasswordChanged,
+}: {
+  me: Me;
+  onPasswordChanged: () => void;
+}) {
+  const qc = useQueryClient();
+  const [tokenName, setTokenName] = useState("");
+  const [tokenScope, setTokenScope] = useState<"read_only" | "read_write">("read_write");
+  const [mintedRaw, setMintedRaw] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const [totpSecret, setTotpSecret] = useState<string | null>(null);
+  const [totpURL, setTotpURL] = useState<string | null>(null);
+  const [totpCode, setTotpCode] = useState("");
+  const [disablePass, setDisablePass] = useState("");
+  const [disableCode, setDisableCode] = useState("");
+  const [showDisableTOTP, setShowDisableTOTP] = useState(false);
+  const [totpFeedback, setTotpFeedback] = useState("");
+
+  const [curPass, setCurPass] = useState("");
+  const [newPass, setNewPass] = useState("");
+  const [confirmPass, setConfirmPass] = useState("");
+  const [passError, setPassError] = useState("");
+
+  const tokensQuery = useQuery({
+    queryKey: ["tokens"],
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/tokens");
+      if (error || !data) throw error ?? new Error("加载 Token 失败");
+      return data.tokens ?? [];
+    },
+  });
+
+  const createToken = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.POST("/api/v1/tokens", {
+        body: { name: tokenName.trim(), scope: tokenScope },
+      });
+      if (error || !data) throw error ?? new Error("签发 Token 失败");
+      return data;
+    },
+    onSuccess: (res) => {
+      setTokenName("");
+      setMintedRaw(res.raw_token);
+      setCopied(false);
+      void qc.invalidateQueries({ queryKey: ["tokens"] });
+    },
+  });
+
+  const revokeToken = useMutation({
+    mutationFn: async (id: string) => {
+      const { error } = await api.DELETE("/api/v1/tokens/{id}", { params: { path: { id } } });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["tokens"] });
+    },
+  });
+
+  const setupTOTP = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.POST("/api/v1/auth/totp/setup");
+      if (error || !data) throw error ?? new Error("生成 2FA 密钥失败");
+      return data;
+    },
+    onSuccess: (data) => {
+      setTotpSecret(data.secret);
+      setTotpURL(data.otpauth_url);
+      setTotpFeedback("请将密钥添加至验证器 App，并输入 6 位验证码确认开启。");
+    },
+    onError: (err) => setTotpFeedback(extractErrorDetail(err)),
+  });
+
+  const verifyTOTP = useMutation({
+    mutationFn: async () => {
+      const { error } = await api.POST("/api/v1/auth/totp/verify", {
+        body: { code: totpCode.trim() },
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      setTotpSecret(null);
+      setTotpURL(null);
+      setTotpCode("");
+      setTotpFeedback("TOTP 二步验证已开启。");
+      void qc.invalidateQueries({ queryKey: ["me"] });
+    },
+    onError: () => setTotpFeedback("验证码无效，请重试。"),
+  });
+
+  const disableTOTP = useMutation({
+    mutationFn: async () => {
+      const { error } = await api.DELETE("/api/v1/auth/totp", {
+        body: { current_password: disablePass, code: disableCode.trim() },
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      setShowDisableTOTP(false);
+      setDisablePass("");
+      setDisableCode("");
+      setTotpFeedback("TOTP 二步验证已关闭。");
+      void qc.invalidateQueries({ queryKey: ["me"] });
+    },
+    onError: (err) => setTotpFeedback(extractErrorDetail(err, "密码或验证码不正确")),
+  });
+
+  const changePassword = useMutation({
+    mutationFn: async () => {
+      const { error } = await api.POST("/api/v1/auth/password", {
+        body: { current_password: curPass, new_password: newPass },
+      });
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      setCurPass("");
+      setNewPass("");
+      setConfirmPass("");
+      setPassError("");
+      onPasswordChanged();
+    },
+    onError: (err) => setPassError(extractErrorDetail(err, "修改密码失败")),
+  });
+
+  const handlePasswordSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    if (newPass.length < 8) {
+      setPassError("新密码至少需要 8 位字符");
+      return;
+    }
+    if (newPass !== confirmPass) {
+      setPassError("两次输入的新密码不一致");
+      return;
+    }
+    setPassError("");
+    changePassword.mutate();
+  };
+
+  const handleCopy = async () => {
+    if (!mintedRaw) return;
+    await navigator.clipboard.writeText(mintedRaw);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
+  };
+
+  return (
+    <div className="space-y-5">
+      <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            {me.totp_enabled ? (
+              <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            ) : (
+              <ShieldOff className="h-4 w-4 text-zinc-500" />
+            )}
+            <div>
+              <h2 className="text-sm font-medium">二步验证（TOTP 2FA）</h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                {me.totp_enabled ? "已开启，登录需提供 6 位动态验证码。" : "未开启，建议在公网部署时启用。"}
+              </p>
+            </div>
+          </div>
+          {!me.totp_enabled && !totpSecret && (
+            <button
+              type="button"
+              onClick={() => setupTOTP.mutate()}
+              className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium transition hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-800"
+            >
+              配置 2FA
+            </button>
+          )}
+          {me.totp_enabled && (
+            <button
+              type="button"
+              onClick={() => setShowDisableTOTP((v) => !v)}
+              className="rounded-lg border border-zinc-200 px-3 py-1.5 text-xs text-zinc-600 transition hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800"
+            >
+              {showDisableTOTP ? "取消关闭" : "关闭 2FA"}
+            </button>
+          )}
+        </div>
+
+        {totpSecret && (
+          <div className="mt-4 space-y-3 rounded-lg border border-zinc-200 bg-zinc-50 p-4 dark:border-zinc-800 dark:bg-zinc-950">
+            <div className="text-xs text-zinc-500">TOTP Secret（手动录入验证器）：</div>
+            <code className="block break-all font-mono text-xs text-zinc-900 dark:text-zinc-100">
+              {totpSecret}
+            </code>
+            {totpURL && (
+              <div className="truncate font-mono text-[10px] text-zinc-400" title={totpURL}>
+                {totpURL}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <input
+                type="text"
+                inputMode="numeric"
+                placeholder="输入 6 位验证码"
+                value={totpCode}
+                onChange={(e) => setTotpCode(e.target.value)}
+                className="w-40 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 font-mono text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
+              />
+              <button
+                type="button"
+                disabled={verifyTOTP.isPending}
+                onClick={() => verifyTOTP.mutate()}
+                className="rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
+              >
+                验证并开启
+              </button>
+            </div>
+          </div>
+        )}
+
+        {showDisableTOTP && me.totp_enabled && (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              disableTOTP.mutate();
+            }}
+            className="mt-4 flex flex-wrap gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3.5 dark:border-zinc-800 dark:bg-zinc-950"
+          >
+            <input
+              type="password"
+              required
+              placeholder="当前密码"
+              value={disablePass}
+              onChange={(e) => setDisablePass(e.target.value)}
+              className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
+            />
+            <input
+              type="text"
+              inputMode="numeric"
+              required
+              placeholder="6 位验证码"
+              value={disableCode}
+              onChange={(e) => setDisableCode(e.target.value)}
+              className="w-36 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 font-mono text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
+            />
+            <button
+              type="submit"
+              disabled={disableTOTP.isPending}
+              className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-700"
+            >
+              确认关闭 2FA
+            </button>
+          </form>
+        )}
+
+        {totpFeedback && <p className="mt-3 text-xs text-zinc-500">{totpFeedback}</p>}
+      </section>
+
+      <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+        <h2 className="mb-3 text-sm font-medium">修改管理员密码</h2>
+        <form onSubmit={handlePasswordSubmit} className="grid max-w-md gap-3">
+          <input
+            type="password"
+            required
+            autoComplete="current-password"
+            placeholder="当前密码"
+            value={curPass}
+            onChange={(e) => setCurPass(e.target.value)}
+            className="rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+          />
+          <input
+            type="password"
+            required
+            minLength={8}
+            autoComplete="new-password"
+            placeholder="新密码（至少 8 位）"
+            value={newPass}
+            onChange={(e) => setNewPass(e.target.value)}
+            className="rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+          />
+          <input
+            type="password"
+            required
+            minLength={8}
+            autoComplete="new-password"
+            placeholder="确认新密码"
+            value={confirmPass}
+            onChange={(e) => setConfirmPass(e.target.value)}
+            className="rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+          />
+          {passError && (
+            <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+              {passError}
+            </p>
+          )}
+          <div>
+            <button
+              type="submit"
+              disabled={changePassword.isPending}
+              className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+            >
+              {changePassword.isPending ? "更新中…" : "更新密码并重新登录"}
+            </button>
+          </div>
+        </form>
+      </section>
+
+      <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="mb-4 flex items-center gap-2">
+          <KeyRound className="h-4 w-4 text-zinc-500" />
+          <h2 className="text-sm font-medium">API Token（供外部 Agent / CLI / MCP / 扩展使用）</h2>
+        </div>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (tokenName.trim()) createToken.mutate();
+          }}
+          className="mb-4 flex flex-wrap gap-2"
+        >
+          <input
+            type="text"
+            placeholder="名称（如 claude-code、zen-ext）"
+            value={tokenName}
+            onChange={(e) => setTokenName(e.target.value)}
+            className="min-w-52 flex-1 rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+          />
+          <select
+            value={tokenScope}
+            onChange={(e) => setTokenScope(e.target.value as "read_only" | "read_write")}
+            className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-950"
+          >
+            <option value="read_write">读写（read_write）</option>
+            <option value="read_only">只读（read_only）</option>
+          </select>
+          <button
+            type="submit"
+            disabled={!tokenName.trim() || createToken.isPending}
+            className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          >
+            签发 Token
+          </button>
+        </form>
+
+        {mintedRaw && (
+          <div className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-amber-300/70 bg-amber-50/70 px-3.5 py-2.5 text-xs dark:border-amber-800/60 dark:bg-amber-950/30">
+            <div className="min-w-0">
+              <p className="mb-0.5 font-medium text-amber-900 dark:text-amber-200">
+                仅展示一次，请立即保存：
+              </p>
+              <code className="block truncate font-mono text-zinc-900 dark:text-zinc-100">
+                {mintedRaw}
+              </code>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCopy()}
+              className="inline-flex shrink-0 items-center gap-1 rounded-md border border-amber-300 bg-white px-2.5 py-1 text-xs font-medium text-zinc-800 dark:border-amber-800 dark:bg-zinc-900 dark:text-zinc-200"
+            >
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              {copied ? "已复制" : "复制"}
+            </button>
+          </div>
+        )}
+
+        <div className="divide-y divide-zinc-100 border-t border-zinc-100 dark:divide-zinc-800 dark:border-zinc-800">
+          {(tokensQuery.data ?? []).map((tok: TokenDTO) => (
+            <div key={tok.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-medium text-zinc-900 dark:text-zinc-100">{tok.name}</span>
+                <code className="font-mono text-zinc-500">{tok.token_prefix}…</code>
+                <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                  {tok.scope}
+                </span>
+                {tok.last_used_at && (
+                  <span className="font-mono text-[10px] text-zinc-400">
+                    最近使用：{formatDateTime(tok.last_used_at)}
+                  </span>
+                )}
+                {tok.revoked_at && (
+                  <span className="text-[11px] text-zinc-400 line-through">已吊销</span>
+                )}
+              </div>
+              {!tok.revoked_at && (
+                <button
+                  type="button"
+                  onClick={() => revokeToken.mutate(tok.id)}
+                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-zinc-500 transition hover:bg-zinc-100 hover:text-red-600 dark:hover:bg-zinc-800 dark:hover:text-red-400"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  吊销
+                </button>
+              )}
+            </div>
+          ))}
+          {tokensQuery.data?.length === 0 && (
+            <p className="py-4 text-center text-xs text-zinc-400">暂无已签发的 API Token</p>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ProxySection({ settings }: { settings: SettingsDTO }) {
+  const qc = useQueryClient();
+  const [defaultURL, setDefaultURL] = useState(settings.proxy.default_url ?? "");
+  const [noProxy, setNoProxy] = useState((settings.proxy.no_proxy ?? []).join(", "));
+  const [scopes, setScopes] = useState<Record<string, string>>(settings.proxy.scopes ?? {});
+  const [saved, setSaved] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const cleanedScopes: Record<string, string> = {};
+      for (const [k, v] of Object.entries(scopes)) {
+        if (v.trim()) cleanedScopes[k] = v.trim();
+      }
+      const noProxyList = noProxy
+        .split(/[\n,]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const { data, error } = await api.PUT("/api/v1/settings", {
+        body: {
+          proxy: {
+            default_url: defaultURL.trim(),
+            no_proxy: noProxyList,
+            scopes: cleanedScopes,
+          },
+        },
+      });
+      if (error || !data) throw error ?? new Error("保存代理配置失败");
+      return data;
+    },
+    onSuccess: (updated) => {
+      qc.setQueryData(["settings"], updated);
+      setErrorMsg("");
+      setSaved(true);
+      setTimeout(() => setSaved(false), 2000);
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        saveMutation.mutate();
+      }}
+      className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
+    >
+      <div>
+        <h2 className="text-sm font-medium">统一与分项出站代理</h2>
+        <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+          支持 HTTP / HTTPS / SOCKS5 / SOCKS5H（例如 <code className="font-mono">socks5h://127.0.0.1:7890</code>）或填{" "}
+          <code className="font-mono">direct</code> 强制直连；内置私网防 SSRF 拦截。
+        </p>
+      </div>
+
+      <div>
+        <label htmlFor="proxy-default" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+          默认出站代理 URL
+        </label>
+        <input
+          id="proxy-default"
+          type="text"
+          value={defaultURL}
+          onChange={(e) => setDefaultURL(e.target.value)}
+          placeholder="留空直连，如 http://127.0.0.1:7890"
+          className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+        />
+      </div>
+
+      <div>
+        <label htmlFor="proxy-noproxy" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+          直连白名单（no_proxy，逗号分隔）
+        </label>
+        <input
+          id="proxy-noproxy"
+          type="text"
+          value={noProxy}
+          onChange={(e) => setNoProxy(e.target.value)}
+          placeholder="dav.jianguoyun.com, bilibili.com"
+          className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+        />
+      </div>
+
+      <div>
+        <div className="mb-2 text-xs font-medium text-zinc-600 dark:text-zinc-400">分项覆盖（留空则继承默认）</div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {PROXY_SCOPES.map(({ key, label }) => (
+            <div key={key}>
+              <label className="mb-1 block text-[11px] text-zinc-500">{label}</label>
+              <input
+                type="text"
+                value={scopes[key] ?? ""}
+                onChange={(e) => setScopes((prev) => ({ ...prev, [key]: e.target.value }))}
+                placeholder="继承默认"
+                className="w-full rounded-lg border border-zinc-200 bg-transparent px-2.5 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {errorMsg && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{errorMsg}</p>}
+      <div className="flex items-center justify-end gap-3">
+        {saved && <span className="text-xs text-emerald-600 dark:text-emerald-400">代理设置已保存</span>}
+        <button
+          type="submit"
+          disabled={saveMutation.isPending}
+          className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          {saveMutation.isPending ? "保存中…" : "保存代理设置"}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function WebDAVSection({ settings }: { settings: SettingsDTO }) {
+  const qc = useQueryClient();
+  const [enabled, setEnabled] = useState(settings.webdav.enabled);
+  const [url, setUrl] = useState(settings.webdav.url);
+  const [username, setUsername] = useState(settings.webdav.username);
+  const [password, setPassword] = useState("");
+  const [clearPassword, setClearPassword] = useState(false);
+  const [remotePath, setRemotePath] = useState(settings.webdav.remote_path || "/markhub-backups");
+  const [cron, setCron] = useState(settings.webdav.cron || "0 4 * * *");
+  const [retentionCount, setRetentionCount] = useState(settings.webdav.retention_count || 30);
+  const [savedMsg, setSavedMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const historyQuery = useQuery({
+    queryKey: ["webdav-history"],
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/backups/webdav/history", {
+        params: { query: { limit: 20 } },
+      });
+      if (error || !data) throw error ?? new Error("加载备份历史失败");
+      return data;
+    },
+    refetchInterval: (query) => {
+      const runs = query.state.data?.runs ?? [];
+      return runs.some((r) => r.status === "queued" || r.status === "running") ? 2000 : false;
+    },
+  });
+
+  const saveMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.PUT("/api/v1/settings", {
+        body: {
+          webdav: {
+            enabled,
+            url: url.trim(),
+            username: username.trim(),
+            ...(password ? { password } : {}),
+            clear_password: clearPassword,
+            remote_path: remotePath.trim(),
+            cron: cron.trim(),
+            retention_count: Number(retentionCount) || 30,
+          },
+        },
+      });
+      if (error || !data) throw error ?? new Error("保存 WebDAV 设置失败");
+      return data;
+    },
+    onSuccess: (updated) => {
+      qc.setQueryData(["settings"], updated);
+      setPassword("");
+      setClearPassword(false);
+      setErrorMsg("");
+      setSavedMsg("WebDAV 备份配置已保存");
+      setTimeout(() => setSavedMsg(""), 2500);
+      void qc.invalidateQueries({ queryKey: ["webdav-history"] });
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
+  const runNowMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.POST("/api/v1/backups/webdav/run");
+      if (error || !data) throw error ?? new Error("触发手动备份失败");
+      return data;
+    },
+    onSuccess: () => {
+      setErrorMsg("");
+      setSavedMsg("已触发手动备份任务，正在打包上传…");
+      void qc.invalidateQueries({ queryKey: ["webdav-history"] });
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
+  const runs = historyQuery.data?.runs ?? [];
+
+  return (
+    <div className="space-y-5">
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          saveMutation.mutate();
+        }}
+        className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-medium">坚果云 WebDAV 自动备份</h2>
+            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+              定时打包 SQLite 热备（VACUUM INTO）+ 全量 JSON 导出为轻量 <code className="font-mono">.tar.gz</code>（不含缩略图），自动按保留份数清理旧包。
+            </p>
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 dark:text-zinc-300">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+            />
+            启用定时备份
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="sm:col-span-2">
+            <label htmlFor="webdav-url" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+              WebDAV 服务地址
+            </label>
+            <input
+              id="webdav-url"
+              type="url"
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://dav.jianguoyun.com/dav/"
+              className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="webdav-user" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+              账号
+            </label>
+            <input
+              id="webdav-user"
+              type="text"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="坚果云登录邮箱"
+              className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+            />
+          </div>
+
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label htmlFor="webdav-pass" className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                应用密码（AES-256-GCM 加密存库）
+              </label>
+              {settings.webdav.password_set && (
+                <span className="text-[10px] text-emerald-600 dark:text-emerald-400">已配置密码</span>
+              )}
+            </div>
+            <input
+              id="webdav-pass"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder={settings.webdav.password_set ? "留空保持现有密码不变" : "填入坚果云应用专用密码"}
+              className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+            />
+            {settings.webdav.password_set && (
+              <label className="mt-1 inline-flex items-center gap-1.5 text-[11px] text-zinc-400">
+                <input
+                  type="checkbox"
+                  checked={clearPassword}
+                  onChange={(e) => setClearPassword(e.target.checked)}
+                />
+                清除已存密码
+              </label>
+            )}
+          </div>
+
+          <div>
+            <label htmlFor="webdav-path" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+              远端目录路径
+            </label>
+            <input
+              id="webdav-path"
+              type="text"
+              value={remotePath}
+              onChange={(e) => setRemotePath(e.target.value)}
+              placeholder="/markhub-backups"
+              className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label htmlFor="webdav-cron" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                Cron 周期
+              </label>
+              <input
+                id="webdav-cron"
+                type="text"
+                value={cron}
+                onChange={(e) => setCron(e.target.value)}
+                placeholder="0 4 * * *"
+                className="w-full rounded-lg border border-zinc-200 bg-transparent px-2.5 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+              />
+            </div>
+            <div>
+              <label htmlFor="webdav-keep" className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                保留份数
+              </label>
+              <input
+                id="webdav-keep"
+                type="number"
+                min={1}
+                max={365}
+                value={retentionCount}
+                onChange={(e) => setRetentionCount(Number(e.target.value))}
+                className="w-full rounded-lg border border-zinc-200 bg-transparent px-2.5 py-1.5 font-mono text-xs tabular-nums outline-none focus:border-zinc-500 dark:border-zinc-800"
+              />
+            </div>
+          </div>
+        </div>
+
+        {(settings.webdav.next_run_at || historyQuery.data?.next_run_at) && (
+          <p className="font-mono text-[11px] text-zinc-400">
+            下次定时执行：{formatDateTime(historyQuery.data?.next_run_at || settings.webdav.next_run_at)}
+          </p>
+        )}
+
+        {errorMsg && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{errorMsg}</p>}
+        {savedMsg && <p className="text-xs text-emerald-600 dark:text-emerald-400">{savedMsg}</p>}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <button
+            type="button"
+            disabled={runNowMutation.isPending}
+            onClick={() => runNowMutation.mutate()}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-800 dark:text-zinc-200 dark:hover:bg-zinc-800"
+          >
+            <Play className="h-3.5 w-3.5" />
+            {runNowMutation.isPending ? "触发中…" : "立即手动备份"}
+          </button>
+
+          <button
+            type="submit"
+            disabled={saveMutation.isPending}
+            className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          >
+            {saveMutation.isPending ? "保存中…" : "保存 WebDAV 设置"}
+          </button>
+        </div>
+      </form>
+
+      <section className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="border-b border-zinc-100 px-5 py-3 dark:border-zinc-800">
+          <h3 className="text-xs font-semibold text-zinc-700 dark:text-zinc-300">
+            WebDAV 备份执行历史（<span className="font-mono tabular-nums">{runs.length}</span>）
+          </h3>
+        </div>
+        {runs.length === 0 ? (
+          <p className="px-5 py-8 text-center text-xs text-zinc-400">暂无备份记录</p>
+        ) : (
+          <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+            {runs.map((run) => (
+              <div key={run.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-xs">
+                <div className="min-w-0 space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span
+                      className={`rounded border px-1.5 py-0 font-mono text-[10px] ${
+                        run.status === "done"
+                          ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                          : run.status === "failed"
+                            ? "border-red-300 bg-red-50 text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300"
+                            : "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+                      }`}
+                    >
+                      {run.status}
+                    </span>
+                    <span className="text-zinc-500">
+                      {run.trigger === "manual" ? "手动" : "定时"}
+                    </span>
+                    <code className="truncate font-mono text-[11px] text-zinc-800 dark:text-zinc-200">
+                      {run.result.filename || run.id}
+                    </code>
+                  </div>
+                  {run.last_error ? (
+                    <p className="text-[11px] text-red-600 dark:text-red-400">{run.last_error}</p>
+                  ) : (
+                    <p className="font-mono text-[10px] tabular-nums text-zinc-400">
+                      {formatBytes(run.result.size_bytes)} · {run.result.item_count ?? 0} 条目 ·{" "}
+                      {run.result.snapshot_count ?? 0} 快照
+                      {run.result.pruned_files && run.result.pruned_files.length > 0
+                        ? ` · 已清理 ${run.result.pruned_files.length} 个旧包`
+                        : ""}
+                    </p>
+                  )}
+                </div>
+                <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400">
+                  {formatDateTime(run.created_at)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+function ExportRestoreSection() {
+  const qc = useQueryClient();
+  const [restoreJson, setRestoreJson] = useState("");
+  const [restoreFilename, setRestoreFilename] = useState("");
+  const [report, setReport] = useState<RestoreReportDTO | null>(null);
+  const [errorMsg, setErrorMsg] = useState("");
+  const [downloading, setDownloading] = useState<string | null>(null);
+
+  const handleDownload = async (id: string, url: string, filename: string) => {
+    setErrorMsg("");
+    setDownloading(id);
+    try {
+      await downloadAuthenticatedFile(url, filename);
+    } catch (err) {
+      setErrorMsg(extractErrorDetail(err));
+    } finally {
+      setDownloading(null);
+    }
+  };
+
+  const restoreMutation = useMutation({
+    mutationFn: async () => {
+      const parsed = JSON.parse(restoreJson) as FullExportDTO;
+      const { data, error } = await api.POST("/api/v1/import/restore", {
+        body: parsed,
+      });
+      if (error || !data) throw error ?? new Error("恢复失败");
+      return data;
+    },
+    onSuccess: (res) => {
+      setReport(res);
+      setErrorMsg("");
+      void qc.invalidateQueries({ queryKey: ["items"] });
+      void qc.invalidateQueries({ queryKey: ["folders"] });
+      void qc.invalidateQueries({ queryKey: ["tags"] });
+      void qc.invalidateQueries({ queryKey: ["snapshots"] });
+      void qc.invalidateQueries({ queryKey: ["tombstones"] });
+      void qc.invalidateQueries({ queryKey: ["guide"] });
+    },
+    onError: (err) => {
+      if (err instanceof SyntaxError) {
+        setErrorMsg("所选文件不是有效的 JSON 格式");
+        return;
+      }
+      setErrorMsg(extractErrorDetail(err));
+    },
+  });
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setRestoreFilename(file.name);
+    const reader = new FileReader();
+    reader.onload = () => setRestoreJson(typeof reader.result === "string" ? reader.result : "");
+    reader.readAsText(file);
+  };
+
+  return (
+    <div className="space-y-5">
+      <section className="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+        <div>
+          <h2 className="text-sm font-medium">全量导出与便携数据</h2>
+          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+            全量 JSON 导出严格排除 Session、API Token 与第三方明文密钥，可在全新空库逐项完整恢复。
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          {(
+            [
+              { id: "json", label: "全量 JSON（可空库恢复）", url: "/api/v1/export/full?format=json", file: "markhub-export.json" },
+              { id: "html", label: "Netscape HTML 书签", url: "/api/v1/export/full?format=html", file: "markhub-bookmarks.html" },
+              { id: "csv", label: "CSV 表格", url: "/api/v1/export/full?format=csv", file: "markhub-items.csv" },
+              { id: "yaml", label: "structure.yaml", url: "/api/v1/export/structure", file: "structure.yaml" },
+              { id: "ndjson", label: "NDJSON 摘要", url: "/api/v1/export/digest", file: "markhub-digest.ndjson" },
+            ] as const
+          ).map((btn) => (
+            <button
+              key={btn.id}
+              type="button"
+              disabled={downloading === btn.id}
+              onClick={() => void handleDownload(btn.id, btn.url, btn.file)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              <Download className="h-3.5 w-3.5" />
+              {downloading === btn.id ? "导出中…" : btn.label}
+            </button>
+          ))}
+        </div>
+      </section>
+
+      <section className="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+        <div>
+          <h2 className="text-sm font-medium">空库全量 JSON 恢复</h2>
+          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+            仅限在空白库执行（若当前已有条目/文件夹将被服务端安全拒绝），原子恢复后自动重建中文检索索引。
+          </p>
+        </div>
+
+        <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-dashed border-zinc-300 px-4 py-5 text-xs text-zinc-500 transition hover:border-zinc-500 dark:border-zinc-700">
+          <Upload className="h-4 w-4" />
+          <span>{restoreFilename || "选择带版本号的 markhub-export.json 文件"}</span>
+          <input type="file" accept=".json,application/json" className="hidden" onChange={handleFileChange} />
+        </label>
+
+        {errorMsg && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{errorMsg}</p>}
+
+        {report && (
+          <div className="rounded-lg border border-emerald-300 bg-emerald-50/70 p-3.5 text-xs text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+            <div className="flex items-center gap-1.5 font-medium">
+              <CheckCircle2 className="h-4 w-4" />
+              空库恢复完成（Schema v{report.schema_version} · 结构 v{report.structure_version}）
+            </div>
+            <div className="mt-1.5 flex flex-wrap gap-x-3 font-mono text-[11px] tabular-nums">
+              <span>条目 {report.items_restored}</span>
+              <span>回收站 {report.trashed_items_restored}</span>
+              <span>文件夹 {report.folders_restored}</span>
+              <span>标签 {report.tags_restored}</span>
+              <span>快照 {report.snapshots_restored}</span>
+              <span>墓碑 {report.tombstones_restored}</span>
+              <span>检索索引 {report.search_indexed}</span>
+            </div>
+          </div>
+        )}
+
+        <div className="flex justify-end">
+          <button
+            type="button"
+            disabled={!restoreJson.trim() || restoreMutation.isPending}
+            onClick={() => restoreMutation.mutate()}
+            className="rounded-lg bg-zinc-900 px-4 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          >
+            {restoreMutation.isPending ? "正在原子恢复…" : "执行空库恢复"}
+          </button>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function PreferencesAndGuideSection({
+  settings,
+  onThemeChange,
+}: {
+  settings: SettingsDTO;
+  onThemeChange: (next: ThemePref) => void;
+}) {
+  const qc = useQueryClient();
+  const [theme, setTheme] = useState<ThemePref>(settings.ui.theme);
+  const [tagDisplay, setTagDisplay] = useState<TagDisplayMode>(settings.ui.tag_display);
+  const [language, setLanguage] = useState<"system" | "zh-CN" | "en">(settings.ui.language);
+  const [prefSaved, setPrefSaved] = useState(false);
+
+  const guideQuery = useQuery({
+    queryKey: ["guide"],
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/guide");
+      if (error || !data) throw error ?? new Error("加载 Guide 失败");
+      return data;
+    },
+  });
+
+  const [guideDraft, setGuideDraft] = useState<string | null>(null);
+  const [guideMode, setGuideMode] = useState<"edit" | "preview">("edit");
+  const [guideSaved, setGuideSaved] = useState(false);
+  const [errorMsg, setErrorMsg] = useState("");
+
+  const currentGuide = guideDraft ?? guideQuery.data?.markdown ?? "";
+
+  const savePrefsMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.PUT("/api/v1/settings", {
+        body: { ui: { theme, tag_display: tagDisplay, language } },
+      });
+      if (error || !data) throw error ?? new Error("保存界面偏好失败");
+      return data;
+    },
+    onSuccess: (updated) => {
+      qc.setQueryData(["settings"], updated);
+      onThemeChange(updated.ui.theme);
+      setPrefSaved(true);
+      setErrorMsg("");
+      setTimeout(() => setPrefSaved(false), 2000);
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
+  const saveGuideMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.PUT("/api/v1/guide", {
+        body: { markdown: currentGuide },
+      });
+      if (error || !data) throw error ?? new Error("保存整理规则失败");
+      return data;
+    },
+    onSuccess: (updated) => {
+      qc.setQueryData(["guide"], updated);
+      setGuideDraft(null);
+      setGuideSaved(true);
+      setErrorMsg("");
+      setTimeout(() => setGuideSaved(false), 2000);
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
+
+  return (
+    <div className="space-y-5">
+      <section className="space-y-4 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+        <h2 className="text-sm font-medium">界面外观与标签展示</h2>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div>
+            <label htmlFor="pref-theme" className="mb-1 block text-xs text-zinc-500">
+              外观主题
+            </label>
+            <select
+              id="pref-theme"
+              value={theme}
+              onChange={(e) => {
+                const next = e.target.value as ThemePref;
+                setTheme(next);
+                onThemeChange(next);
+              }}
+              className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-950"
+            >
+              <option value="system">跟随系统</option>
+              <option value="light">浅色模式</option>
+              <option value="dark">深色模式</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="pref-tag-display" className="mb-1 block text-xs text-zinc-500">
+              标签徽章优先显示
+            </label>
+            <select
+              id="pref-tag-display"
+              value={tagDisplay}
+              onChange={(e) => setTagDisplay(e.target.value as TagDisplayMode)}
+              className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-950"
+            >
+              <option value="en">英文规范名（name_en）</option>
+              <option value="zh">中文展示名（name_zh）</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="pref-lang" className="mb-1 block text-xs text-zinc-500">
+              语言偏好
+            </label>
+            <select
+              id="pref-lang"
+              value={language}
+              onChange={(e) => setLanguage(e.target.value as "system" | "zh-CN" | "en")}
+              className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-950"
+            >
+              <option value="system">跟随系统</option>
+              <option value="zh-CN">简体中文</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="flex items-center justify-end gap-3">
+          {prefSaved && <span className="text-xs text-emerald-600 dark:text-emerald-400">偏好已保存</span>}
+          <button
+            type="button"
+            disabled={savePrefsMutation.isPending}
+            onClick={() => savePrefsMutation.mutate()}
+            className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+          >
+            保存偏好
+          </button>
+        </div>
+      </section>
+
+      <section className="space-y-3 rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-medium">个人整理规则文档（Guide）</h2>
+            <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+              供外部 Agent 通过 CLI / MCP 读取的分类边界与标签命名约定；每次结构快照自动存档副本。
+            </p>
+          </div>
+          <div className="inline-flex rounded-md border border-zinc-200 p-0.5 text-[11px] dark:border-zinc-800">
+            <button
+              type="button"
+              onClick={() => setGuideMode("edit")}
+              className={`rounded px-2.5 py-0.5 ${
+                guideMode === "edit"
+                  ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                  : "text-zinc-500"
+              }`}
+            >
+              编辑
+            </button>
+            <button
+              type="button"
+              onClick={() => setGuideMode("preview")}
+              className={`rounded px-2.5 py-0.5 ${
+                guideMode === "preview"
+                  ? "bg-zinc-900 text-white dark:bg-zinc-100 dark:text-zinc-900"
+                  : "text-zinc-500"
+              }`}
+            >
+              预览
+            </button>
+          </div>
+        </div>
+
+        {guideMode === "edit" ? (
+          <textarea
+            rows={10}
+            value={currentGuide}
+            onChange={(e) => setGuideDraft(e.target.value)}
+            placeholder="# 分类与标签规则&#10;- 文件夹表达唯一主要归宿&#10;- 正式标签使用 2 级分面（如 tech/soft-router、lang/rust）"
+            className="w-full resize-y rounded-lg border border-zinc-200 bg-transparent px-3 py-2 font-mono text-xs leading-relaxed outline-none focus:border-zinc-500 dark:border-zinc-800"
+          />
+        ) : (
+          <div className="min-h-48 rounded-lg border border-zinc-200 bg-zinc-50/70 p-4 dark:border-zinc-800 dark:bg-zinc-950/60">
+            <MarkdownView content={currentGuide} emptyText="尚未编写 Guide 整理规则" />
+          </div>
+        )}
+
+        {errorMsg && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{errorMsg}</p>}
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-mono text-[10px] text-zinc-400">
+            {guideQuery.data?.updated_at ? `上次更新：${formatDateTime(guideQuery.data.updated_at)}` : ""}
+          </span>
+          <div className="flex items-center gap-3">
+            {guideSaved && <span className="text-xs text-emerald-600 dark:text-emerald-400">Guide 已保存</span>}
+            <button
+              type="button"
+              disabled={saveGuideMutation.isPending}
+              onClick={() => saveGuideMutation.mutate()}
+              className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+            >
+              {saveGuideMutation.isPending ? "保存中…" : "保存 Guide"}
+            </button>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+}
+
+export function SettingsPage({
+  me,
+  initialTab,
+  settings,
+  onThemeChange,
+  onPasswordChanged,
+}: {
+  me: Me;
+  initialTab?: string;
+  settings?: SettingsDTO;
+  onThemeChange: (next: ThemePref) => void;
+  onPasswordChanged: () => void;
+}) {
+  const validInitial: SettingsTab =
+    initialTab === "proxy" ||
+    initialTab === "webdav" ||
+    initialTab === "backup" ||
+    initialTab === "preferences"
+      ? initialTab
+      : "security";
+  const [tab, setTab] = useState<SettingsTab>(validInitial);
+
+  const tabs: { id: SettingsTab; label: string; icon: typeof Settings }[] = [
+    { id: "security", label: "安全与 Token", icon: ShieldCheck },
+    { id: "proxy", label: "出站代理", icon: Globe },
+    { id: "webdav", label: "坚果云 WebDAV", icon: Cloud },
+    { id: "backup", label: "导出与恢复", icon: HardDrive },
+    { id: "preferences", label: "外观与 Guide", icon: BookOpen },
+  ];
+
+  return (
+    <div className="flex h-full flex-1 flex-col overflow-hidden">
+      <header className="shrink-0 border-b border-zinc-200 bg-white px-6 py-3.5 dark:border-zinc-800 dark:bg-zinc-950">
+        <div className="flex items-center gap-2">
+          <Settings className="h-4 w-4 text-zinc-500" />
+          <h1 className="text-sm font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
+            系统设置
+          </h1>
+        </div>
+        <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+          安全管理、出站代理、坚果云 WebDAV 自动备份与全量导出恢复（高危操作仅限 Web 会话）。
+        </p>
+      </header>
+
+      <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="mx-auto flex max-w-5xl flex-col gap-5 lg:flex-row">
+          <nav className="flex shrink-0 flex-row gap-1 overflow-x-auto lg:w-48 lg:flex-col">
+            {tabs.map(({ id, label, icon: Icon }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-lg px-3 py-2 text-left text-xs transition ${
+                  tab === id
+                    ? "bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
+                    : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-900"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="min-w-0 flex-1">
+            {tab === "security" && (
+              <SecuritySection me={me} onPasswordChanged={onPasswordChanged} />
+            )}
+            {tab === "proxy" &&
+              (settings ? (
+                <ProxySection key={JSON.stringify(settings.proxy)} settings={settings} />
+              ) : (
+                <p className="py-12 text-center text-xs text-zinc-400">正在加载代理设置…</p>
+              ))}
+            {tab === "webdav" &&
+              (settings ? (
+                <WebDAVSection key={JSON.stringify(settings.webdav)} settings={settings} />
+              ) : (
+                <p className="py-12 text-center text-xs text-zinc-400">正在加载 WebDAV 设置…</p>
+              ))}
+            {tab === "backup" && <ExportRestoreSection />}
+            {tab === "preferences" &&
+              (settings ? (
+                <PreferencesAndGuideSection
+                  key={JSON.stringify(settings.ui)}
+                  settings={settings}
+                  onThemeChange={onThemeChange}
+                />
+              ) : (
+                <p className="py-12 text-center text-xs text-zinc-400">正在加载界面偏好…</p>
+              ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
