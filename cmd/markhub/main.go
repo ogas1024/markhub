@@ -18,6 +18,7 @@ import (
 	"github.com/ogas1024/markhub/internal/adapter/bilibili"
 	"github.com/ogas1024/markhub/internal/adapter/crypto"
 	ghadapter "github.com/ogas1024/markhub/internal/adapter/github"
+	"github.com/ogas1024/markhub/internal/adapter/llm"
 	"github.com/ogas1024/markhub/internal/adapter/proxyhttp"
 	"github.com/ogas1024/markhub/internal/adapter/raindrop"
 	"github.com/ogas1024/markhub/internal/adapter/thumbnail"
@@ -120,6 +121,12 @@ func runServe(args []string) error {
 	})
 	defer webdavHTTP.CloseIdleConnections()
 
+	llmHTTP := proxyhttp.New(proxyhttp.Options{
+		ConfigProvider: st.GetProxyConfig,
+		Timeout:        45 * time.Second,
+	})
+	defer llmHTTP.CloseIdleConnections()
+
 	thumbSvc, err := thumbnail.New(thumbnail.Options{
 		Dir:  filepath.Join(*dataDir, "thumbnails"),
 		HTTP: outboundHTTP,
@@ -135,17 +142,25 @@ func runServe(args []string) error {
 	auth := core.NewAuth(st, box, core.AuthOptions{})
 	norm := urlnorm.MustDefault()
 	shortLinkResolver := newShortLinkResolver(norm, outboundHTTP)
+	aiSvc := core.NewAI(st, core.AIOptions{
+		Normalizer: norm,
+		Cipher:     box,
+		LLM:        llm.New(llm.Options{HTTP: llmHTTP}),
+		Jobs:       jobWorker,
+	})
 	lib := core.NewLibrary(st, core.LibraryOptions{
 		Normalizer:       norm,
 		RedirectResolver: shortLinkResolver,
 		Thumbnails:       thumbSvc,
 		Jobs:             jobWorker,
+		AIEnrich:         aiSvc,
 	})
 	imp := core.NewImporter(st, core.ImporterOptions{
 		Normalizer:       norm,
 		RedirectResolver: shortLinkResolver,
 		Cipher:           box,
 		Jobs:             jobWorker,
+		AIEnrich:         aiSvc,
 		Raindrop:         raindrop.New(raindrop.Options{HTTP: outboundHTTP}),
 		GitHub:           ghadapter.New(ghadapter.Options{HTTP: outboundHTTP}),
 		Bilibili:         bilibili.New(),
@@ -156,6 +171,7 @@ func runServe(args []string) error {
 		WebDAV:    webdav.New(webdav.Options{HTTP: webdavHTTP}),
 		Jobs:      jobWorker,
 		Scheduler: jobWorker,
+		AIResumer: aiSvc,
 	})
 
 	jobWorker.Register(domain.JobKindFetchThumbnail, func(jobCtx context.Context, job domain.Job) (string, error) {
@@ -173,6 +189,7 @@ func runServe(args []string) error {
 		jobWorker.Register(importKind, imp.ProcessImportJob)
 	}
 	jobWorker.Register(domain.JobKindBackupWebDAV, backupSvc.ProcessWebDAVBackupJob)
+	jobWorker.Register(domain.JobKindAIEnrich, aiSvc.ProcessEnrichJob)
 	jobWorker.RegisterCron("webdav_backup", backupSvc.WebDAVCronSpec, func(cronCtx context.Context, scheduledAt time.Time) error {
 		_, err := backupSvc.EnqueueScheduledWebDAVBackup(cronCtx, scheduledAt)
 		return err
@@ -206,6 +223,7 @@ func runServe(args []string) error {
 		Importer:     imp,
 		Structure:    structSvc,
 		Backup:       backupSvc,
+		AI:           aiSvc,
 		MCPHandler:   mcpHandler,
 	})
 

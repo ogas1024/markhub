@@ -89,6 +89,7 @@ func DefaultUIPrefs() UIPrefs {
 type AppSettings struct {
 	Proxy  ProxyConfig
 	WebDAV WebDAVSettingsView
+	AI     AISettingsView
 	UI     UIPrefs
 }
 

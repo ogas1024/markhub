@@ -1,9 +1,31 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, CheckCircle2, Link2, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Folder,
+  Link2,
+  Lock,
+  RefreshCw,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { api, extractErrorDetail } from "../api/client";
-import { kindLabel, platformLabel, type FlatFolderOption } from "../lib/format";
-import type { CheckURLOutput, ItemDTO, TagDTO, TagDisplayMode } from "../lib/types";
+import {
+  kindLabel,
+  platformLabel,
+  tagPrimaryName,
+  type FlatFolderOption,
+} from "../lib/format";
+import type {
+  AIRecommendOutput,
+  AITagSuggestionDTO,
+  CheckURLOutput,
+  ItemDTO,
+  TagDTO,
+  TagDisplayMode,
+} from "../lib/types";
 import { TagInput, type SelectedTagChip } from "./TagInput";
 
 export function QuickSaveModal({
@@ -11,6 +33,7 @@ export function QuickSaveModal({
   folderOptions,
   allTags,
   tagDisplay,
+  aiRecommendEnabled = false,
   onClose,
   onSaved,
   onOpenExisting,
@@ -19,6 +42,7 @@ export function QuickSaveModal({
   folderOptions: FlatFolderOption[];
   allTags: TagDTO[];
   tagDisplay: TagDisplayMode;
+  aiRecommendEnabled?: boolean;
   onClose: () => void;
   onSaved?: (item: ItemDTO) => void;
   onOpenExisting?: (item: ItemDTO) => void;
@@ -30,8 +54,25 @@ export function QuickSaveModal({
   const [selectedTags, setSelectedTags] = useState<SelectedTagChip[]>([]);
   const [note, setNote] = useState("");
   const [checkResult, setCheckResult] = useState<CheckURLOutput | null>(null);
+  const [aiSuggestion, setAiSuggestion] = useState<AIRecommendOutput | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [feedback, setFeedback] = useState("");
+  const lastRecommendedKeyRef = useRef("");
+  const recommendSeqRef = useRef(0);
+
+  const selectedFolderOption = useMemo(
+    () => folderOptions.find((f) => f.id === folderId),
+    [folderOptions, folderId],
+  );
+  const isPrivateTarget = Boolean(selectedFolderOption?.isPrivate);
+
+  const tagsById = useMemo(() => {
+    const map = new Map<string, TagDTO>();
+    for (const t of allTags) {
+      map.set(t.id, t);
+    }
+    return map;
+  }, [allTags]);
 
   const checkMutation = useMutation({
     mutationFn: async (rawUrl: string) => {
@@ -47,6 +88,37 @@ export function QuickSaveModal({
     },
     onError: () => {
       setCheckResult(null);
+    },
+  });
+
+  const recommendMutation = useMutation({
+    mutationFn: async (params: {
+      seq: number;
+      url: string;
+      title: string;
+      folderId: string;
+    }) => {
+      const { data, error } = await api.POST("/api/v1/ai/recommend", {
+        body: {
+          url: params.url,
+          ...(params.title ? { title: params.title } : {}),
+          ...(params.folderId ? { folder_id: params.folderId } : {}),
+        },
+      });
+      if (error || !data) return { seq: params.seq, data: null as AIRecommendOutput | null };
+      return { seq: params.seq, data };
+    },
+    onSuccess: ({ seq, data }) => {
+      if (seq !== recommendSeqRef.current) return;
+      if (data?.available) {
+        setAiSuggestion(data);
+      } else {
+        // Silent graceful degradation when AI is off, unconfigured, private, or unreachable (A10).
+        setAiSuggestion(null);
+      }
+    },
+    onError: () => {
+      setAiSuggestion(null);
     },
   });
 
@@ -76,6 +148,7 @@ export function QuickSaveModal({
       void qc.invalidateQueries({ queryKey: ["smartlists"] });
       void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
       void qc.invalidateQueries({ queryKey: ["tombstones"] });
+      void qc.invalidateQueries({ queryKey: ["ai-status"] });
       if (res.duplicate && res.suggested_note_append && !vars?.appendHint) {
         setCheckResult({
           normalized_url: res.item.url,
@@ -102,13 +175,83 @@ export function QuickSaveModal({
     onError: (err) => setErrorMsg(extractErrorDetail(err)),
   });
 
+  const requestAIRecommendation = (rawUrl: string, rawTitle: string, targetFolderId: string, force = false) => {
+    if (!aiRecommendEnabled) return;
+    const cleanUrl = rawUrl.trim();
+    if (!cleanUrl || (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://"))) {
+      setAiSuggestion(null);
+      return;
+    }
+    const targetFolder = folderOptions.find((f) => f.id === targetFolderId);
+    if (targetFolder?.isPrivate) {
+      setAiSuggestion(null);
+      return;
+    }
+    const key = `${cleanUrl}|${rawTitle.trim()}`;
+    if (!force && lastRecommendedKeyRef.current === key) {
+      return;
+    }
+    lastRecommendedKeyRef.current = key;
+    const seq = ++recommendSeqRef.current;
+    recommendMutation.mutate({
+      seq,
+      url: cleanUrl,
+      title: rawTitle.trim(),
+      folderId: targetFolderId,
+    });
+  };
+
   const triggerCheck = () => {
     const clean = url.trim();
     if (!clean || (!clean.startsWith("http://") && !clean.startsWith("https://"))) {
       setCheckResult(null);
+      setAiSuggestion(null);
       return;
     }
     checkMutation.mutate(clean);
+    requestAIRecommendation(clean, title, folderId);
+  };
+
+  const toggleSuggestedTag = (suggestion: AITagSuggestionDTO) => {
+    const exists = selectedTags.some((t) => t.id === suggestion.id);
+    if (exists) {
+      setSelectedTags(selectedTags.filter((t) => t.id !== suggestion.id));
+      return;
+    }
+    const full = tagsById.get(suggestion.id);
+    setSelectedTags([
+      ...selectedTags,
+      {
+        id: suggestion.id,
+        name_en: full?.name_en ?? suggestion.name_en,
+        name_zh: full?.name_zh ?? suggestion.name_zh ?? "",
+        status: "formal",
+        aliases: full?.aliases ?? [],
+      },
+    ]);
+  };
+
+  const acceptAllSuggestions = () => {
+    if (!aiSuggestion) return;
+    if (aiSuggestion.folder?.id) {
+      setFolderId(aiSuggestion.folder.id);
+    }
+    const suggestedTags = aiSuggestion.tags ?? [];
+    if (suggestedTags.length > 0) {
+      const next = [...selectedTags];
+      for (const s of suggestedTags) {
+        if (next.some((t) => t.id === s.id)) continue;
+        const full = tagsById.get(s.id);
+        next.push({
+          id: s.id,
+          name_en: full?.name_en ?? s.name_en,
+          name_zh: full?.name_zh ?? s.name_zh ?? "",
+          status: "formal",
+          aliases: full?.aliases ?? [],
+        });
+      }
+      setSelectedTags(next);
+    }
   };
 
   const handleSubmit = (e: FormEvent) => {
@@ -117,6 +260,11 @@ export function QuickSaveModal({
     setErrorMsg("");
     saveMutation.mutate({});
   };
+
+  const suggestedTags = aiSuggestion?.tags ?? [];
+  const hasSuggestions = Boolean(
+    aiSuggestion?.available && (aiSuggestion.folder || suggestedTags.length > 0),
+  );
 
   return (
     <div
@@ -223,6 +371,107 @@ export function QuickSaveModal({
             </div>
           )}
 
+          {aiRecommendEnabled && isPrivateTarget && (
+            <div className="flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 py-2 text-[11px] text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
+              <Lock className="h-3.5 w-3.5 shrink-0" />
+              <span>已选隐私文件夹，不会向第三方 AI 发送推荐请求。</span>
+            </div>
+          )}
+
+          {aiRecommendEnabled && !isPrivateTarget && recommendMutation.isPending && (
+            <div className="flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50/60 px-3 py-2 text-[11px] text-zinc-500 dark:border-zinc-800 dark:bg-zinc-950/60 dark:text-zinc-400">
+              <Sparkles className="h-3.5 w-3.5 animate-pulse" />
+              <span>AI 正在推荐文件夹与已有正式标签…</span>
+            </div>
+          )}
+
+          {aiRecommendEnabled && !isPrivateTarget && !recommendMutation.isPending && hasSuggestions && aiSuggestion && (
+            <div
+              aria-label="AI 归类推荐"
+              className="space-y-2 rounded-lg border border-zinc-200 bg-zinc-50/80 p-3 text-xs dark:border-zinc-800 dark:bg-zinc-950/70"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-700 dark:text-zinc-300">
+                  <Sparkles className="h-3.5 w-3.5 text-zinc-500" />
+                  <span>AI 推荐（仅限已有文件夹与正式标签）</span>
+                  {aiSuggestion.model_used && (
+                    <span className="font-mono text-[10px] font-normal text-zinc-400">
+                      {aiSuggestion.model_used}
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={acceptAllSuggestions}
+                    className="rounded-md border border-zinc-300 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    全部采纳
+                  </button>
+                  <button
+                    type="button"
+                    title="重新推荐"
+                    aria-label="重新获取 AI 推荐"
+                    onClick={() => requestAIRecommendation(url, title, folderId, true)}
+                    className="rounded p-1 text-zinc-400 transition hover:bg-zinc-200/70 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+                  >
+                    <RefreshCw className="h-3 w-3" />
+                  </button>
+                </div>
+              </div>
+
+              {aiSuggestion.folder && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-zinc-500">文件夹：</span>
+                  <button
+                    type="button"
+                    onClick={() => setFolderId(aiSuggestion.folder!.id)}
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] transition ${
+                      folderId === aiSuggestion.folder.id
+                        ? "border-zinc-900 bg-zinc-900 font-medium text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
+                        : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+                    }`}
+                  >
+                    {folderId === aiSuggestion.folder.id ? (
+                      <Check className="h-3 w-3" />
+                    ) : (
+                      <Folder className="h-3 w-3 text-zinc-400" />
+                    )}
+                    <span>{aiSuggestion.folder.path}</span>
+                  </button>
+                  {aiSuggestion.folder.reason && (
+                    <span className="text-[11px] text-zinc-400">{aiSuggestion.folder.reason}</span>
+                  )}
+                </div>
+              )}
+
+              {suggestedTags.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-zinc-500">正式标签：</span>
+                  {suggestedTags.map((t) => {
+                    const picked = selectedTags.some((s) => s.id === t.id);
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        title={t.name_zh ? `${t.name_en} · ${t.name_zh}` : t.name_en}
+                        onClick={() => toggleSuggestedTag(t)}
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 font-mono text-[11px] transition ${
+                          picked
+                            ? "border-zinc-900 bg-zinc-900 font-medium text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
+                            : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+                        }`}
+                      >
+                        {picked && <Check className="h-3 w-3" />}
+                        <span>#{tagPrimaryName({ name_en: t.name_en, name_zh: t.name_zh ?? "" }, tagDisplay)}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor="quick-save-title" className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
@@ -234,6 +483,11 @@ export function QuickSaveModal({
                 placeholder="留空自动使用规范化地址"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
+                onBlur={() => {
+                  if (url.trim() && title.trim()) {
+                    requestAIRecommendation(url, title, folderId);
+                  }
+                }}
                 className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
               />
             </div>
@@ -245,13 +499,20 @@ export function QuickSaveModal({
               <select
                 id="quick-save-folder"
                 value={folderId}
-                onChange={(e) => setFolderId(e.target.value)}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setFolderId(nextId);
+                  const nextOpt = folderOptions.find((f) => f.id === nextId);
+                  if (nextOpt?.isPrivate) {
+                    setAiSuggestion(null);
+                  }
+                }}
                 className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800 dark:bg-zinc-950"
               >
                 <option value="">收件箱 (Inbox)</option>
                 {folderOptions.map((f) => (
                   <option key={f.id} value={f.id}>
-                    {f.path}
+                    {f.isPrivate ? `${f.path}（隐私）` : f.path}
                   </option>
                 ))}
               </select>

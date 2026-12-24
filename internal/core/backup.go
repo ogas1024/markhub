@@ -68,6 +68,11 @@ type ScheduleReloader interface {
 	ReloadSchedules()
 }
 
+// AIEnrichResumer triggers continuation of pending AI enrichment jobs when unpaused via settings.
+type AIEnrichResumer interface {
+	OnAIEnrichResumed(ctx context.Context) error
+}
+
 // BackupOptions configures Backup dependencies and deterministic test clocks.
 type BackupOptions struct {
 	Now          func() time.Time
@@ -76,17 +81,19 @@ type BackupOptions struct {
 	WebDAV       WebDAVClient
 	Jobs         BackupJobEnqueuer
 	Scheduler    ScheduleReloader
+	AIResumer    AIEnrichResumer
 }
 
 // Backup is the deep core module owning versioned full export/restore (JSON/HTML/CSV),
 // online SQLite hot-backup archiving, Jianguoyun WebDAV upload/retention pruning,
-// and encrypted system settings (outbound proxy, WebDAV, UI preferences).
+// and encrypted system settings (outbound proxy, WebDAV, AI, UI preferences).
 type Backup struct {
 	store     BackupStore
 	cipher    SecretCipher
 	webdav    WebDAVClient
 	jobs      BackupJobEnqueuer
 	scheduler ScheduleReloader
+	aiResumer AIEnrichResumer
 	now       func() time.Time
 	cronLoc   *time.Location
 }
@@ -107,6 +114,7 @@ func NewBackup(store BackupStore, opts BackupOptions) *Backup {
 		webdav:    opts.WebDAV,
 		jobs:      opts.Jobs,
 		scheduler: opts.Scheduler,
+		aiResumer: opts.AIResumer,
 		now:       nowFn,
 		cronLoc:   loc,
 	}
@@ -131,6 +139,7 @@ type UpdateWebDAVSettingsInput struct {
 type UpdateSettingsInput struct {
 	Proxy  *domain.ProxyConfig
 	WebDAV *UpdateWebDAVSettingsInput
+	AI     *UpdateAISettingsInput
 	UI     *domain.UIPrefs
 }
 
@@ -140,7 +149,7 @@ type encryptedSettingEnvelope struct {
 }
 
 // GetSettings returns the masked application settings (Web Session only).
-// Stored WebDAV passwords are never returned; only password_set is exposed.
+// Stored WebDAV passwords and AI API keys are never returned; only boolean *_set flags are exposed.
 func (b *Backup) GetSettings(ctx context.Context, principal domain.Principal) (domain.AppSettings, error) {
 	if !principal.IsWebSession() {
 		return domain.AppSettings{}, domain.ErrForbidden
@@ -153,6 +162,10 @@ func (b *Backup) GetSettings(ctx context.Context, principal domain.Principal) (d
 	if err != nil {
 		return domain.AppSettings{}, err
 	}
+	aiCfg, err := loadAIConfig(ctx, b.store, b.cipher)
+	if err != nil {
+		return domain.AppSettings{}, err
+	}
 	uiPrefs, err := b.loadUIPrefs(ctx)
 	if err != nil {
 		return domain.AppSettings{}, err
@@ -160,22 +173,24 @@ func (b *Backup) GetSettings(ctx context.Context, principal domain.Principal) (d
 	return domain.AppSettings{
 		Proxy:  proxyCfg,
 		WebDAV: b.maskWebDAVConfig(davCfg),
+		AI:     maskAIConfig(aiCfg),
 		UI:     uiPrefs,
 	}, nil
 }
 
 // UpdateSettings validates and persists system settings (Web Session only).
-// WebDAV credentials are encrypted at rest using AES-256-GCM (MARKHUB_SECRET_KEY).
+// WebDAV credentials and AI API keys are encrypted at rest using AES-256-GCM (MARKHUB_SECRET_KEY).
 func (b *Backup) UpdateSettings(ctx context.Context, principal domain.Principal, in UpdateSettingsInput) (domain.AppSettings, error) {
 	if !principal.IsWebSession() {
 		return domain.AppSettings{}, domain.ErrForbidden
 	}
-	if in.Proxy == nil && in.WebDAV == nil && in.UI == nil {
-		return domain.AppSettings{}, fmt.Errorf("%w: at least one settings section (proxy, webdav, ui) must be provided", domain.ErrInvalidInput)
+	if in.Proxy == nil && in.WebDAV == nil && in.AI == nil && in.UI == nil {
+		return domain.AppSettings{}, fmt.Errorf("%w: at least one settings section (proxy, webdav, ai, ui) must be provided", domain.ErrInvalidInput)
 	}
 
 	now := b.now().UTC()
 	reloadSchedule := false
+	resumedAIEnrich := false
 
 	if in.Proxy != nil {
 		normalized, err := validateAndNormalizeProxyConfig(*in.Proxy)
@@ -206,6 +221,23 @@ func (b *Backup) UpdateSettings(ctx context.Context, principal domain.Principal,
 		reloadSchedule = true
 	}
 
+	if in.AI != nil {
+		existingAI, err := loadAIConfig(ctx, b.store, b.cipher)
+		if err != nil {
+			return domain.AppSettings{}, err
+		}
+		nextAI, err := validateAndMergeAIConfig(existingAI, *in.AI)
+		if err != nil {
+			return domain.AppSettings{}, err
+		}
+		if err := saveAIConfig(ctx, b.store, b.cipher, nextAI, now); err != nil {
+			return domain.AppSettings{}, err
+		}
+		if existingAI.EnrichPaused && !nextAI.EnrichPaused && nextAI.Enabled && nextAI.EnrichEnabled && nextAI.Primary.Configured() {
+			resumedAIEnrich = true
+		}
+	}
+
 	if in.UI != nil {
 		existingUI, err := b.loadUIPrefs(ctx)
 		if err != nil {
@@ -226,6 +258,9 @@ func (b *Backup) UpdateSettings(ctx context.Context, principal domain.Principal,
 
 	if reloadSchedule && b.scheduler != nil {
 		b.scheduler.ReloadSchedules()
+	}
+	if resumedAIEnrich && b.aiResumer != nil {
+		_ = b.aiResumer.OnAIEnrichResumed(ctx)
 	}
 
 	return b.GetSettings(ctx, principal)

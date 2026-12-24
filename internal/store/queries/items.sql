@@ -57,6 +57,21 @@ UPDATE items
 SET thumbnail_path = ?, updated_at = ?
 WHERE id = ?;
 
+-- name: UpdateItemAIEnrichment :execrows
+UPDATE items
+SET ai_summary = ?, keywords = ?, content_hash = ?, updated_at = ?
+WHERE id = ?;
+
+-- name: ListActiveItemsFull :many
+SELECT id, url, canonical_key, platform, kind, external_id,
+       title, original_title, note, folder_id,
+       thumbnail_path, thumbnail_source_url, ai_summary, keywords, meta_json,
+       capture_channel, source_created_at, content_hash,
+       created_at, updated_at, deleted_at
+FROM items
+WHERE deleted_at IS NULL
+ORDER BY created_at DESC, id DESC;
+
 -- name: SoftDeleteItem :execrows
 UPDATE items
 SET deleted_at = ?, updated_at = ?

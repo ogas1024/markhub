@@ -96,6 +96,7 @@ type LibraryOptions struct {
 	RedirectResolver  urlnorm.RedirectResolver
 	Thumbnails        ThumbnailService
 	Jobs              JobEnqueuer
+	AIEnrich          AIEnrichScheduler
 	DraftCountAlert   int64
 	DraftOverdueAfter time.Duration
 }
@@ -109,6 +110,7 @@ type Library struct {
 	resolver          urlnorm.RedirectResolver
 	thumbs            ThumbnailService
 	jobs              JobEnqueuer
+	aiEnrich          AIEnrichScheduler
 	now               func() time.Time
 	draftCountAlert   int64
 	draftOverdueAfter time.Duration
@@ -137,6 +139,7 @@ func NewLibrary(store LibraryStore, opts LibraryOptions) *Library {
 		resolver:          opts.RedirectResolver,
 		thumbs:            opts.Thumbnails,
 		jobs:              opts.Jobs,
+		aiEnrich:          opts.AIEnrich,
 		now:               nowFn,
 		draftCountAlert:   draftAlert,
 		draftOverdueAfter: draftOverdue,
@@ -1024,6 +1027,9 @@ func (l *Library) CreateItem(ctx context.Context, principal domain.Principal, in
 			Platform:  hydrated.Platform,
 		})
 	}
+	if l.aiEnrich != nil {
+		_, _ = l.aiEnrich.ScheduleItemEnrich(ctx, hydrated)
+	}
 	return CreateItemResult{
 		Duplicate:           false,
 		Item:                hydrated,
@@ -1238,6 +1244,9 @@ func (l *Library) UpdateItem(ctx context.Context, principal domain.Principal, id
 			SourceURL: updated.ThumbnailSourceURL,
 			Platform:  updated.Platform,
 		})
+	}
+	if l.aiEnrich != nil && (in.Title != nil || in.MetaJSON != nil || in.FolderIDSet) {
+		_, _ = l.aiEnrich.ScheduleItemEnrich(ctx, updated)
 	}
 	return updated, nil
 }

@@ -106,6 +106,12 @@ function AuthenticatedShell({
 
   const { theme, setTheme } = useThemePreference(settingsQuery.data?.ui.theme);
   const tagDisplay = settingsQuery.data?.ui.tag_display ?? "en";
+  const aiConfigured = Boolean(
+    settingsQuery.data?.ai?.enabled && settingsQuery.data?.ai?.configured,
+  );
+  const aiRecommendEnabled = Boolean(
+    aiConfigured && settingsQuery.data?.ai?.recommend_enabled,
+  );
 
   const logoutMutation = useMutation({
     mutationFn: async () => {
@@ -301,6 +307,7 @@ function AuthenticatedShell({
               tags={tags}
               draftStats={tagsQuery.data?.stats}
               tagDisplay={tagDisplay}
+              aiConfigured={aiConfigured}
               onEditSmartList={(smartList) => setSmartListDialog({ mode: "edit", smartList })}
               onCreateChildSmartList={(parentId) =>
                 setSmartListDialog({ mode: "create", parentId })
@@ -346,6 +353,7 @@ function AuthenticatedShell({
           folderOptions={folderOptions}
           allTags={tags}
           tagDisplay={tagDisplay}
+          aiRecommendEnabled={aiRecommendEnabled}
           onClose={() => setQuickSaveOpen(false)}
           onSaved={(saved) => {
             setSelectedItem(saved);

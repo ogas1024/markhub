@@ -29,6 +29,41 @@ func (q *Queries) CompleteJob(ctx context.Context, arg CompleteJobParams) (int64
 	return result.RowsAffected()
 }
 
+const countJobsByKindGroupedStatus = `-- name: CountJobsByKindGroupedStatus :many
+SELECT status, COUNT(*) AS cnt
+FROM jobs
+WHERE kind = ?
+GROUP BY status
+`
+
+type CountJobsByKindGroupedStatusRow struct {
+	Status string
+	Cnt    int64
+}
+
+func (q *Queries) CountJobsByKindGroupedStatus(ctx context.Context, kind string) ([]CountJobsByKindGroupedStatusRow, error) {
+	rows, err := q.db.QueryContext(ctx, countJobsByKindGroupedStatus, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountJobsByKindGroupedStatusRow{}
+	for rows.Next() {
+		var i CountJobsByKindGroupedStatusRow
+		if err := rows.Scan(&i.Status, &i.Cnt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const countJobsByKindPrefix = `-- name: CountJobsByKindPrefix :one
 SELECT COUNT(*)
 FROM jobs

@@ -4,8 +4,10 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
+  Lock,
   RotateCcw,
   Save,
+  Sparkles,
   Star,
   Trash2,
   X,
@@ -32,6 +34,7 @@ export function ItemDetailDrawer({
   folderOptions,
   allTags,
   tagDisplay,
+  aiConfigured = false,
   onClose,
   onUpdated,
   onRemoved,
@@ -40,6 +43,7 @@ export function ItemDetailDrawer({
   folderOptions: FlatFolderOption[];
   allTags: TagDTO[];
   tagDisplay: TagDisplayMode;
+  aiConfigured?: boolean;
   onClose: () => void;
   onUpdated: (updated: ItemDTO) => void;
   onRemoved: () => void;
@@ -66,6 +70,9 @@ export function ItemDetailDrawer({
 
   const isTrashed = Boolean(item.deleted_at);
   const href = safeExternalHref(item.url);
+  const effectiveFolderPrivate = Boolean(
+    folderOptions.find((f) => f.id === (item.folder_id ?? ""))?.isPrivate,
+  );
 
   const invalidateLibrary = () => {
     void qc.invalidateQueries({ queryKey: ["items"] });
@@ -74,7 +81,33 @@ export function ItemDetailDrawer({
     void qc.invalidateQueries({ queryKey: ["smartlists"] });
     void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
     void qc.invalidateQueries({ queryKey: ["tombstones"] });
+    void qc.invalidateQueries({ queryKey: ["ai-status"] });
   };
+
+  const enrichMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.POST("/api/v1/ai/items/{id}/enrich", {
+        params: { path: { id: item.id } },
+        body: { force: true },
+      });
+      if (error || !data) throw error ?? new Error("生成中文用途摘要失败");
+      return data;
+    },
+    onSuccess: (res) => {
+      setErrorMsg("");
+      if (res.result.status === "skipped_private") {
+        setFeedback("该条目位于隐私文件夹，已跳过第三方 AI 处理。");
+      } else if (res.result.status === "skipped_disabled") {
+        setFeedback("AI 尚未启用或未配置主 API。");
+      } else {
+        setFeedback("已更新中文用途摘要与检索关键词");
+      }
+      setTimeout(() => setFeedback(""), 2600);
+      onUpdated(res.item);
+      invalidateLibrary();
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -361,7 +394,58 @@ export function ItemDetailDrawer({
           )}
         </div>
 
-        {(description || readme || item.ai_summary || item.keywords) && (
+        {(item.ai_summary || item.keywords || (!isTrashed && (aiConfigured || effectiveFolderPrivate))) && (
+          <div className="space-y-2 rounded-lg border border-zinc-200/90 bg-zinc-50/70 p-3 text-xs dark:border-zinc-800 dark:bg-zinc-950/70">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-zinc-600 dark:text-zinc-300">
+                <Sparkles className="h-3.5 w-3.5 text-zinc-400" />
+                AI 中文用途摘要
+              </span>
+              {!isTrashed && effectiveFolderPrivate ? (
+                <span className="inline-flex items-center gap-1 text-[10px] text-zinc-400">
+                  <Lock className="h-3 w-3" />
+                  隐私文件夹 · 不发给第三方 AI
+                </span>
+              ) : (
+                !isTrashed &&
+                aiConfigured && (
+                  <button
+                    type="button"
+                    disabled={enrichMutation.isPending}
+                    onClick={() => enrichMutation.mutate()}
+                    className="rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    {enrichMutation.isPending
+                      ? "生成中…"
+                      : item.ai_summary
+                        ? "重新生成摘要"
+                        : "生成中文摘要"}
+                  </button>
+                )
+              )}
+            </div>
+            {item.ai_summary ? (
+              <p className="leading-relaxed text-zinc-700 dark:text-zinc-300">{item.ai_summary}</p>
+            ) : (
+              !effectiveFolderPrivate &&
+              aiConfigured && (
+                <p className="text-[11px] text-zinc-400">
+                  尚未生成中文用途摘要；点击右上角可立即生成以强化中文检索召回。
+                </p>
+              )
+            )}
+            {item.keywords && (
+              <div>
+                <div className="text-[10px] text-zinc-400">检索关键词（仅用于搜索召回，不入标签表）</div>
+                <p className="mt-0.5 font-mono text-[11px] text-zinc-600 dark:text-zinc-400">
+                  {item.keywords}
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {(description || readme) && (
           <div className="rounded-lg border border-zinc-200 dark:border-zinc-800">
             <button
               type="button"
@@ -373,24 +457,12 @@ export function ItemDetailDrawer({
             </button>
             {metaOpen && (
               <div className="space-y-2.5 border-t border-zinc-100 px-3 py-2.5 text-xs dark:border-zinc-800">
-                {item.ai_summary && (
-                  <div>
-                    <div className="text-[10px] font-medium text-zinc-400">中文用途摘要</div>
-                    <p className="mt-0.5 text-zinc-700 dark:text-zinc-300">{item.ai_summary}</p>
-                  </div>
-                )}
                 {description && (
                   <div>
                     <div className="text-[10px] font-medium text-zinc-400">简介</div>
                     <p className="mt-0.5 whitespace-pre-wrap text-zinc-600 dark:text-zinc-400">
                       {description}
                     </p>
-                  </div>
-                )}
-                {item.keywords && (
-                  <div>
-                    <div className="text-[10px] font-medium text-zinc-400">检索关键词</div>
-                    <p className="mt-0.5 font-mono text-[11px] text-zinc-500">{item.keywords}</p>
                   </div>
                 )}
                 {readme && (

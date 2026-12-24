@@ -316,6 +316,19 @@ func (s *Store) RecoverStaleRunningJobs(ctx context.Context, staleBefore, now ti
 	return recovered, nil
 }
 
+// CountJobsByKindAndStatus returns persisted job counts grouped by status for a single job kind.
+func (s *Store) CountJobsByKindAndStatus(ctx context.Context, kind string) (map[domain.JobStatus]int64, error) {
+	rows, err := s.readQ.CountJobsByKindGroupedStatus(ctx, kind)
+	if err != nil {
+		return nil, fmt.Errorf("count jobs by kind %q grouped by status: %w", kind, err)
+	}
+	out := make(map[domain.JobStatus]int64, len(rows))
+	for _, r := range rows {
+		out[domain.JobStatus(r.Status)] = r.Cnt
+	}
+	return out, nil
+}
+
 func mapJob(row sqlcgen.Job) (domain.Job, error) {
 	runAfter, err := parseTime(row.RunAfter)
 	if err != nil {

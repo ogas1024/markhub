@@ -76,6 +76,7 @@ type ImporterOptions struct {
 	RedirectResolver urlnorm.RedirectResolver
 	Cipher           SecretCipher
 	Jobs             ImportJobEnqueuer
+	AIEnrich         AIEnrichScheduler
 	Raindrop         RaindropProvider
 	GitHub           GitHubProvider
 	Bilibili         BilibiliParser
@@ -90,6 +91,7 @@ type Importer struct {
 	resolver urlnorm.RedirectResolver
 	cipher   SecretCipher
 	jobs     ImportJobEnqueuer
+	aiEnrich AIEnrichScheduler
 	raindrop RaindropProvider
 	github   GitHubProvider
 	bilibili BilibiliParser
@@ -112,6 +114,7 @@ func NewImporter(store ImportStore, opts ImporterOptions) *Importer {
 		resolver: opts.RedirectResolver,
 		cipher:   opts.Cipher,
 		jobs:     opts.Jobs,
+		aiEnrich: opts.AIEnrich,
 		raindrop: opts.Raindrop,
 		github:   opts.GitHub,
 		bilibili: opts.Bilibili,
@@ -656,6 +659,9 @@ func (im *Importer) importSingleEntry(
 			report.ThumbnailsQueued++
 		}
 	}
+	if im.aiEnrich != nil {
+		_, _ = im.aiEnrich.ScheduleItemEnrich(ctx, item)
+	}
 	return nil
 }
 
@@ -736,6 +742,9 @@ func (im *Importer) enrichExistingItem(
 		}); err == nil {
 			report.ThumbnailsQueued++
 		}
+	}
+	if im.aiEnrich != nil {
+		_, _ = im.aiEnrich.ScheduleItemEnrich(ctx, existing)
 	}
 	return nil
 }

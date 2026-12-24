@@ -176,6 +176,44 @@ func (s *Store) UpdateItemThumbnailPath(ctx context.Context, itemID, thumbnailPa
 	return nil
 }
 
+// UpdateItemAIEnrichment atomically updates ai_summary, keywords, and content_hash on an Item
+// and refreshes its items_search and FTS5 trigram entries without touching personal fields.
+func (s *Store) UpdateItemAIEnrichment(ctx context.Context, itemID, aiSummary, keywords, contentHash string, updatedAt time.Time) error {
+	return s.withWriteTxExec(ctx, func(tx *sql.Tx, q *sqlcgen.Queries) error {
+		n, err := q.UpdateItemAIEnrichment(ctx, sqlcgen.UpdateItemAIEnrichmentParams{
+			AiSummary:   aiSummary,
+			Keywords:    keywords,
+			ContentHash: contentHash,
+			UpdatedAt:   formatTime(updatedAt),
+			ID:          itemID,
+		})
+		if err != nil {
+			return fmt.Errorf("update item ai enrichment: %w", err)
+		}
+		if n == 0 {
+			return domain.ErrNotFound
+		}
+		return syncItemSearchTx(ctx, tx, q, itemID)
+	})
+}
+
+// ListActiveItemsForAIEnrich lists all non-deleted items for AI status accounting and backfill scans.
+func (s *Store) ListActiveItemsForAIEnrich(ctx context.Context) ([]domain.Item, error) {
+	rows, err := s.readQ.ListActiveItemsFull(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list active items for ai enrich: %w", err)
+	}
+	out := make([]domain.Item, 0, len(rows))
+	for _, r := range rows {
+		item, err := mapItem(r)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, item)
+	}
+	return out, nil
+}
+
 func (s *Store) SoftDeleteItem(ctx context.Context, id string, deletedAt time.Time) error {
 	return s.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
 		row, err := q.GetItemByID(ctx, id)

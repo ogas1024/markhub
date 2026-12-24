@@ -187,6 +187,12 @@ export function ItemViews({
                   )}
                 </div>
 
+                {item.ai_summary && (!item.matches || item.matches.length === 0) && (
+                  <p className="mt-1 line-clamp-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {item.ai_summary}
+                  </p>
+                )}
+
                 <HighlightedMatches matches={item.matches} maxItems={2} />
 
                 {item.tags && item.tags.length > 0 && (
@@ -245,7 +251,7 @@ export function ItemViews({
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
               {items.map((item) => {
                 const active = item.id === selectedItemId;
-                const desc = metaString(item.meta, "description") || item.ai_summary;
+                const desc = item.ai_summary || metaString(item.meta, "description");
                 const lang = metaString(item.meta, "primary_language");
                 const stars = metaNumber(item.meta, "stars");
                 const archived = metaBoolean(item.meta, "archived");
@@ -486,6 +492,12 @@ export function ItemViews({
                     />
                   ))}
                 </div>
+              )}
+
+              {item.ai_summary && (!item.matches || item.matches.length === 0) && (
+                <p className="mt-1 line-clamp-1 text-xs text-zinc-500 dark:text-zinc-400">
+                  {item.ai_summary}
+                </p>
               )}
 
               <HighlightedMatches matches={item.matches} maxItems={2} />
