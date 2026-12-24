@@ -8,6 +8,7 @@ import {
   Plus,
   Search,
   Settings,
+  Sparkles,
   Tag,
   X,
 } from "lucide-react";
@@ -23,6 +24,7 @@ export function CommandPalette({
   onNavigate,
   onOpenQuickSave,
   onApplySearch,
+  onSaveSearchAsSmartList,
 }: {
   open: boolean;
   onClose: () => void;
@@ -30,6 +32,7 @@ export function CommandPalette({
   onNavigate: (to: string) => void;
   onOpenQuickSave: () => void;
   onApplySearch: (q: string) => void;
+  onSaveSearchAsSmartList: (q: string) => void;
 }) {
   const [query, setQuery] = useState("");
 
@@ -168,21 +171,34 @@ export function CommandPalette({
         <div className="max-h-[60vh] overflow-y-auto p-2">
           {trimmed ? (
             <div>
-              <div className="flex items-center justify-between px-2.5 py-1.5 text-[11px] text-zinc-400">
+              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] text-zinc-400">
                 <span>
                   元数据检索结果（
                   <span className="font-mono tabular-nums">{searchQuery.data?.total ?? 0}</span>）
                 </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onApplySearch(trimmed);
-                    onClose();
-                  }}
-                  className="text-zinc-600 hover:underline dark:text-zinc-300"
-                >
-                  在主列表查看全部 ↵
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSaveSearchAsSmartList(trimmed);
+                      onClose();
+                    }}
+                    className="inline-flex items-center gap-1 text-zinc-600 hover:text-zinc-950 hover:underline dark:text-zinc-300 dark:hover:text-zinc-100"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    存为 SmartList
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onApplySearch(trimmed);
+                      onClose();
+                    }}
+                    className="text-zinc-600 hover:underline dark:text-zinc-300"
+                  >
+                    在主列表查看全部 ↵
+                  </button>
+                </div>
               </div>
               {searchQuery.isPending && (
                 <p className="px-3 py-6 text-center text-xs text-zinc-400">检索中…</p>

@@ -234,7 +234,7 @@ func (s *Store) MergeTag(ctx context.Context, sourceID, targetID string, candida
 		}); err != nil {
 			return fmt.Errorf("reparent child tags during merge: %w", err)
 		}
-		if err := replaceSmartListIDTx(ctx, q, sourceID, targetID, ts); err != nil {
+		if err := replaceSmartListIDTx(ctx, q, "tag_id", sourceID, targetID, ts); err != nil {
 			return err
 		}
 		n, err := q.DeleteTag(ctx, sourceID)

@@ -1,10 +1,13 @@
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  AlertTriangle,
   LayoutGrid,
   List,
+  Pencil,
   Plus,
   Search,
+  Sparkles,
   Table2,
   X,
 } from "lucide-react";
@@ -20,6 +23,9 @@ import type {
   FolderTreeNodeDTO,
   ItemDTO,
   ItemKind,
+  SmartListDTO,
+  SmartListNodeDTO,
+  SmartListSortBy,
   TagDTO,
   TagDisplayMode,
   ViewMode,
@@ -38,6 +44,8 @@ function getScopeKey(scope: WorkbenchScope): string {
       return `folder:${scope.folderId}`;
     case "tag":
       return `tag:${scope.tagId}`;
+    case "smartlist":
+      return `smartlist:${scope.smartListId}`;
     default:
       return scope.type;
   }
@@ -54,9 +62,13 @@ export function WorkbenchPage({
   onSelectItem,
   folders,
   folderTree,
+  smartLists,
   tags,
   draftStats,
   tagDisplay,
+  onEditSmartList,
+  onCreateChildSmartList,
+  onSaveAsSmartList,
 }: {
   scope: WorkbenchScope;
   onSelectScope: (next: WorkbenchScope) => void;
@@ -68,16 +80,43 @@ export function WorkbenchPage({
   onSelectItem: (item: ItemDTO | null) => void;
   folders: FolderDTO[];
   folderTree: FolderTreeNodeDTO[];
+  smartLists: SmartListDTO[];
   tags: TagDTO[];
   draftStats?: DraftTagStatsDTO;
   tagDisplay: TagDisplayMode;
+  onEditSmartList: (smartList: SmartListDTO) => void;
+  onCreateChildSmartList: (parentId: string) => void;
+  onSaveAsSmartList: (initial: {
+    initialName?: string;
+    initialAst?: SmartListNodeDTO;
+    initialViewMode?: ViewMode;
+  }) => void;
 }) {
   const qc = useQueryClient();
   const scopeKey = getScopeKey(scope);
-  const [viewMode, setViewMode] = useState<ViewMode>("list");
+  const activeSmartList = useMemo(
+    () =>
+      scope.type === "smartlist"
+        ? smartLists.find((sl) => sl.id === scope.smartListId)
+        : undefined,
+    [scope, smartLists],
+  );
+
+  const [viewModeState, setViewModeState] = useState<{ key: string; mode: ViewMode }>({
+    key: scopeKey,
+    mode: "list",
+  });
   const [platformFilter, setPlatformFilter] = useState("");
   const [kindFilter, setKindFilter] = useState<"" | ItemKind>("");
-  const [sortBy, setSortBy] = useState<"created_at" | "updated_at" | "source_created_at" | "title">("created_at");
+  const [sortState, setSortState] = useState<{
+    key: string;
+    sortBy: SmartListSortBy;
+    sortDir: "asc" | "desc";
+  }>({
+    key: scopeKey,
+    sortBy: "created_at",
+    sortDir: "desc",
+  });
   const [pageState, setPageState] = useState<{ key: string; offset: number }>({
     key: scopeKey,
     offset: 0,
@@ -89,6 +128,39 @@ export function WorkbenchPage({
   const [batchFolderId, setBatchFolderId] = useState<string>("__unchanged__");
   const [batchAddTag, setBatchAddTag] = useState("");
   const [actionError, setActionError] = useState("");
+
+  const isDraftView = scope.type === "draft_tags";
+  const isTrash = scope.type === "trash";
+  const isSmartList = scope.type === "smartlist";
+
+  const viewMode: ViewMode =
+    viewModeState.key === scopeKey
+      ? viewModeState.mode
+      : isSmartList && activeSmartList
+        ? activeSmartList.view_mode
+        : "list";
+  const setViewMode = (mode: ViewMode) => setViewModeState({ key: scopeKey, mode });
+
+  const sortBy: SmartListSortBy =
+    sortState.key === scopeKey
+      ? sortState.sortBy
+      : isSmartList && activeSmartList
+        ? activeSmartList.sort_by
+        : "created_at";
+  const sortDir: "asc" | "desc" =
+    sortState.key === scopeKey
+      ? sortState.sortDir
+      : isSmartList && activeSmartList
+        ? activeSmartList.sort_dir
+        : sortBy === "title"
+          ? "asc"
+          : "desc";
+  const setSortBy = (nextSort: SmartListSortBy) =>
+    setSortState({
+      key: scopeKey,
+      sortBy: nextSort,
+      sortDir: nextSort === "title" ? "asc" : "desc",
+    });
 
   const offset = pageState.key === scopeKey ? pageState.offset : 0;
   const setOffset = (next: number) => setPageState({ key: scopeKey, offset: next });
@@ -104,9 +176,6 @@ export function WorkbenchPage({
   const folderOptions = useMemo(() => flattenFolderTree(folderTree), [folderTree]);
   const folderPathMap = useMemo(() => buildFolderPathMap(folders), [folders]);
 
-  const isDraftView = scope.type === "draft_tags";
-  const isTrash = scope.type === "trash";
-
   const itemsQuery = useQuery({
     queryKey: [
       "items",
@@ -117,8 +186,10 @@ export function WorkbenchPage({
       sortBy,
       offset,
     ],
-    enabled: !isDraftView,
+    enabled: !isDraftView && !isSmartList,
     queryFn: async () => {
+      const regularSortBy =
+        sortBy === "stars" || sortBy === "duration" ? "created_at" : sortBy;
       const { data, error } = await api.GET("/api/v1/items", {
         params: {
           query: {
@@ -129,8 +200,8 @@ export function WorkbenchPage({
             ...(platformFilter ? { platform: platformFilter } : {}),
             ...(kindFilter ? { kind: kindFilter } : {}),
             ...(searchQueryText.trim() ? { q: searchQueryText.trim() } : {}),
-            sort_by: sortBy,
-            sort_dir: sortBy === "title" ? "asc" : "desc",
+            sort_by: regularSortBy,
+            sort_dir: regularSortBy === "title" ? "asc" : "desc",
             limit: PAGE_SIZE,
             offset,
           },
@@ -139,6 +210,56 @@ export function WorkbenchPage({
       if (error || !data) throw error ?? new Error("加载条目失败");
       return data;
     },
+  });
+
+  const smartListItemsQuery = useQuery({
+    queryKey: [
+      "smartlist-items",
+      scope.type === "smartlist" ? scope.smartListId : "",
+      searchQueryText.trim(),
+      sortBy,
+      sortDir,
+      offset,
+    ],
+    enabled: isSmartList,
+    queryFn: async () => {
+      if (scope.type !== "smartlist") throw new Error("invalid scope");
+      const { data, error } = await api.GET("/api/v1/smartlists/{id}/items", {
+        params: {
+          path: { id: scope.smartListId },
+          query: {
+            ...(searchQueryText.trim() ? { q: searchQueryText.trim() } : {}),
+            sort_by: sortBy,
+            sort_dir: sortDir,
+            limit: PAGE_SIZE,
+            offset,
+          },
+        },
+      });
+      if (error || !data) throw error ?? new Error("加载 SmartList 视图失败");
+      return data;
+    },
+  });
+
+  const saveLayoutMutation = useMutation({
+    mutationFn: async () => {
+      if (!activeSmartList) return;
+      const { data, error } = await api.PATCH("/api/v1/smartlists/{id}", {
+        params: { path: { id: activeSmartList.id } },
+        body: {
+          view_mode: viewMode,
+          sort_by: sortBy,
+          sort_dir: sortDir,
+        },
+      });
+      if (error || !data) throw error ?? new Error("保存默认布局失败");
+      return data;
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
+    },
+    onError: (err) => setActionError(extractErrorDetail(err)),
   });
 
   const restoreMutation = useMutation({
@@ -152,6 +273,8 @@ export function WorkbenchPage({
       setActionError("");
       void qc.invalidateQueries({ queryKey: ["items"] });
       void qc.invalidateQueries({ queryKey: ["folders"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
     },
     onError: (err) => setActionError(extractErrorDetail(err)),
   });
@@ -168,6 +291,8 @@ export function WorkbenchPage({
       void qc.invalidateQueries({ queryKey: ["items"] });
       void qc.invalidateQueries({ queryKey: ["folders"] });
       void qc.invalidateQueries({ queryKey: ["tombstones"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
     },
     onError: (err) => setActionError(extractErrorDetail(err)),
   });
@@ -200,9 +325,20 @@ export function WorkbenchPage({
       void qc.invalidateQueries({ queryKey: ["items"] });
       void qc.invalidateQueries({ queryKey: ["folders"] });
       void qc.invalidateQueries({ queryKey: ["tags"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
     },
     onError: (err) => setActionError(extractErrorDetail(err)),
   });
+
+  const resolvedSmartList = smartListItemsQuery.data?.smartlist ?? activeSmartList;
+  const parentSmartList = useMemo(
+    () =>
+      resolvedSmartList?.parent_id
+        ? smartLists.find((sl) => sl.id === resolvedSmartList.parent_id)
+        : undefined,
+    [resolvedSmartList, smartLists],
+  );
 
   const heading = useMemo(() => {
     switch (scope.type) {
@@ -220,11 +356,68 @@ export function WorkbenchPage({
         const tag = tags.find((t) => t.id === scope.tagId);
         return tag ? `#${tagPrimaryName(tag, tagDisplay)}` : "标签";
       }
+      case "smartlist":
+        return resolvedSmartList?.name || "SmartList 视图";
     }
-  }, [scope, folderPathMap, tags, tagDisplay]);
+  }, [scope, folderPathMap, tags, tagDisplay, resolvedSmartList]);
 
-  const items = itemsQuery.data?.items ?? [];
-  const total = itemsQuery.data?.total ?? 0;
+  const activeQuery = isSmartList ? smartListItemsQuery : itemsQuery;
+  const items = activeQuery.data?.items ?? [];
+  const total = activeQuery.data?.total ?? 0;
+
+  const canSaveCurrentAsSmartList =
+    !isDraftView &&
+    !isTrash &&
+    !isSmartList &&
+    Boolean(
+      searchQueryText.trim() ||
+        platformFilter ||
+        kindFilter ||
+        scope.type === "folder" ||
+        scope.type === "tag" ||
+        scope.type === "inbox",
+    );
+
+  const handleSaveCurrentFilterAsSmartList = () => {
+    const clauses: SmartListNodeDTO[] = [];
+    if (scope.type === "inbox") {
+      clauses.push({ field: "inbox", op: "eq", value: true });
+    } else if (scope.type === "folder") {
+      clauses.push({ field: "folder_id", op: "eq", value: scope.folderId });
+    } else if (scope.type === "tag") {
+      clauses.push({ field: "tag_id", op: "eq", value: scope.tagId });
+    }
+    if (platformFilter) {
+      clauses.push({ field: "platform", op: "eq", value: platformFilter });
+    }
+    if (kindFilter) {
+      clauses.push({ field: "kind", op: "eq", value: kindFilter });
+    }
+    if (searchQueryText.trim()) {
+      clauses.push({ field: "keyword", op: "contains", value: searchQueryText.trim() });
+    }
+    const ast: SmartListNodeDTO =
+      clauses.length === 0 ? {} : clauses.length === 1 ? clauses[0] : { and: clauses };
+    onSaveAsSmartList({
+      initialName: searchQueryText.trim() ? `检索：${searchQueryText.trim().slice(0, 24)}` : "",
+      initialAst: ast,
+      initialViewMode: kindFilter === "video" ? "card" : kindFilter === "repo" ? "table" : undefined,
+    });
+  };
+
+  const smartListLayoutDirty =
+    isSmartList &&
+    Boolean(resolvedSmartList) &&
+    (viewMode !== resolvedSmartList!.view_mode ||
+      sortBy !== resolvedSmartList!.sort_by ||
+      sortDir !== resolvedSmartList!.sort_dir);
+
+  const hasBrokenSmartListRefs =
+    isSmartList &&
+    Boolean(
+      (resolvedSmartList?.missing_folder_ids && resolvedSmartList.missing_folder_ids.length > 0) ||
+        (resolvedSmartList?.missing_tag_ids && resolvedSmartList.missing_tag_ids.length > 0),
+    );
 
   const toggleSelectId = (id: string) => {
     setSelectedIds((prev) => {
@@ -303,50 +496,54 @@ export function WorkbenchPage({
         {!isDraftView && (
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-zinc-50/50 px-5 py-2 text-xs dark:border-zinc-800/80 dark:bg-zinc-950/60">
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label="按平台筛选"
-                value={platformFilter}
-                onChange={(e) => {
-                  setPlatformFilter(e.target.value);
-                  setOffset(0);
-                }}
-                className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
-              >
-                <option value="">全部平台</option>
-                <option value="bilibili">B 站</option>
-                <option value="github">GitHub</option>
-                <option value="youtube">YouTube</option>
-                <option value="x">X</option>
-                <option value="linuxdo">Linux.DO</option>
-                <option value="nodeseek">NodeSeek</option>
-                <option value="reddit">Reddit</option>
-                <option value="web">网页</option>
-              </select>
+              {!isSmartList && (
+                <>
+                  <select
+                    aria-label="按平台筛选"
+                    value={platformFilter}
+                    onChange={(e) => {
+                      setPlatformFilter(e.target.value);
+                      setOffset(0);
+                    }}
+                    className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
+                  >
+                    <option value="">全部平台</option>
+                    <option value="bilibili">B 站</option>
+                    <option value="github">GitHub</option>
+                    <option value="youtube">YouTube</option>
+                    <option value="x">X</option>
+                    <option value="linuxdo">Linux.DO</option>
+                    <option value="nodeseek">NodeSeek</option>
+                    <option value="reddit">Reddit</option>
+                    <option value="web">网页</option>
+                  </select>
 
-              <select
-                aria-label="按类型筛选"
-                value={kindFilter}
-                onChange={(e) => {
-                  const next = e.target.value as "" | ItemKind;
-                  setKindFilter(next);
-                  setOffset(0);
-                  if (next === "video") setViewMode("card");
-                  else if (next === "repo") setViewMode("table");
-                }}
-                className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
-              >
-                <option value="">全部类型</option>
-                <option value="video">视频 (video)</option>
-                <option value="repo">仓库 (repo)</option>
-                <option value="account">账号 (account)</option>
-                <option value="link">链接 (link)</option>
-              </select>
+                  <select
+                    aria-label="按类型筛选"
+                    value={kindFilter}
+                    onChange={(e) => {
+                      const next = e.target.value as "" | ItemKind;
+                      setKindFilter(next);
+                      setOffset(0);
+                      if (next === "video") setViewMode("card");
+                      else if (next === "repo") setViewMode("table");
+                    }}
+                    className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
+                  >
+                    <option value="">全部类型</option>
+                    <option value="video">视频 (video)</option>
+                    <option value="repo">仓库 (repo)</option>
+                    <option value="account">账号 (account)</option>
+                    <option value="link">链接 (link)</option>
+                  </select>
+                </>
+              )}
 
               <select
                 aria-label="排序方式"
                 value={sortBy}
                 onChange={(e) => {
-                  setSortBy(e.target.value as typeof sortBy);
+                  setSortBy(e.target.value as SmartListSortBy);
                   setOffset(0);
                 }}
                 className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
@@ -355,36 +552,114 @@ export function WorkbenchPage({
                 <option value="source_created_at">按原平台时间</option>
                 <option value="updated_at">按最近编辑</option>
                 <option value="title">按标题</option>
+                {isSmartList && <option value="stars">按 GitHub Stars</option>}
+                {isSmartList && <option value="duration">按视频时长</option>}
               </select>
+
+              {canSaveCurrentAsSmartList && (
+                <button
+                  type="button"
+                  onClick={handleSaveCurrentFilterAsSmartList}
+                  className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  <Sparkles className="h-3 w-3 text-zinc-400" />
+                  存为视图
+                </button>
+              )}
+
+              {smartListLayoutDirty && (
+                <button
+                  type="button"
+                  disabled={saveLayoutMutation.isPending}
+                  onClick={() => saveLayoutMutation.mutate()}
+                  className="rounded-md border border-zinc-300 bg-white px-2 py-1 text-[11px] font-medium text-zinc-800 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  {saveLayoutMutation.isPending ? "保存中…" : "设为默认布局"}
+                </button>
+              )}
             </div>
 
-            <div
-              role="group"
-              aria-label="切换展示视图"
-              className="inline-flex rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
-            >
-              {(
-                [
-                  { id: "list", label: "列表", icon: List },
-                  { id: "card", label: "视频卡片", icon: LayoutGrid },
-                  { id: "table", label: "仓库表格", icon: Table2 },
-                ] as const
-              ).map(({ id, label, icon: Icon }) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setViewMode(id)}
-                  className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] transition ${
-                    viewMode === id
-                      ? "bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
-                      : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
-                  }`}
-                >
-                  <Icon className="h-3 w-3" />
-                  <span className="hidden sm:inline">{label}</span>
-                </button>
-              ))}
+            <div className="flex items-center gap-2">
+              {isSmartList && resolvedSmartList && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => onCreateChildSmartList(resolvedSmartList.id)}
+                    className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-600 transition hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  >
+                    <Plus className="h-3 w-3" />
+                    子视图
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onEditSmartList(resolvedSmartList)}
+                    className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-1 text-[11px] text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    <Pencil className="h-3 w-3" />
+                    编辑视图
+                  </button>
+                </>
+              )}
+
+              <div
+                role="group"
+                aria-label="切换展示视图"
+                className="inline-flex rounded-lg border border-zinc-200 bg-white p-0.5 dark:border-zinc-800 dark:bg-zinc-900"
+              >
+                {(
+                  [
+                    { id: "list", label: "列表", icon: List },
+                    { id: "card", label: "视频卡片", icon: LayoutGrid },
+                    { id: "table", label: "仓库表格", icon: Table2 },
+                  ] as const
+                ).map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => setViewMode(id)}
+                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] transition ${
+                      viewMode === id
+                        ? "bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
+                        : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
+                    }`}
+                  >
+                    <Icon className="h-3 w-3" />
+                    <span className="hidden sm:inline">{label}</span>
+                  </button>
+                ))}
+              </div>
             </div>
+          </div>
+        )}
+
+        {isSmartList && resolvedSmartList && (
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-200/70 bg-white px-5 py-1.5 text-[11px] text-zinc-500 dark:border-zinc-800/70 dark:bg-zinc-950 dark:text-zinc-400">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              {parentSmartList && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onSelectScope({ type: "smartlist", smartListId: parentSmartList.id })
+                  }
+                  className="shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-600 hover:bg-zinc-200 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                >
+                  继承：{parentSmartList.name}
+                </button>
+              )}
+              <code className="truncate font-mono text-[11px] text-zinc-600 dark:text-zinc-300">
+                {resolvedSmartList.effective_text || "匹配全部活跃条目"}
+              </code>
+            </div>
+            {hasBrokenSmartListRefs && (
+              <button
+                type="button"
+                onClick={() => onEditSmartList(resolvedSmartList)}
+                className="inline-flex shrink-0 items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
+              >
+                <AlertTriangle className="h-3 w-3" />
+                包含已删除的文件夹/标签引用，点击更新
+              </button>
+            )}
           </div>
         )}
 
@@ -459,11 +734,11 @@ export function WorkbenchPage({
                 </div>
               )}
 
-              {itemsQuery.isPending ? (
+              {activeQuery.isPending ? (
                 <div className="py-16 text-center text-xs text-zinc-400">正在加载条目…</div>
-              ) : itemsQuery.isError ? (
+              ) : activeQuery.isError ? (
                 <div className="rounded-xl border border-red-200 bg-red-50/70 p-4 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
-                  {extractErrorDetail(itemsQuery.error, "加载条目失败")}
+                  {extractErrorDetail(activeQuery.error, "加载条目失败")}
                 </div>
               ) : (
                 <ItemViews

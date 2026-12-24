@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  AlertTriangle,
   ChevronDown,
   ChevronRight,
   Download,
@@ -10,6 +11,7 @@ import {
   History,
   Inbox,
   Layers,
+  LayoutGrid,
   Lock,
   LogOut,
   Monitor,
@@ -17,7 +19,9 @@ import {
   Pencil,
   Plus,
   Settings,
+  Sparkles,
   Sun,
+  Table2,
   Tag,
   Trash2,
 } from "lucide-react";
@@ -27,6 +31,8 @@ import type {
   FolderDTO,
   FolderTreeNodeDTO,
   Me,
+  SmartListDTO,
+  SmartListTreeNodeDTO,
   TagDTO,
   TagDisplayMode,
   ThemePref,
@@ -38,7 +44,8 @@ export type WorkbenchScope =
   | { type: "draft_tags" }
   | { type: "trash" }
   | { type: "folder"; folderId: string }
-  | { type: "tag"; tagId: string };
+  | { type: "tag"; tagId: string }
+  | { type: "smartlist"; smartListId: string };
 
 interface SidebarProps {
   me: Me;
@@ -52,6 +59,7 @@ interface SidebarProps {
   trashCount: number;
   pendingPlansCount: number;
   folderTree: FolderTreeNodeDTO[];
+  smartListTree: SmartListTreeNodeDTO[];
   tags: TagDTO[];
   draftStats?: DraftTagStatsDTO;
   tagDisplay: TagDisplayMode;
@@ -62,6 +70,9 @@ interface SidebarProps {
   onEditFolder: (folder: FolderDTO) => void;
   onMergeFolder: (folder: FolderDTO) => void;
   onDeleteFolder: (folder: FolderDTO) => void;
+  onCreateSmartList: (parentId?: string) => void;
+  onEditSmartList: (smartList: SmartListDTO) => void;
+  onDeleteSmartList: (smartList: SmartListDTO) => void;
 }
 
 function FolderNodeRow({
@@ -213,6 +224,149 @@ function FolderNodeRow({
   );
 }
 
+function SmartListNodeRow({
+  node,
+  depth,
+  activeSmartListId,
+  collapsed,
+  toggleCollapse,
+  onSelect,
+  onCreateChild,
+  onEdit,
+  onDelete,
+}: {
+  node: SmartListTreeNodeDTO;
+  depth: number;
+  activeSmartListId?: string;
+  collapsed: Record<string, boolean>;
+  toggleCollapse: (id: string) => void;
+  onSelect: (id: string) => void;
+  onCreateChild: (parentId: string) => void;
+  onEdit: (smartList: SmartListDTO) => void;
+  onDelete: (smartList: SmartListDTO) => void;
+}) {
+  const hasChildren = Boolean(node.children && node.children.length > 0);
+  const isCollapsed = Boolean(collapsed[node.id]);
+  const isActive = activeSmartListId === node.id;
+  const hasBrokenRefs =
+    (node.missing_folder_ids && node.missing_folder_ids.length > 0) ||
+    (node.missing_tag_ids && node.missing_tag_ids.length > 0);
+
+  const ModeIcon =
+    node.view_mode === "card"
+      ? LayoutGrid
+      : node.view_mode === "table"
+        ? Table2
+        : Sparkles;
+
+  return (
+    <li>
+      <div
+        style={{ paddingLeft: `${depth * 14 + 6}px` }}
+        className={`group flex items-center justify-between gap-1 rounded-lg py-1.5 pr-2 text-xs transition ${
+          isActive
+            ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
+            : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
+        }`}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-1">
+          {hasChildren ? (
+            <button
+              type="button"
+              aria-label={isCollapsed ? `展开视图 ${node.name}` : `收起视图 ${node.name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                toggleCollapse(node.id);
+              }}
+              className="rounded p-0.5 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200"
+            >
+              {isCollapsed ? <ChevronRight className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+            </button>
+          ) : (
+            <span className="inline-block w-4 shrink-0" />
+          )}
+          <button
+            type="button"
+            title={node.effective_text || node.name}
+            onClick={() => onSelect(node.id)}
+            className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+          >
+            <ModeIcon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+            <span className="truncate">{node.name}</span>
+            {hasBrokenRefs && (
+              <span title="包含已删除的文件夹或标签引用">
+                <AlertTriangle className="h-3 w-3 shrink-0 text-amber-500" />
+              </span>
+            )}
+          </button>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-0.5">
+          <div className="hidden items-center gap-0.5 group-hover:flex">
+            <button
+              type="button"
+              title="新建子视图"
+              aria-label={`在 ${node.name} 下新建子视图`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onCreateChild(node.id);
+              }}
+              className="rounded p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              title="编辑视图"
+              aria-label={`编辑视图 ${node.name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onEdit(node);
+              }}
+              className="rounded p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
+            >
+              <Pencil className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              title="删除视图（不影响条目）"
+              aria-label={`删除视图 ${node.name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete(node);
+              }}
+              className="rounded p-0.5 text-zinc-400 hover:bg-red-100 hover:text-red-600 dark:hover:bg-red-950/60 dark:hover:text-red-400"
+            >
+              <Trash2 className="h-3 w-3" />
+            </button>
+          </div>
+          <span className="font-mono text-[11px] tabular-nums text-zinc-400 group-hover:hidden">
+            {node.item_count}
+          </span>
+        </div>
+      </div>
+      {hasChildren && !isCollapsed && (
+        <ul className="mt-0.5 space-y-0.5">
+          {node.children!.map((child) => (
+            <SmartListNodeRow
+              key={child.id}
+              node={child}
+              depth={depth + 1}
+              activeSmartListId={activeSmartListId}
+              collapsed={collapsed}
+              toggleCollapse={toggleCollapse}
+              onSelect={onSelect}
+              onCreateChild={onCreateChild}
+              onEdit={onEdit}
+              onDelete={onDelete}
+            />
+          ))}
+        </ul>
+      )}
+    </li>
+  );
+}
+
 export function Sidebar({
   me,
   activePage,
@@ -225,6 +379,7 @@ export function Sidebar({
   trashCount,
   pendingPlansCount,
   folderTree,
+  smartListTree,
   tags,
   draftStats,
   tagDisplay,
@@ -235,12 +390,20 @@ export function Sidebar({
   onEditFolder,
   onMergeFolder,
   onDeleteFolder,
+  onCreateSmartList,
+  onEditSmartList,
+  onDeleteSmartList,
 }: SidebarProps) {
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
+  const [collapsedSmartLists, setCollapsedSmartLists] = useState<Record<string, boolean>>({});
   const [tagsExpanded, setTagsExpanded] = useState(true);
 
   const toggleCollapse = (id: string) => {
     setCollapsedFolders((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const toggleSmartListCollapse = (id: string) => {
+    setCollapsedSmartLists((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const formalTags = tags.filter((t) => t.status === "formal").slice(0, 24);
@@ -251,6 +414,8 @@ export function Sidebar({
   const isWorkbench = activePage === "workbench";
   const activeFolderId = isWorkbench && scope.type === "folder" ? scope.folderId : undefined;
   const activeTagId = isWorkbench && scope.type === "tag" ? scope.tagId : undefined;
+  const activeSmartListId =
+    isWorkbench && scope.type === "smartlist" ? scope.smartListId : undefined;
 
   const selectWorkbench = (next: WorkbenchScope) => {
     onSelectScope(next);
@@ -387,6 +552,41 @@ export function Sidebar({
                   onEdit={onEditFolder}
                   onMerge={onMergeFolder}
                   onDelete={onDeleteFolder}
+                />
+              ))}
+            </ul>
+          )}
+        </div>
+
+        <div>
+          <div className="mb-1 flex items-center justify-between px-2">
+            <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">视图 (SmartList)</span>
+            <button
+              type="button"
+              onClick={() => onCreateSmartList(undefined)}
+              title="新建 SmartList 纯查询视图"
+              aria-label="新建 SmartList 视图"
+              className="rounded p-0.5 text-zinc-400 transition hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+            >
+              <Plus className="h-3 w-3" />
+            </button>
+          </div>
+          {smartListTree.length === 0 ? (
+            <p className="px-2.5 py-1.5 text-[11px] text-zinc-400">暂无纯查询视图</p>
+          ) : (
+            <ul className="space-y-0.5">
+              {smartListTree.map((node) => (
+                <SmartListNodeRow
+                  key={node.id}
+                  node={node}
+                  depth={0}
+                  activeSmartListId={activeSmartListId}
+                  collapsed={collapsedSmartLists}
+                  toggleCollapse={toggleSmartListCollapse}
+                  onSelect={(id) => selectWorkbench({ type: "smartlist", smartListId: id })}
+                  onCreateChild={(parentId) => onCreateSmartList(parentId)}
+                  onEdit={onEditSmartList}
+                  onDelete={onDeleteSmartList}
                 />
               ))}
             </ul>

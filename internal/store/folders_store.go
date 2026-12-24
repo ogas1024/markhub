@@ -205,7 +205,7 @@ func (s *Store) MergeFolder(ctx context.Context, sourceID, targetID string, upda
 			}
 			return fmt.Errorf("reparent child folders during merge: %w", err)
 		}
-		if err := replaceSmartListIDTx(ctx, q, sourceID, targetID, ts); err != nil {
+		if err := replaceSmartListIDTx(ctx, q, "folder_id", sourceID, targetID, ts); err != nil {
 			return err
 		}
 		n, err := q.DeleteFolder(ctx, sourceID)
@@ -222,18 +222,16 @@ func (s *Store) MergeFolder(ctx context.Context, sourceID, targetID string, upda
 	})
 }
 
-func replaceSmartListIDTx(ctx context.Context, q *sqlcgen.Queries, oldID, newID, updatedAt string) error {
+func replaceSmartListIDTx(ctx context.Context, q *sqlcgen.Queries, fieldName, oldID, newID, updatedAt string) error {
 	lists, err := q.ListSmartLists(ctx)
 	if err != nil {
 		return fmt.Errorf("list smartlists for id cascade: %w", err)
 	}
-	needle := `"` + oldID + `"`
-	replacement := `"` + newID + `"`
 	for _, sl := range lists {
-		if !strings.Contains(sl.QueryAstJson, needle) {
+		updated, changed := domain.RewriteSmartListASTID(sl.QueryAstJson, fieldName, oldID, newID)
+		if !changed {
 			continue
 		}
-		updated := strings.ReplaceAll(sl.QueryAstJson, needle, replacement)
 		if err := q.UpdateSmartListQueryAST(ctx, sqlcgen.UpdateSmartListQueryASTParams{
 			QueryAstJson: updated,
 			UpdatedAt:    updatedAt,

@@ -66,6 +66,15 @@ type LibraryStore interface {
 	FindTombstone(ctx context.Context, platform, externalID, canonicalKey string) (domain.Tombstone, error)
 	ListTombstones(ctx context.Context, platform string, limit, offset int) ([]domain.Tombstone, int64, error)
 	DeleteTombstone(ctx context.Context, id string) error
+
+	// SmartLists
+	ListSmartListsFull(ctx context.Context) ([]domain.SmartList, error)
+	GetSmartListByID(ctx context.Context, id string) (domain.SmartList, error)
+	CreateSmartList(ctx context.Context, sl domain.SmartList) error
+	UpdateSmartList(ctx context.Context, sl domain.SmartList) error
+	DeleteSmartList(ctx context.Context, id string) error
+	QuerySmartListItems(ctx context.Context, ast domain.SmartListNode, opts domain.SmartListQueryOptions, now time.Time) ([]domain.Item, int64, error)
+	CountSmartListItems(ctx context.Context, ast domain.SmartListNode, now time.Time) (int64, error)
 }
 
 // ThumbnailService is the outbound cover-fetch and local WebP persistence seam for Library.
