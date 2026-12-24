@@ -129,7 +129,7 @@ func (q *Queries) DeleteTagAliasesByTagID(ctx context.Context, tagID string) err
 }
 
 const getTagByAliasNorm = `-- name: GetTagByAliasNorm :one
-SELECT t.id, t.parent_id, t.name_en, t.name_zh, t.aliases_json, t.status, t.description, t.created_at, t.updated_at
+SELECT t.id, t.parent_id, t.name, t.aliases_json, t.status, t.description, t.created_at, t.updated_at
 FROM tag_aliases a
 JOIN tags t ON t.id = a.tag_id
 WHERE a.alias_norm = ?
@@ -141,8 +141,7 @@ func (q *Queries) GetTagByAliasNorm(ctx context.Context, aliasNorm string) (Tag,
 	err := row.Scan(
 		&i.ID,
 		&i.ParentID,
-		&i.NameEn,
-		&i.NameZh,
+		&i.Name,
 		&i.AliasesJson,
 		&i.Status,
 		&i.Description,
@@ -153,7 +152,7 @@ func (q *Queries) GetTagByAliasNorm(ctx context.Context, aliasNorm string) (Tag,
 }
 
 const getTagByID = `-- name: GetTagByID :one
-SELECT id, parent_id, name_en, name_zh, aliases_json, status, description, created_at, updated_at
+SELECT id, parent_id, name, aliases_json, status, description, created_at, updated_at
 FROM tags
 WHERE id = ?
 `
@@ -164,8 +163,7 @@ func (q *Queries) GetTagByID(ctx context.Context, id string) (Tag, error) {
 	err := row.Scan(
 		&i.ID,
 		&i.ParentID,
-		&i.NameEn,
-		&i.NameZh,
+		&i.Name,
 		&i.AliasesJson,
 		&i.Status,
 		&i.Description,
@@ -175,45 +173,19 @@ func (q *Queries) GetTagByID(ctx context.Context, id string) (Tag, error) {
 	return i, err
 }
 
-const getTagByNameEN = `-- name: GetTagByNameEN :one
-SELECT id, parent_id, name_en, name_zh, aliases_json, status, description, created_at, updated_at
+const getTagByName = `-- name: GetTagByName :one
+SELECT id, parent_id, name, aliases_json, status, description, created_at, updated_at
 FROM tags
-WHERE name_en = ? COLLATE NOCASE
+WHERE name = ? COLLATE NOCASE
 `
 
-func (q *Queries) GetTagByNameEN(ctx context.Context, nameEn string) (Tag, error) {
-	row := q.db.QueryRowContext(ctx, getTagByNameEN, nameEn)
+func (q *Queries) GetTagByName(ctx context.Context, name string) (Tag, error) {
+	row := q.db.QueryRowContext(ctx, getTagByName, name)
 	var i Tag
 	err := row.Scan(
 		&i.ID,
 		&i.ParentID,
-		&i.NameEn,
-		&i.NameZh,
-		&i.AliasesJson,
-		&i.Status,
-		&i.Description,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
-}
-
-const getTagByNameZH = `-- name: GetTagByNameZH :one
-SELECT id, parent_id, name_en, name_zh, aliases_json, status, description, created_at, updated_at
-FROM tags
-WHERE name_zh != '' AND LOWER(name_zh) = LOWER(?)
-ORDER BY CASE WHEN status = 'formal' THEN 0 ELSE 1 END, created_at ASC
-LIMIT 1
-`
-
-func (q *Queries) GetTagByNameZH(ctx context.Context, lower string) (Tag, error) {
-	row := q.db.QueryRowContext(ctx, getTagByNameZH, lower)
-	var i Tag
-	err := row.Scan(
-		&i.ID,
-		&i.ParentID,
-		&i.NameEn,
-		&i.NameZh,
+		&i.Name,
 		&i.AliasesJson,
 		&i.Status,
 		&i.Description,
@@ -224,15 +196,14 @@ func (q *Queries) GetTagByNameZH(ctx context.Context, lower string) (Tag, error)
 }
 
 const insertTag = `-- name: InsertTag :exec
-INSERT INTO tags (id, parent_id, name_en, name_zh, aliases_json, status, description, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO tags (id, parent_id, name, aliases_json, status, description, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertTagParams struct {
 	ID          string
 	ParentID    sql.NullString
-	NameEn      string
-	NameZh      string
+	Name        string
 	AliasesJson string
 	Status      string
 	Description string
@@ -244,8 +215,7 @@ func (q *Queries) InsertTag(ctx context.Context, arg InsertTagParams) error {
 	_, err := q.db.ExecContext(ctx, insertTag,
 		arg.ID,
 		arg.ParentID,
-		arg.NameEn,
-		arg.NameZh,
+		arg.Name,
 		arg.AliasesJson,
 		arg.Status,
 		arg.Description,
@@ -270,7 +240,7 @@ func (q *Queries) InsertTagAlias(ctx context.Context, arg InsertTagAliasParams) 
 }
 
 const listChildTags = `-- name: ListChildTags :many
-SELECT id, parent_id, name_en, name_zh, aliases_json, status, description, created_at, updated_at
+SELECT id, parent_id, name, aliases_json, status, description, created_at, updated_at
 FROM tags
 WHERE parent_id = ?
 `
@@ -287,8 +257,7 @@ func (q *Queries) ListChildTags(ctx context.Context, parentID sql.NullString) ([
 		if err := rows.Scan(
 			&i.ID,
 			&i.ParentID,
-			&i.NameEn,
-			&i.NameZh,
+			&i.Name,
 			&i.AliasesJson,
 			&i.Status,
 			&i.Description,
@@ -309,9 +278,9 @@ func (q *Queries) ListChildTags(ctx context.Context, parentID sql.NullString) ([
 }
 
 const listTags = `-- name: ListTags :many
-SELECT id, parent_id, name_en, name_zh, aliases_json, status, description, created_at, updated_at
+SELECT id, parent_id, name, aliases_json, status, description, created_at, updated_at
 FROM tags
-ORDER BY CASE WHEN status = 'formal' THEN 0 ELSE 1 END, name_en COLLATE NOCASE ASC
+ORDER BY CASE WHEN status = 'formal' THEN 0 ELSE 1 END, name COLLATE NOCASE ASC
 `
 
 func (q *Queries) ListTags(ctx context.Context) ([]Tag, error) {
@@ -326,8 +295,7 @@ func (q *Queries) ListTags(ctx context.Context) ([]Tag, error) {
 		if err := rows.Scan(
 			&i.ID,
 			&i.ParentID,
-			&i.NameEn,
-			&i.NameZh,
+			&i.Name,
 			&i.AliasesJson,
 			&i.Status,
 			&i.Description,
@@ -389,14 +357,13 @@ func (q *Queries) ReparentChildTags(ctx context.Context, arg ReparentChildTagsPa
 
 const updateTag = `-- name: UpdateTag :execrows
 UPDATE tags
-SET parent_id = ?, name_en = ?, name_zh = ?, aliases_json = ?, status = ?, description = ?, updated_at = ?
+SET parent_id = ?, name = ?, aliases_json = ?, status = ?, description = ?, updated_at = ?
 WHERE id = ?
 `
 
 type UpdateTagParams struct {
 	ParentID    sql.NullString
-	NameEn      string
-	NameZh      string
+	Name        string
 	AliasesJson string
 	Status      string
 	Description string
@@ -407,8 +374,7 @@ type UpdateTagParams struct {
 func (q *Queries) UpdateTag(ctx context.Context, arg UpdateTagParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateTag,
 		arg.ParentID,
-		arg.NameEn,
-		arg.NameZh,
+		arg.Name,
 		arg.AliasesJson,
 		arg.Status,
 		arg.Description,

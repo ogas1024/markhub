@@ -138,9 +138,8 @@ func TestS2bSearchMatchesAndAuthenticatedThumbnailEndpoint(t *testing.T) {
 
 	// Create bilingual formal tag + save Bilibili item with thumbnail_source_url + note + readme-like meta.
 	tagRec := doJSON(t, h, http.MethodPost, "/api/v1/tags", map[string]any{
-		"name_en": "tech/soft-router",
-		"name_zh": "软路由",
-		"aliases": []string{"openwrt"},
+		"name":    "tech/soft-router",
+		"aliases": []string{"软路由", "openwrt"},
 		"status":  "formal",
 	}, rwHeader, nil)
 	if tagRec.Code != http.StatusCreated {

@@ -196,13 +196,12 @@ CREATE TABLE folders (
 CREATE UNIQUE INDEX idx_folders_sibling_name
     ON folders(COALESCE(parent_id, ''), name);
 
--- 6. 独立双语标签表（浅层 2 级分面 + formal/draft 两态）
+-- 6. 独立标签表（单一主名 + 别名数组 + 浅层 2 级分面 + formal/draft 两态；由 0002_simplify_tags.sql 从 name_en/name_zh 迁移演进）
 CREATE TABLE tags (
     id              TEXT PRIMARY KEY,            -- tag_...
     parent_id       TEXT REFERENCES tags(id) ON DELETE SET NULL,
-    name_en         TEXT NOT NULL COLLATE NOCASE UNIQUE, -- 规范英文名，如 tech/soft-router
-    name_zh         TEXT NOT NULL DEFAULT '',            -- 中文展示/检索名，如 软路由
-    aliases_json    TEXT NOT NULL DEFAULT '[]',          -- JSON 字符串数组
+    name            TEXT NOT NULL COLLATE NOCASE UNIQUE, -- 单一主名（不限语言），如 tech/soft-router 或 软路由
+    aliases_json    TEXT NOT NULL DEFAULT '[]',          -- JSON 字符串数组（1–128 字符，如 ["软路由", "openwrt", "旁路由"]）
     status          TEXT NOT NULL CHECK (status IN ('formal', 'draft')),
     description     TEXT NOT NULL DEFAULT '',
     created_at      TEXT NOT NULL,
@@ -211,7 +210,7 @@ CREATE TABLE tags (
 CREATE INDEX idx_tags_status ON tags(status);
 CREATE INDEX idx_tags_parent ON tags(parent_id);
 
--- 别名反查表（由 store 层事务维护，O(1) 唯一匹配）
+-- 别名反查表（由 store 层事务维护，与 tags.name 共享全局大小写不敏感唯一命名空间）
 CREATE TABLE tag_aliases (
     alias_norm      TEXT PRIMARY KEY,            -- lower(trim(alias))
     tag_id          TEXT NOT NULL REFERENCES tags(id) ON DELETE CASCADE
@@ -308,7 +307,7 @@ CREATE TABLE items_search (
     title_text      TEXT NOT NULL DEFAULT '',    -- title + original_title
     url_text        TEXT NOT NULL DEFAULT '',
     note_text       TEXT NOT NULL DEFAULT '',
-    tags_text       TEXT NOT NULL DEFAULT '',    -- 全部关联标签的 name_en + name_zh + aliases
+    tags_text       TEXT NOT NULL DEFAULT '',    -- 全部关联标签的 name + aliases
     keywords_text   TEXT NOT NULL DEFAULT '',
     meta_text       TEXT NOT NULL DEFAULT '',    -- uploader + description + 截断 16KB README
     ai_summary_text TEXT NOT NULL DEFAULT ''
@@ -369,7 +368,7 @@ SQLite FTS5 的 `trigram` 分词器对 **≥ 3 字符**的中文与英文子串�
 4. 仅对当前页返回的 20–50 条结果，在 `core` 层对 `title_text / tags_text / note_text / url_text / meta_text / ai_summary_text` 逐字段定位精确字符区间，返回结构化高亮证据：
    ```json
    "matches": [
-     { "field": "tags", "snippet": "tech/soft-router (软路由)" },
+     { "field": "tag_alias", "snippet": "tech/soft-router (软路由)" },
      { "field": "readme", "snippet": "...一键部署 OpenWrt 旁路由网关..." }
    ]
    ```
@@ -526,17 +525,16 @@ folders:
       - id: new:ai-agents
         name: AI Agents
 
-# 双语标签表（支持就地编辑中英文名、别名、升格 formal）
+# 标签表（单一主名 + 别名数组；支持同标签 name <-> alias 原子互换、编辑别名与升格 formal）
 tags:
   - id: tag_01J111...
-    name_en: tech/soft-router
-    name_zh: 软路由
-    aliases: [openwrt, 旁路由]
+    name: tech/soft-router
+    aliases: [软路由, openwrt, 旁路由]
     status: formal
     description: 软路由、家庭网关与代理配置
   - id: new:format-tutorial
-    name_en: format/tutorial
-    name_zh: 教程
+    name: format/tutorial
+    aliases: [教程]
     status: formal
 
 # 显式标签合并（自动迁移全部关联条目并级联更新 SmartList 内部 ID）
@@ -559,7 +557,7 @@ items:
 
 **服务端强不变式（Plan 校验必查）**：
 1. 文件夹树无环、同级不重名；删除非空文件夹时，必须同时在 `items` 中移走条目或显式指定回退至 Inbox，否则校验报错拒绝。
-2. 标签嵌套深度 ≤ 2、`name_en` 全局唯一（不区分大小写）、所有引用 ID 或 `new:` 键均存在。
+2. 标签嵌套深度 ≤ 2、`name` 与全部 `aliases` 全局唯一（不区分大小写、单条别名 1–128 字符，允许同标签内 `name ↔ alias` 原子互换）、所有引用 ID 或 `new:` 键均存在。
 3. YAML 协议**不包含 `note` 与 `delete` 字段**——结构重构在语法层面就不可能误删条目或覆盖个人笔记。
 4. `base_version` 必须匹配当前 `structure_version`（若期间有手工编辑，拒绝盲应用并提示重新拉取最新结构）。
 
@@ -592,7 +590,7 @@ REST 路由由 **Chi + Huma v2** 自动生成 `openapi/openapi.json`（OpenAPI 3
 | | `POST /items/check-url`、`GET /items/canonical-keys` | URL 规范化与判重预检；M2 扩展本地哈希同步 |
 | | `GET /thumbnails/{item_id}` | 鉴权返回本地 WebP 封面（带 `ETag`） |
 | **文件夹** | `GET /folders`、`POST /folders`、`PATCH /folders/{id}`、`DELETE /folders/{id}`、`POST /folders/{id}/merge` | 树查询（含计数）、CRUD 与合并 |
-| **双语标签** | `GET /tags`、`POST /tags`、`PATCH /tags/{id}`、`DELETE /tags/{id}`、`POST /tags/{id}/merge` | 双语/别名检索、草稿统计提醒、合并与 SmartList ID 级联 |
+| **标签与别名** | `GET /tags`、`POST /tags`、`PATCH /tags/{id}`、`DELETE /tags/{id}`、`POST /tags/{id}/merge` | `GET /tags?q=...` 返回 `matched_by`（`name\|alias`）与 `matched_aliases`；`PATCH` 支持改名（`keep_old_name_as_alias`）、全量/增量（`add_aliases`/`remove_aliases`）别名编辑、原子 `promote_alias`、大小写就地调整与 `409` 冲突提示；支持合并与 SmartList ID 级联 |
 | **Agent 重构** | `GET / PUT /guide` | 读写个人整理规则 Markdown |
 | | `GET /export/digest`、`GET /export/structure` | 导出 NDJSON 全库紧凑摘要与当前 `structure.yaml` |
 | | `POST /plans`、`GET /plans`、`GET /plans/{id}`、`POST /plans/{id}/apply`、`POST /plans/{id}/discard` | 提交 YAML 生成 Dry-run 计划、查看 `/plans/:id` 预览数据、原子应用（自动快照）或放弃 |
@@ -670,7 +668,7 @@ markhub.example.com {
 - **视觉气质**：克制、高信息密度、精致耐看（对标 Linear / Raycast / Craft）——中性低饱和度灰阶基底（支持跟随系统的浅色 / 深色模式）、清晰的中文 + 等宽数字排版、克制的 1px 细边框与恰当留白、零浮夸渐变与花哨动效。
 - **M1 核心视图**：
   1. **极简登录页**（可选 TOTP 二步验证码输入）；
-  2. **主工作台**（左侧栏：Inbox、带计数提醒的草稿标签、嵌套文件夹树、回收站、待审计划；主区：支持列表/视频卡片/仓库表格切换，顶部 `⌘K` 搜索与命中字段高亮，右侧抽屉编辑标题/双语标签/Markdown `note`）；
+  2. **主工作台**（左侧栏：Inbox、带计数提醒的草稿标签、嵌套文件夹树、回收站、待审计划；主区：支持列表/视频卡片/仓库表格切换，顶部 `⌘K` 搜索与命中字段高亮，右侧抽屉编辑标题/标签/Markdown `note`）；
   3. **待审计划预览页（`/plans/:id`）**：一句话意图与统计数字、左右文件夹树对比、标签升格/合并表、按「原文件夹 → 新文件夹」分组的搬迁抽样明细、一键确认执行或放弃；
   4. **结构快照页**：历史快照时间线、与当前结构差异统计、一键恢复结构；
   5. **导入与设置页**：Raindrop / GitHub / B 站 JSON 导入面板（带实时进度与墓碑列表）、API Token 管理、2FA、出站代理、坚果云 WebDAV 定时备份配置与一键全量导出/恢复。

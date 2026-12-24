@@ -4,8 +4,6 @@ import type {
   ItemKind,
   SearchMatchDTO,
   SmartListTreeNodeDTO,
-  TagDTO,
-  TagDisplayMode,
 } from "./types";
 
 export const PLATFORM_LABELS: Record<string, string> = {
@@ -45,20 +43,6 @@ export function platformLabel(platform: string): string {
 
 export function kindLabel(kind: ItemKind): string {
   return KIND_LABELS[kind] ?? kind;
-}
-
-export function tagPrimaryName(tag: Pick<TagDTO, "name_en" | "name_zh">, mode: TagDisplayMode): string {
-  if (mode === "zh" && tag.name_zh.trim()) {
-    return tag.name_zh.trim();
-  }
-  return tag.name_en;
-}
-
-export function tagSecondaryName(tag: Pick<TagDTO, "name_en" | "name_zh">, mode: TagDisplayMode): string {
-  if (mode === "zh") {
-    return tag.name_zh.trim() && tag.name_zh.trim() !== tag.name_en ? tag.name_en : "";
-  }
-  return tag.name_zh.trim() && tag.name_zh.trim() !== tag.name_en ? tag.name_zh.trim() : "";
 }
 
 export function formatRelativeDate(iso?: string | null): string {

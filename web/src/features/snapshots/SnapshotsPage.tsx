@@ -126,7 +126,7 @@ export function SnapshotsPage({
             </h1>
           </div>
           <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-            每次结构重构前自动保存文件夹树、双语标签与条目归属快照；回滚绝不影响个人笔记或新增条目内容。
+            每次结构重构前自动保存文件夹树、标签与条目归属快照；回滚绝不影响个人笔记或新增条目内容。
           </p>
         </div>
 

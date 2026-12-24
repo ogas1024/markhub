@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
+	"unicode/utf8"
 
 	"github.com/ogas1024/markhub/internal/domain"
 	"github.com/ogas1024/markhub/internal/urlnorm"
@@ -395,7 +395,7 @@ func isFolderDescendant(byID map[string]domain.Folder, ancestorID, candidateID s
 	return false
 }
 
-// ---------- Bilingual Tags ----------
+// ---------- Tags ----------
 
 type ListTagsInput struct {
 	Query  string
@@ -404,22 +404,24 @@ type ListTagsInput struct {
 
 type CreateTagInput struct {
 	ParentID    *string
-	NameEN      string
-	NameZH      string
+	Name        string
 	Aliases     []string
 	Status      domain.TagStatus
 	Description string
 }
 
 type UpdateTagInput struct {
-	ParentIDSet bool
-	ParentID    *string
-	NameEN      *string
-	NameZH      *string
-	Aliases     []string
-	AliasesSet  bool
-	Status      *domain.TagStatus
-	Description *string
+	ParentIDSet        bool
+	ParentID           *string
+	Name               *string
+	KeepOldNameAsAlias bool
+	Aliases            []string
+	AliasesSet         bool
+	AddAliases         []string
+	RemoveAliases      []string
+	PromoteAlias       *string
+	Status             *domain.TagStatus
+	Description        *string
 }
 
 type MergeTagInput struct {
@@ -471,11 +473,12 @@ func (l *Library) ListTags(ctx context.Context, principal domain.Principal, in L
 			continue
 		}
 
-		matchedBy, tier, quality, ok := matchBilingualTag(t, query)
+		matchedBy, matchedAliases, tier, quality, ok := matchTag(t, query)
 		if !ok {
 			continue
 		}
 		summary.MatchedBy = matchedBy
+		summary.MatchedAliases = matchedAliases
 		scored = append(scored, scoredTag{
 			summary: summary,
 			tier:    tier,
@@ -497,7 +500,7 @@ func (l *Library) ListTags(ctx context.Context, principal domain.Principal, in L
 				}
 				return 1
 			}
-			return strings.Compare(strings.ToLower(a.summary.NameEN), strings.ToLower(b.summary.NameEN))
+			return strings.Compare(strings.ToLower(a.summary.Name), strings.ToLower(b.summary.Name))
 		})
 	}
 
@@ -523,17 +526,9 @@ func (l *Library) CreateTag(ctx context.Context, principal domain.Principal, in 
 		return domain.Tag{}, fmt.Errorf("%w: invalid tag status %q", domain.ErrInvalidInput, status)
 	}
 
-	nameEN := strings.TrimSpace(in.NameEN)
-	nameZH := strings.TrimSpace(in.NameZH)
-	if nameEN == "" {
-		if status == domain.TagStatusDraft && nameZH != "" {
-			nameEN = nameZH
-		} else {
-			return domain.Tag{}, fmt.Errorf("%w: name_en is required", domain.ErrInvalidInput)
-		}
-	}
-	if len(nameEN) > 128 || len(nameZH) > 128 {
-		return domain.Tag{}, fmt.Errorf("%w: tag name exceeds 128 characters", domain.ErrInvalidInput)
+	name := strings.TrimSpace(in.Name)
+	if name == "" || utf8.RuneCountInString(name) > 128 {
+		return domain.Tag{}, fmt.Errorf("%w: tag name must be 1..128 characters", domain.ErrInvalidInput)
 	}
 
 	parentID := trimOptionalString(in.ParentID)
@@ -547,13 +542,15 @@ func (l *Library) CreateTag(ctx context.Context, principal domain.Principal, in 
 		}
 	}
 
-	aliases := normalizeAliases(in.Aliases, nameEN)
+	aliases, err := validateAndNormalizeAliases(in.Aliases, name)
+	if err != nil {
+		return domain.Tag{}, err
+	}
 	now := l.now()
 	tag := domain.Tag{
 		ID:          domain.NewID("tag"),
 		ParentID:    parentID,
-		NameEN:      nameEN,
-		NameZH:      nameZH,
+		Name:        name,
 		Aliases:     aliases,
 		Status:      status,
 		Description: strings.TrimSpace(in.Description),
@@ -570,6 +567,13 @@ func (l *Library) UpdateTag(ctx context.Context, principal domain.Principal, tag
 	if !principal.CanWrite() {
 		return domain.Tag{}, domain.ErrForbidden
 	}
+	if in.AliasesSet && (len(in.AddAliases) > 0 || len(in.RemoveAliases) > 0) {
+		return domain.Tag{}, fmt.Errorf("%w: aliases cannot be combined with add_aliases or remove_aliases", domain.ErrInvalidInput)
+	}
+	if in.PromoteAlias != nil && (in.Name != nil || in.KeepOldNameAsAlias || in.AliasesSet || len(in.AddAliases) > 0 || len(in.RemoveAliases) > 0) {
+		return domain.Tag{}, fmt.Errorf("%w: promote_alias cannot be combined with name, keep_old_name_as_alias, aliases, add_aliases, or remove_aliases", domain.ErrInvalidInput)
+	}
+
 	tag, err := l.store.GetTagByID(ctx, strings.TrimSpace(tagID))
 	if err != nil {
 		return domain.Tag{}, err
@@ -581,28 +585,120 @@ func (l *Library) UpdateTag(ctx context.Context, principal domain.Principal, tag
 		}
 		tag.Status = *in.Status
 	}
-	if in.NameEN != nil {
-		nameEN := strings.TrimSpace(*in.NameEN)
-		if nameEN == "" || len(nameEN) > 128 {
-			return domain.Tag{}, fmt.Errorf("%w: name_en must be 1..128 characters", domain.ErrInvalidInput)
-		}
-		tag.NameEN = nameEN
-	}
-	if in.NameZH != nil {
-		nameZH := strings.TrimSpace(*in.NameZH)
-		if len(nameZH) > 128 {
-			return domain.Tag{}, fmt.Errorf("%w: name_zh exceeds 128 characters", domain.ErrInvalidInput)
-		}
-		tag.NameZH = nameZH
-	}
 	if in.Description != nil {
 		tag.Description = strings.TrimSpace(*in.Description)
 	}
-	if in.AliasesSet {
-		tag.Aliases = normalizeAliases(in.Aliases, tag.NameEN)
+
+	if in.PromoteAlias != nil {
+		target := strings.TrimSpace(*in.PromoteAlias)
+		if target == "" || utf8.RuneCountInString(target) > 128 {
+			return domain.Tag{}, fmt.Errorf("%w: promote_alias must be 1..128 characters", domain.ErrInvalidInput)
+		}
+		matchIdx := -1
+		for i, a := range tag.Aliases {
+			if strings.EqualFold(a, target) {
+				matchIdx = i
+				break
+			}
+		}
+		if matchIdx < 0 {
+			return domain.Tag{}, fmt.Errorf("%w: alias %q does not exist on tag %q", domain.ErrInvalidInput, target, tag.Name)
+		}
+		oldName := tag.Name
+		promotedName := tag.Aliases[matchIdx]
+		nextAliases := make([]string, 0, len(tag.Aliases))
+		if !strings.EqualFold(oldName, promotedName) {
+			nextAliases = append(nextAliases, oldName)
+		}
+		for i, a := range tag.Aliases {
+			if i == matchIdx {
+				continue
+			}
+			if strings.EqualFold(a, promotedName) || strings.EqualFold(a, oldName) {
+				continue
+			}
+			nextAliases = append(nextAliases, a)
+		}
+		tag.Name = promotedName
+		tag.Aliases = nextAliases
 	} else {
-		// Re-normalize in case NameEN changed to match one of its own old aliases.
-		tag.Aliases = normalizeAliases(tag.Aliases, tag.NameEN)
+		oldName := tag.Name
+		if in.Name != nil {
+			name := strings.TrimSpace(*in.Name)
+			if name == "" || utf8.RuneCountInString(name) > 128 {
+				return domain.Tag{}, fmt.Errorf("%w: tag name must be 1..128 characters", domain.ErrInvalidInput)
+			}
+			tag.Name = name
+		}
+
+		switch {
+		case in.AliasesSet:
+			cleaned, err := validateAndNormalizeAliases(in.Aliases, tag.Name)
+			if err != nil {
+				return domain.Tag{}, err
+			}
+			tag.Aliases = cleaned
+
+		case len(in.AddAliases) > 0 || len(in.RemoveAliases) > 0:
+			removeSet := make(map[string]struct{}, len(in.RemoveAliases))
+			for _, raw := range in.RemoveAliases {
+				r := strings.TrimSpace(raw)
+				if r == "" {
+					continue
+				}
+				removeSet[strings.ToLower(r)] = struct{}{}
+			}
+			cur := make([]string, 0, len(tag.Aliases)+len(in.AddAliases))
+			indexByNorm := make(map[string]int, len(tag.Aliases)+len(in.AddAliases))
+			selfNorm := strings.ToLower(strings.TrimSpace(tag.Name))
+			for _, existing := range tag.Aliases {
+				a := strings.TrimSpace(existing)
+				if a == "" {
+					continue
+				}
+				norm := strings.ToLower(a)
+				if norm == selfNorm {
+					continue
+				}
+				if _, drop := removeSet[norm]; drop {
+					continue
+				}
+				if _, dup := indexByNorm[norm]; dup {
+					continue
+				}
+				indexByNorm[norm] = len(cur)
+				cur = append(cur, a)
+			}
+			for _, raw := range in.AddAliases {
+				a := strings.TrimSpace(raw)
+				if a == "" || utf8.RuneCountInString(a) > 128 {
+					return domain.Tag{}, fmt.Errorf("%w: each alias must be 1..128 characters", domain.ErrInvalidInput)
+				}
+				norm := strings.ToLower(a)
+				if norm == selfNorm {
+					continue
+				}
+				if idx, exists := indexByNorm[norm]; exists {
+					// Support case-only updates on existing aliases cleanly.
+					cur[idx] = a
+					continue
+				}
+				indexByNorm[norm] = len(cur)
+				cur = append(cur, a)
+			}
+			tag.Aliases = cur
+
+		default:
+			// Re-normalize in case Name changed to match one of its own old aliases.
+			tag.Aliases = normalizeAliases(tag.Aliases, tag.Name)
+		}
+
+		if in.KeepOldNameAsAlias && in.Name != nil && !strings.EqualFold(oldName, tag.Name) {
+			withOld := make([]string, 0, len(tag.Aliases)+1)
+			withOld = append(withOld, oldName)
+			withOld = append(withOld, tag.Aliases...)
+			tag.Aliases = normalizeAliases(withOld, tag.Name)
+		}
 	}
 
 	if in.ParentIDSet {
@@ -671,14 +767,11 @@ func (l *Library) MergeTag(ctx context.Context, principal domain.Principal, sour
 		reparentTo = &target.ID
 	}
 
-	candidates := make([]string, 0, len(target.Aliases)+len(source.Aliases)+2)
+	candidates := make([]string, 0, len(target.Aliases)+len(source.Aliases)+1)
 	candidates = append(candidates, target.Aliases...)
 	candidates = append(candidates, source.Aliases...)
 	if in.AddAsAlias {
-		candidates = append(candidates, source.NameEN)
-		if source.NameZH != "" && !strings.EqualFold(source.NameZH, target.NameZH) {
-			candidates = append(candidates, source.NameZH)
-		}
+		candidates = append(candidates, source.Name)
 	}
 
 	return l.store.MergeTag(ctx, sourceID, targetID, candidates, reparentTo, l.now())
@@ -704,47 +797,54 @@ func computeDraftStats(tags []domain.Tag, now time.Time, countAlert int64, overd
 	return stats
 }
 
-// matchBilingualTag implements F-TAG-2 autocomplete priority:
-// formal (direct bilingual name) -> aliases -> draft.
-func matchBilingualTag(t domain.Tag, lowerQuery string) (matchedBy string, tier int, quality int, ok bool) {
-	en := strings.ToLower(t.NameEN)
-	zh := strings.ToLower(t.NameZH)
+// matchTag implements F-TAG-2 autocomplete priority:
+// formal (primary name) -> formal (aliases) -> draft (aliases) -> draft (primary name).
+func matchTag(t domain.Tag, lowerQuery string) (matchedBy string, matchedAliases []string, tier int, quality int, ok bool) {
+	nameQuality, nameHit := matchQuality(strings.ToLower(t.Name), lowerQuery)
 
-	bestDirectField := ""
-	bestDirectQuality := 99
-	if q, hit := matchQuality(en, lowerQuery); hit && q < bestDirectQuality {
-		bestDirectQuality = q
-		bestDirectField = "name_en"
+	type aliasHit struct {
+		alias   string
+		quality int
+		index   int
 	}
-	if zh != "" {
-		if q, hit := matchQuality(zh, lowerQuery); hit && q < bestDirectQuality {
-			bestDirectQuality = q
-			bestDirectField = "name_zh"
+	var aliasHits []aliasHit
+	for idx, a := range t.Aliases {
+		if q, hit := matchQuality(strings.ToLower(a), lowerQuery); hit {
+			aliasHits = append(aliasHits, aliasHit{alias: a, quality: q, index: idx})
+		}
+	}
+	slices.SortFunc(aliasHits, func(a, b aliasHit) int {
+		if a.quality != b.quality {
+			return a.quality - b.quality
+		}
+		return a.index - b.index
+	})
+	if len(aliasHits) > 0 {
+		matchedAliases = make([]string, len(aliasHits))
+		for i, ah := range aliasHits {
+			matchedAliases[i] = ah.alias
 		}
 	}
 
 	bestAliasQuality := 99
-	for _, a := range t.Aliases {
-		if q, hit := matchQuality(strings.ToLower(a), lowerQuery); hit && q < bestAliasQuality {
-			bestAliasQuality = q
-		}
+	if len(aliasHits) > 0 {
+		bestAliasQuality = aliasHits[0].quality
 	}
 
-	if bestDirectField == "" && bestAliasQuality == 99 {
-		return "", 0, 0, false
+	if !nameHit && bestAliasQuality == 99 {
+		return "", nil, 0, 0, false
 	}
 
 	if t.Status == domain.TagStatusFormal {
-		if bestDirectField != "" {
-			return bestDirectField, 0, bestDirectQuality, true
+		if nameHit {
+			return "name", matchedAliases, 0, nameQuality, true
 		}
-		return "alias", 1, bestAliasQuality, true
+		return "alias", matchedAliases, 1, bestAliasQuality, true
 	}
-	// Draft tags: alias match sits ahead of draft direct match per formal -> aliases -> draft.
-	if bestAliasQuality < 99 && (bestDirectField == "" || bestAliasQuality <= bestDirectQuality) {
-		return "alias", 2, bestAliasQuality, true
+	if bestAliasQuality < 99 && (!nameHit || bestAliasQuality <= nameQuality) {
+		return "alias", matchedAliases, 2, bestAliasQuality, true
 	}
-	return bestDirectField, 3, bestDirectQuality, true
+	return "name", matchedAliases, 3, nameQuality, true
 }
 
 func matchQuality(haystack, needle string) (int, bool) {
@@ -760,8 +860,30 @@ func matchQuality(haystack, needle string) (int, bool) {
 	return 99, false
 }
 
-func normalizeAliases(aliases []string, selfNameEN string) []string {
-	selfNorm := strings.ToLower(strings.TrimSpace(selfNameEN))
+func validateAndNormalizeAliases(aliases []string, selfName string) ([]string, error) {
+	selfNorm := strings.ToLower(strings.TrimSpace(selfName))
+	seen := make(map[string]struct{}, len(aliases))
+	out := make([]string, 0, len(aliases))
+	for _, raw := range aliases {
+		a := strings.TrimSpace(raw)
+		if a == "" || utf8.RuneCountInString(a) > 128 {
+			return nil, fmt.Errorf("%w: each alias must be 1..128 characters", domain.ErrInvalidInput)
+		}
+		norm := strings.ToLower(a)
+		if norm == selfNorm {
+			continue
+		}
+		if _, dup := seen[norm]; dup {
+			continue
+		}
+		seen[norm] = struct{}{}
+		out = append(out, a)
+	}
+	return out, nil
+}
+
+func normalizeAliases(aliases []string, selfName string) []string {
+	selfNorm := strings.ToLower(strings.TrimSpace(selfName))
 	seen := make(map[string]struct{}, len(aliases))
 	out := make([]string, 0, len(aliases))
 	for _, raw := range aliases {
@@ -1487,14 +1609,11 @@ func (l *Library) resolveOrCreateTags(ctx context.Context, tagIDs []string, tagN
 		now := l.now()
 		draft := domain.Tag{
 			ID:        domain.NewID("tag"),
-			NameEN:    name,
+			Name:      name,
 			Aliases:   []string{},
 			Status:    domain.TagStatusDraft,
 			CreatedAt: now,
 			UpdatedAt: now,
-		}
-		if containsCJK(name) {
-			draft.NameZH = name
 		}
 		if err := l.store.CreateTag(ctx, draft); err != nil {
 			// Handle rare concurrent draft creation gracefully.
@@ -1543,15 +1662,6 @@ func dedupeStrings(in []string) []string {
 func isJSONObject(raw string) bool {
 	var m map[string]any
 	return json.Unmarshal([]byte(raw), &m) == nil && m != nil
-}
-
-func containsCJK(s string) bool {
-	for _, r := range s {
-		if unicode.Is(unicode.Han, r) {
-			return true
-		}
-	}
-	return false
 }
 
 func fallbackTitleFromURL(normalizedURL string) string {

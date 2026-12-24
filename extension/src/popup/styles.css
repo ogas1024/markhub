@@ -535,6 +535,25 @@ body {
   font-size: 11px;
 }
 
+.mh-alias-hint {
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.mh-mark-primary {
+  border-radius: 2px;
+  padding: 0 1px;
+  background: var(--amber-bg);
+  color: var(--text);
+}
+
+.mh-mark-alias {
+  border-radius: 2px;
+  padding: 0 1px;
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+}
+
 .mh-url-preview {
   font-size: 10.5px;
   color: var(--text-muted);

@@ -316,7 +316,6 @@ export class BackgroundController {
         apiToken: incoming.apiToken.trim(),
         aiRecommendEnabled: Boolean(incoming.aiRecommendEnabled),
         platformIndicatorMode: incoming.platformIndicatorMode,
-        tagDisplayMode: incoming.tagDisplayMode,
         syncIntervalMinutes:
           Number.isFinite(incoming.syncIntervalMinutes) && incoming.syncIntervalMinutes >= 0
             ? Math.round(incoming.syncIntervalMinutes)

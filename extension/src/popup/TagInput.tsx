@@ -1,29 +1,65 @@
-import { useMemo, useState, type KeyboardEvent } from "react";
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Plus } from "lucide-react";
-import { rankTagCandidate, tagPrimaryName } from "../shared/format";
-import type { TagDTO, TagDisplayMode } from "../shared/types";
+import { rankTagCandidate } from "../shared/format";
+import type { TagDTO } from "../shared/types";
 
 export interface SelectedTagChip {
   id?: string;
-  name_en: string;
-  name_zh: string;
+  name: string;
   status: "formal" | "draft";
   aliases: string[];
+}
+
+interface RankedCandidate {
+  tag: TagDTO;
+  tier: number;
+  quality: number;
+  matchedBy: "name" | "alias" | "";
+  matchedAliases: string[];
+}
+
+function highlightSubstring(text: string, query: string, subtle = false): ReactNode {
+  const q = query.trim();
+  if (!q) return text;
+  const lowerText = text.toLowerCase();
+  const lowerQ = q.toLowerCase();
+  const idx = lowerText.indexOf(lowerQ);
+  if (idx < 0) return text;
+
+  const markClass = subtle ? "mh-mark-alias" : "mh-mark-primary";
+  const out: ReactNode[] = [];
+  let cursor = 0;
+  let pos = idx;
+  let key = 0;
+  while (pos >= 0) {
+    if (pos > cursor) {
+      out.push(text.slice(cursor, pos));
+    }
+    out.push(
+      <mark key={key++} className={markClass}>
+        {text.slice(pos, pos + q.length)}
+      </mark>,
+    );
+    cursor = pos + q.length;
+    pos = lowerText.indexOf(lowerQ, cursor);
+  }
+  if (cursor < text.length) {
+    out.push(text.slice(cursor));
+  }
+  return out;
 }
 
 export function TagInput({
   allTags,
   selected,
   onChange,
-  displayMode = "en",
-  placeholder = "搜中/英文或别名，回车建草稿…",
+  placeholder = "搜索标签或别名，回车建草稿…",
   inputId,
   disabled = false,
 }: {
   allTags: TagDTO[];
   selected: SelectedTagChip[];
   onChange: (next: SelectedTagChip[]) => void;
-  displayMode?: TagDisplayMode;
   placeholder?: string;
   inputId?: string;
   disabled?: boolean;
@@ -37,14 +73,14 @@ export function TagInput({
     [selected],
   );
   const selectedNames = useMemo(
-    () => new Set(selected.map((s) => s.name_en.toLowerCase())),
+    () => new Set(selected.map((s) => s.name.toLowerCase())),
     [selected],
   );
 
-  const suggestions = useMemo(() => {
+  const suggestions = useMemo<RankedCandidate[]>(() => {
     const q = query.trim().toLowerCase();
     const available = allTags.filter(
-      (t) => !selectedIds.has(t.id) && !selectedNames.has(t.name_en.toLowerCase()),
+      (t) => !selectedIds.has(t.id) && !selectedNames.has(t.name.toLowerCase()),
     );
     if (!q) {
       return [...available]
@@ -53,10 +89,10 @@ export function TagInput({
           return (b.total_item_count ?? 0) - (a.total_item_count ?? 0);
         })
         .slice(0, 8)
-        .map((tag) => ({ tag, matchedBy: "" }));
+        .map((tag) => ({ tag, tier: 0, quality: 0, matchedBy: "", matchedAliases: [] }));
     }
 
-    const ranked: Array<{ tag: TagDTO; tier: number; quality: number; matchedBy: string }> = [];
+    const ranked: RankedCandidate[] = [];
     for (const tag of available) {
       const hit = rankTagCandidate(tag, q);
       if (hit) ranked.push({ tag, ...hit });
@@ -75,8 +111,7 @@ export function TagInput({
     const lower = trimmedQuery.toLowerCase();
     return allTags.some(
       (t) =>
-        t.name_en.toLowerCase() === lower ||
-        (t.name_zh ?? "").toLowerCase() === lower ||
+        t.name.toLowerCase() === lower ||
         (t.aliases ?? []).some((a) => a.toLowerCase() === lower),
     );
   }, [allTags, trimmedQuery]);
@@ -93,8 +128,7 @@ export function TagInput({
       ...selected,
       {
         id: tag.id,
-        name_en: tag.name_en,
-        name_zh: tag.name_zh ?? "",
+        name: tag.name,
         status: tag.status,
         aliases: tag.aliases ?? [],
       },
@@ -113,8 +147,7 @@ export function TagInput({
     onChange([
       ...selected,
       {
-        name_en: clean,
-        name_zh: "",
+        name: clean,
         status: "draft",
         aliases: [],
       },
@@ -165,21 +198,21 @@ export function TagInput({
     <div className="mh-tag-box">
       <div className="mh-tag-input-wrap">
         {selected.map((chip, idx) => {
-          const primary = tagPrimaryName(chip, displayMode);
-          const tooltip = chip.name_zh && chip.name_zh !== primary
-            ? `${chip.name_en} · ${chip.name_zh}`
-            : chip.name_en;
+          const tooltip =
+            chip.aliases && chip.aliases.length > 0
+              ? `${chip.name} · 别名: ${chip.aliases.join(", ")}`
+              : chip.name;
           return (
             <span
-              key={chip.id ?? `${chip.name_en}-${idx}`}
+              key={chip.id ?? `${chip.name}-${idx}`}
               title={tooltip}
               className={`mh-tag-chip mh-mono ${chip.status === "draft" ? "is-draft" : ""}`}
             >
-              <span>#{primary}</span>
+              <span>#{chip.name}</span>
               {!disabled && (
                 <button
                   type="button"
-                  aria-label={`移除标签 ${primary}`}
+                  aria-label={`移除标签 ${chip.name}`}
                   className="mh-tag-remove"
                   onClick={() => onChange(selected.filter((_, i) => i !== idx))}
                 >
@@ -210,17 +243,9 @@ export function TagInput({
 
       {!disabled && open && totalOptions > 0 && (
         <div role="listbox" className="mh-dropdown">
-          {suggestions.map(({ tag, matchedBy }, idx) => {
+          {suggestions.map(({ tag, matchedBy, matchedAliases }, idx) => {
             const active = idx === activeIndex;
-            const primary = tagPrimaryName(tag, displayMode);
-            const secondary =
-              displayMode === "en"
-                ? tag.name_zh && tag.name_zh !== tag.name_en
-                  ? tag.name_zh
-                  : ""
-                : tag.name_en !== primary
-                  ? tag.name_en
-                  : "";
+            const showAliasHint = matchedBy === "alias" && matchedAliases.length > 0;
             return (
               <button
                 key={tag.id}
@@ -234,13 +259,17 @@ export function TagInput({
                 onMouseEnter={() => setActiveIndex(idx)}
                 className={`mh-dropdown-item ${active ? "is-active" : ""}`}
               >
-                <div style={{ minWidth: 0 }}>
-                  <div className="mh-row" style={{ gap: 6 }}>
-                    <span className="mh-mono mh-truncate">{primary}</span>
-                    {secondary && <span className="mh-muted mh-truncate">{secondary}</span>}
-                  </div>
-                  {matchedBy === "alias" && tag.aliases.length > 0 && (
-                    <div className="mh-muted mh-truncate">别名：{tag.aliases.join(", ")}</div>
+                <div className="mh-row" style={{ minWidth: 0, gap: 5 }}>
+                  <span className="mh-mono mh-truncate">
+                    #
+                    {matchedBy === "name" && trimmedQuery
+                      ? highlightSubstring(tag.name, trimmedQuery, false)
+                      : tag.name}
+                  </span>
+                  {showAliasHint && (
+                    <span className="mh-alias-hint mh-truncate">
+                      ({highlightSubstring(matchedAliases[0], trimmedQuery, true)})
+                    </span>
                   )}
                 </div>
                 <span className="mh-pill">

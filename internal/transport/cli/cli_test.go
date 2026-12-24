@@ -260,7 +260,7 @@ folders:
     name: 待整理
 tags:
   - id: %s
-    name_en: raw-router
+    name: raw-router
     status: draft
 items:
   %s:
@@ -283,9 +283,8 @@ folders:
         name: 家庭网络
 tags:
   - id: %s
-    name_en: tech/soft-router
-    name_zh: 软路由
-    aliases: [openwrt, raw-router]
+    name: tech/soft-router
+    aliases: [软路由, openwrt, raw-router]
     status: formal
 item_mode: partial
 items:
@@ -393,7 +392,7 @@ items:
 	if itemAfter.FolderID == nil || *itemAfter.FolderID != env.folder.ID || itemAfter.FolderName != "待整理" {
 		t.Fatalf("expected folder rolled back to 待整理, got %+v", itemAfter)
 	}
-	if len(itemAfter.Tags) != 1 || itemAfter.Tags[0].NameEN != "raw-router" || itemAfter.Tags[0].Status != domain.TagStatusDraft {
+	if len(itemAfter.Tags) != 1 || itemAfter.Tags[0].Name != "raw-router" || itemAfter.Tags[0].Status != domain.TagStatusDraft {
 		t.Fatalf("expected tag rolled back to draft raw-router, got %+v", itemAfter.Tags)
 	}
 	if itemAfter.Note != postRefactorNote {
@@ -425,7 +424,7 @@ items:
 			_, _ = fmt.Sscanf(line, "base_version: %d", &curVer)
 		}
 	}
-	discardYAML := fmt.Sprintf("schema_version: 1\nbase_version: %d\nintent: \"temp plan to discard\"\nfolders:\n  - id: %s\n    name: 待整理\ntags:\n  - id: %s\n    name_en: raw-router\n    status: draft\n", curVer, env.folder.ID, env.tagID)
+	discardYAML := fmt.Sprintf("schema_version: 1\nbase_version: %d\nintent: \"temp plan to discard\"\nfolders:\n  - id: %s\n    name: 待整理\ntags:\n  - id: %s\n    name: raw-router\n    status: draft\n", curVer, env.folder.ID, env.tagID)
 	propJSON, _, err := runCLI(t, env.server.URL, env.rwToken, discardYAML, "plan", "apply", "-", "--json")
 	if err != nil {
 		t.Fatalf("plan apply --json: %v", err)

@@ -201,20 +201,19 @@ func TestA05BilingualTagsHierarchyRollupDraftStatsAndMerge(t *testing.T) {
 	})
 	admin := webSessionPrincipal()
 
-	// Create 2-level formal taxonomy: tech -> tech/soft-router (软路由, aliases: openwrt, 旁路由).
+	// Create 2-level formal taxonomy: tech -> tech/soft-router (aliases: 软路由, openwrt, 旁路由).
 	techTag, err := lib.CreateTag(ctx, admin, core.CreateTagInput{
-		NameEN: "tech",
-		NameZH: "技术",
-		Status: domain.TagStatusFormal,
+		Name:    "tech",
+		Aliases: []string{"技术"},
+		Status:  domain.TagStatusFormal,
 	})
 	if err != nil {
 		t.Fatalf("create parent formal tag: %v", err)
 	}
 	routerTag, err := lib.CreateTag(ctx, admin, core.CreateTagInput{
 		ParentID:    &techTag.ID,
-		NameEN:      "tech/soft-router",
-		NameZH:      "软路由",
-		Aliases:     []string{"openwrt", "旁路由"},
+		Name:        "tech/soft-router",
+		Aliases:     []string{"软路由", "openwrt", "旁路由"},
 		Status:      domain.TagStatusFormal,
 		Description: "软路由与家庭网关",
 	})
@@ -225,28 +224,28 @@ func TestA05BilingualTagsHierarchyRollupDraftStatsAndMerge(t *testing.T) {
 	// Depth > 2 must be rejected.
 	if _, err := lib.CreateTag(ctx, admin, core.CreateTagInput{
 		ParentID: &routerTag.ID,
-		NameEN:   "tech/soft-router/mihomo",
+		Name:     "tech/soft-router/mihomo",
 		Status:   domain.TagStatusFormal,
 	}); !errors.Is(err, domain.ErrInvalidInput) {
 		t.Fatalf("expected ErrInvalidInput for depth-3 tag, got %v", err)
 	}
 
-	// Alias uniqueness enforced across tags.
+	// Alias uniqueness enforced across tags, identifying colliding tag name.
 	if _, err := lib.CreateTag(ctx, admin, core.CreateTagInput{
-		NameEN:  "network/gateway",
+		Name:    "network/gateway",
 		Aliases: []string{"OpenWrt"},
 		Status:  domain.TagStatusFormal,
-	}); !errors.Is(err, domain.ErrConflict) {
-		t.Fatalf("expected ErrConflict for duplicate tag alias, got %v", err)
+	}); !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "tech/soft-router") {
+		t.Fatalf("expected ErrConflict naming tech/soft-router for duplicate tag alias, got %v", err)
 	}
 
-	// A05: Search by Chinese name "软路由" and alias "openwrt" both hit tech/soft-router.
+	// A05: Search by Chinese alias "软路由" and alias "openwrt" both hit tech/soft-router with matched_aliases.
 	zhSearch, err := lib.ListTags(ctx, admin, core.ListTagsInput{Query: "软路由"})
-	if err != nil || len(zhSearch.Tags) != 1 || zhSearch.Tags[0].ID != routerTag.ID || zhSearch.Tags[0].MatchedBy != "name_zh" {
-		t.Fatalf("Chinese tag search mismatch: res=%+v err=%v", zhSearch, err)
+	if err != nil || len(zhSearch.Tags) != 1 || zhSearch.Tags[0].ID != routerTag.ID || zhSearch.Tags[0].MatchedBy != "alias" || len(zhSearch.Tags[0].MatchedAliases) != 1 || zhSearch.Tags[0].MatchedAliases[0] != "软路由" {
+		t.Fatalf("Chinese alias tag search mismatch: res=%+v err=%v", zhSearch, err)
 	}
 	aliasSearch, err := lib.ListTags(ctx, admin, core.ListTagsInput{Query: "openwrt"})
-	if err != nil || len(aliasSearch.Tags) != 1 || aliasSearch.Tags[0].ID != routerTag.ID || aliasSearch.Tags[0].MatchedBy != "alias" {
+	if err != nil || len(aliasSearch.Tags) != 1 || aliasSearch.Tags[0].ID != routerTag.ID || aliasSearch.Tags[0].MatchedBy != "alias" || len(aliasSearch.Tags[0].MatchedAliases) != 1 || aliasSearch.Tags[0].MatchedAliases[0] != "openwrt" {
 		t.Fatalf("alias tag search mismatch: res=%+v err=%v", aliasSearch, err)
 	}
 
@@ -504,5 +503,180 @@ func TestReclassifyAllUpdatesItemsAndPreservesExternalID(t *testing.T) {
 	secondReport, err := libNew.ReclassifyAll(ctx, false)
 	if err != nil || secondReport.Updated != 0 || secondReport.Unchanged != 2 {
 		t.Fatalf("expected idempotent reclassify, got %+v err=%v", secondReport, err)
+	}
+}
+
+func TestTagSimplifyUpdatePromoteAliasesAndSearch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	lib, _ := newTestLibrary(t, core.LibraryOptions{Normalizer: urlnorm.MustDefault()})
+	rw := rwTokenPrincipal()
+	ro := roTokenPrincipal()
+
+	// Create formal tag + second tag + item attached to formal tag.
+	router, err := lib.CreateTag(ctx, rw, core.CreateTagInput{
+		Name:    "tech/soft-router",
+		Aliases: []string{"软路由", "openwrt", "旁路由"},
+		Status:  domain.TagStatusFormal,
+	})
+	if err != nil {
+		t.Fatalf("CreateTag router: %v", err)
+	}
+	other, err := lib.CreateTag(ctx, rw, core.CreateTagInput{
+		Name:    "lang/ai",
+		Aliases: []string{"llm"},
+		Status:  domain.TagStatusFormal,
+	})
+	if err != nil {
+		t.Fatalf("CreateTag other: %v", err)
+	}
+	itemRes, err := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL:    "https://example.com/router-guide",
+		Title:  "Router Guide",
+		TagIDs: []string{router.ID},
+	})
+	if err != nil {
+		t.Fatalf("CreateItem: %v", err)
+	}
+
+	// 1. Search by primary name vs alias returns matched_by and ordered matched_aliases.
+	nameList, err := lib.ListTags(ctx, ro, core.ListTagsInput{Query: "soft-router"})
+	if err != nil || len(nameList.Tags) != 1 {
+		t.Fatalf("ListTags primary query: got %+v err=%v", nameList.Tags, err)
+	}
+	if nameList.Tags[0].MatchedBy != "name" || len(nameList.Tags[0].MatchedAliases) != 0 {
+		t.Fatalf("expected matched_by=name with no matched_aliases, got %+v", nameList.Tags[0])
+	}
+
+	aliasList, err := lib.ListTags(ctx, ro, core.ListTagsInput{Query: "路由"})
+	if err != nil || len(aliasList.Tags) != 1 {
+		t.Fatalf("ListTags alias query: got %+v err=%v", aliasList.Tags, err)
+	}
+	if aliasList.Tags[0].MatchedBy != "alias" || len(aliasList.Tags[0].MatchedAliases) != 2 {
+		t.Fatalf("expected matched_by=alias with 2 matched_aliases, got %+v", aliasList.Tags[0])
+	}
+
+	// 2. Atomic promote_alias moves alias -> name and old primary -> aliases[0], keeping search in sync!
+	promoteVal := "软路由"
+	promoted, err := lib.UpdateTag(ctx, rw, router.ID, core.UpdateTagInput{
+		PromoteAlias: &promoteVal,
+	})
+	if err != nil {
+		t.Fatalf("UpdateTag PromoteAlias: %v", err)
+	}
+	if promoted.Name != "软路由" || len(promoted.Aliases) != 3 || promoted.Aliases[0] != "tech/soft-router" {
+		t.Fatalf("unexpected promoted tag: %+v", promoted)
+	}
+	// Item must be searchable by both new primary "软路由" and demoted alias "tech/soft-router".
+	if foundNew, err := lib.ListItems(ctx, ro, domain.ItemFilter{Query: "软路由"}); err != nil || len(foundNew.Items) != 1 || foundNew.Items[0].ID != itemRes.Item.ID {
+		t.Fatalf("search by promoted name failed: len=%d err=%v", len(foundNew.Items), err)
+	}
+	if foundOld, err := lib.ListItems(ctx, ro, domain.ItemFilter{Query: "soft-router"}); err != nil || len(foundOld.Items) != 1 || foundOld.Items[0].ID != itemRes.Item.ID {
+		t.Fatalf("search by demoted alias failed: len=%d err=%v", len(foundOld.Items), err)
+	}
+
+	// PromoteAlias combined with Name or unknown alias must fail with ErrInvalidInput.
+	badName := "x"
+	if _, err := lib.UpdateTag(ctx, rw, router.ID, core.UpdateTagInput{
+		PromoteAlias: &promoteVal,
+		Name:         &badName,
+	}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("promote_alias + name: got %v, want ErrInvalidInput", err)
+	}
+	missingAlias := "nonexistent-alias"
+	if _, err := lib.UpdateTag(ctx, rw, router.ID, core.UpdateTagInput{
+		PromoteAlias: &missingAlias,
+	}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("promote_alias missing: got %v, want ErrInvalidInput", err)
+	}
+
+	// 3. Rename with keep_old_name_as_alias=false (default) vs true.
+	rename1 := "家庭软路由"
+	renamedDrop, err := lib.UpdateTag(ctx, rw, router.ID, core.UpdateTagInput{
+		Name: &rename1,
+	})
+	if err != nil {
+		t.Fatalf("rename drop old: %v", err)
+	}
+	if renamedDrop.Name != "家庭软路由" {
+		t.Fatalf("unexpected name: %+v", renamedDrop)
+	}
+	for _, a := range renamedDrop.Aliases {
+		if a == "软路由" {
+			t.Fatalf("expected old name dropped when keep_old_name_as_alias=false, got %v", renamedDrop.Aliases)
+		}
+	}
+
+	rename2 := "路由器"
+	renamedKeep, err := lib.UpdateTag(ctx, rw, router.ID, core.UpdateTagInput{
+		Name:               &rename2,
+		KeepOldNameAsAlias: true,
+	})
+	if err != nil {
+		t.Fatalf("rename keep old: %v", err)
+	}
+	if renamedKeep.Name != "路由器" || len(renamedKeep.Aliases) == 0 || renamedKeep.Aliases[0] != "家庭软路由" {
+		t.Fatalf("expected old name prepended to aliases[0], got %+v", renamedKeep)
+	}
+
+	// 4. Case-only edits on name and aliases succeed without self-collision.
+	upperName := "LANG/AI"
+	caseUpdated, err := lib.UpdateTag(ctx, rw, other.ID, core.UpdateTagInput{
+		Name:       &upperName,
+		Aliases:    []string{"LLM"},
+		AliasesSet: true,
+	})
+	if err != nil {
+		t.Fatalf("case-only edit failed: %v", err)
+	}
+	if caseUpdated.Name != "LANG/AI" || len(caseUpdated.Aliases) != 1 || caseUpdated.Aliases[0] != "LLM" {
+		t.Fatalf("unexpected case-only edit result: %+v", caseUpdated)
+	}
+
+	// 5. Incremental add_aliases / remove_aliases & mutual exclusivity with aliases.
+	incUpdated, err := lib.UpdateTag(ctx, rw, other.ID, core.UpdateTagInput{
+		AddAliases:    []string{"大模型", "Agent"},
+		RemoveAliases: []string{"llm"}, // case-insensitive remove
+	})
+	if err != nil {
+		t.Fatalf("incremental add/remove aliases: %v", err)
+	}
+	if len(incUpdated.Aliases) != 2 || incUpdated.Aliases[0] != "大模型" || incUpdated.Aliases[1] != "Agent" {
+		t.Fatalf("unexpected incremental aliases: %v", incUpdated.Aliases)
+	}
+	if _, err := lib.UpdateTag(ctx, rw, other.ID, core.UpdateTagInput{
+		Aliases:    []string{"foo"},
+		AliasesSet: true,
+		AddAliases: []string{"bar"},
+	}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("aliases + add_aliases: got %v, want ErrInvalidInput", err)
+	}
+
+	// 6. Per-alias length validation (1..128 runes).
+	tooLong := strings.Repeat("a", 129)
+	if _, err := lib.UpdateTag(ctx, rw, other.ID, core.UpdateTagInput{
+		AddAliases: []string{tooLong},
+	}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("129-char alias: got %v, want ErrInvalidInput", err)
+	}
+
+	// 7. 4-way collision detection names colliding tag in ErrConflict message.
+	// 7a. name vs other's name
+	dupName := "路由器"
+	if _, err := lib.UpdateTag(ctx, rw, other.ID, core.UpdateTagInput{Name: &dupName}); !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "路由器") {
+		t.Fatalf("name vs name collision: got %v, want ErrConflict mentioning 路由器", err)
+	}
+	// 7b. name vs other's alias
+	dupAliasAsName := "openwrt"
+	if _, err := lib.UpdateTag(ctx, rw, other.ID, core.UpdateTagInput{Name: &dupAliasAsName}); !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "路由器") {
+		t.Fatalf("name vs alias collision: got %v, want ErrConflict mentioning 路由器", err)
+	}
+	// 7c. alias vs other's name
+	if _, err := lib.UpdateTag(ctx, rw, other.ID, core.UpdateTagInput{AddAliases: []string{"路由器"}}); !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "路由器") {
+		t.Fatalf("alias vs name collision: got %v, want ErrConflict mentioning 路由器", err)
+	}
+	// 7d. alias vs other's alias
+	if _, err := lib.UpdateTag(ctx, rw, other.ID, core.UpdateTagInput{AddAliases: []string{"OpenWrt"}}); !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "路由器") {
+		t.Fatalf("alias vs alias collision: got %v, want ErrConflict mentioning 路由器", err)
 	}
 }

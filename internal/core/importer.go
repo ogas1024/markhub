@@ -1295,14 +1295,11 @@ func (im *Importer) resolveImportTags(ctx context.Context, cache map[string]stri
 		now := im.now()
 		draft := domain.Tag{
 			ID:        domain.NewID("tag"),
-			NameEN:    name,
+			Name:      name,
 			Aliases:   []string{},
 			Status:    domain.TagStatusDraft,
 			CreatedAt: now,
 			UpdatedAt: now,
-		}
-		if containsCJK(name) {
-			draft.NameZH = name
 		}
 		if err := im.store.CreateTag(ctx, draft); err != nil {
 			if errors.Is(err, domain.ErrConflict) {

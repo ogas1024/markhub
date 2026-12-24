@@ -122,9 +122,8 @@ describe("BackgroundController zero-telemetry browsing & lifecycle (A11 & A10)",
           tags: [
             {
               id: "tag_1",
-              name_en: "tech/soft-router",
-              name_zh: "软路由",
-              aliases: ["openwrt"],
+              name: "tech/soft-router",
+              aliases: ["软路由", "openwrt"],
               status: "formal",
             },
           ],
@@ -340,5 +339,29 @@ describe("BackgroundController zero-telemetry browsing & lifecycle (A11 & A10)",
     const syncedHit = await controller.checkUrlLocally("https://www.bilibili.com/video/BV1xx411c7mD");
     expect(syncedHit.saved).toBe(true);
     expect(syncedHit.itemId).toBe("itm_bili_synced");
+  });
+
+  it("ignores legacy tagDisplayMode key when loading existing ExtensionSettings", async () => {
+    const area = new MemoryStorageArea();
+    await area.set({
+      "markhub:settings": {
+        serverUrl: "https://markhub.example.com",
+        apiToken: "mh_legacy",
+        aiRecommendEnabled: false,
+        platformIndicatorMode: "saved_only",
+        tagDisplayMode: "zh",
+        syncIntervalMinutes: 15,
+      },
+    });
+    const storage = new ExtensionStorage(area);
+    const loaded = await storage.getSettings();
+    expect(loaded).toEqual({
+      serverUrl: "https://markhub.example.com",
+      apiToken: "mh_legacy",
+      aiRecommendEnabled: false,
+      platformIndicatorMode: "saved_only",
+      syncIntervalMinutes: 15,
+    });
+    expect("tagDisplayMode" in loaded).toBe(false);
   });
 });

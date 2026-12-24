@@ -1,28 +1,20 @@
 import { X } from "lucide-react";
-import { tagPrimaryName, tagSecondaryName } from "../lib/format";
-import type { TagDTO, TagDisplayMode } from "../lib/types";
+import type { TagDTO } from "../lib/types";
 
 export function TagBadge({
   tag,
-  displayMode = "en",
   onClick,
   onRemove,
   compact = false,
 }: {
-  tag: Pick<TagDTO, "id" | "name_en" | "name_zh" | "status" | "aliases">;
-  displayMode?: TagDisplayMode;
+  tag: Pick<TagDTO, "id" | "name" | "status" | "aliases">;
   onClick?: () => void;
   onRemove?: () => void;
   compact?: boolean;
 }) {
-  const primary = tagPrimaryName(tag, displayMode);
-  const secondary = tagSecondaryName(tag, displayMode);
   const isDraft = tag.status === "draft";
   const aliases = tag.aliases && tag.aliases.length > 0 ? ` · 别名: ${tag.aliases.join(", ")}` : "";
-  const titleText = [
-    secondary ? `${primary} (${secondary})` : primary,
-    isDraft ? "草稿标签" : "正式标签",
-  ].join(" · ") + aliases;
+  const titleText = `${tag.name} · ${isDraft ? "草稿标签" : "正式标签"}${aliases}`;
 
   const baseClass = isDraft
     ? "border-dashed border-amber-400/80 bg-amber-50/60 text-amber-900 dark:border-amber-700/80 dark:bg-amber-950/30 dark:text-amber-200"
@@ -44,15 +36,15 @@ export function TagBadge({
           }}
           className="truncate text-left hover:underline"
         >
-          #{primary}
+          #{tag.name}
         </button>
       ) : (
-        <span className="truncate">#{primary}</span>
+        <span className="truncate">#{tag.name}</span>
       )}
       {onRemove && (
         <button
           type="button"
-          aria-label={`移除标签 ${primary}`}
+          aria-label={`移除标签 ${tag.name}`}
           onClick={(e) => {
             e.stopPropagation();
             onRemove();

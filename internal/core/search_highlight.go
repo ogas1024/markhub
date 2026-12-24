@@ -32,7 +32,7 @@ func ComputeSearchMatches(item domain.Item, rawQuery string) []domain.SearchMatc
 		}
 	}
 
-	// 2. Bilingual Tags (name_en / name_zh -> "tags"; alias-only -> "tag_alias")
+	// 2. Tags (primary name -> "tags"; alias-only -> "tag_alias")
 	matches = append(matches, buildTagMatches(item.Tags, terms)...)
 
 	// 3. Personal Note
@@ -75,8 +75,7 @@ func buildTagMatches(tags []domain.Tag, terms [][]rune) []domain.SearchMatch {
 	}
 	var out []domain.SearchMatch
 	for _, t := range tags {
-		directLabel := formatTagLabel(t)
-		directHit := hasAnyTermMatch([]rune(directLabel), terms)
+		directHit := hasAnyTermMatch([]rune(t.Name), terms)
 
 		var matchedAliases []string
 		for _, alias := range t.Aliases {
@@ -86,9 +85,9 @@ func buildTagMatches(tags []domain.Tag, terms [][]rune) []domain.SearchMatch {
 		}
 
 		if directHit {
-			snippet := directLabel
+			snippet := t.Name
 			if len(matchedAliases) > 0 {
-				snippet += " [" + strings.Join(matchedAliases, ", ") + "]"
+				snippet += " (" + strings.Join(matchedAliases, ", ") + ")"
 			}
 			ranges := findAllRuneRanges([]rune(snippet), terms)
 			out = append(out, domain.SearchMatch{
@@ -99,7 +98,7 @@ func buildTagMatches(tags []domain.Tag, terms [][]rune) []domain.SearchMatch {
 			continue
 		}
 		if len(matchedAliases) > 0 {
-			snippet := directLabel + " [" + strings.Join(matchedAliases, ", ") + "]"
+			snippet := t.Name + " (" + strings.Join(matchedAliases, ", ") + ")"
 			ranges := findAllRuneRanges([]rune(snippet), terms)
 			out = append(out, domain.SearchMatch{
 				Field:   "tag_alias",
@@ -109,13 +108,6 @@ func buildTagMatches(tags []domain.Tag, terms [][]rune) []domain.SearchMatch {
 		}
 	}
 	return out
-}
-
-func formatTagLabel(t domain.Tag) string {
-	if t.NameZH != "" && !strings.EqualFold(t.NameZH, t.NameEN) {
-		return t.NameEN + " (" + t.NameZH + ")"
-	}
-	return t.NameEN
 }
 
 func buildTextFieldMatch(field, rawText string, terms [][]rune) (domain.SearchMatch, bool) {

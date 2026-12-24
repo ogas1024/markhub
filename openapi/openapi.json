@@ -347,16 +347,13 @@
           "id": {
             "type": "string"
           },
-          "name_en": {
-            "type": "string"
-          },
-          "name_zh": {
+          "name": {
             "type": "string"
           }
         },
         "required": [
           "id",
-          "name_en"
+          "name"
         ],
         "type": "object"
       },
@@ -607,7 +604,7 @@
             ]
           },
           "set_tags": {
-            "description": "Replace Tags on matched Items (IDs, name_en, name_zh, or aliases). Mutually exclusive with add_tags/remove_tags.",
+            "description": "Replace Tags on matched Items (IDs, primary names, or aliases). Mutually exclusive with add_tags/remove_tags.",
             "items": {
               "type": "string"
             },
@@ -1136,7 +1133,7 @@
             ]
           },
           "tag_names": {
-            "description": "Bilingual tag names or aliases; unknown names zero-friction create Draft Tags.",
+            "description": "Tag names or aliases; unknown names zero-friction create Draft Tags.",
             "items": {
               "type": "string"
             },
@@ -1305,12 +1302,9 @@
             "maxLength": 512,
             "type": "string"
           },
-          "name_en": {
+          "name": {
             "maxLength": 128,
-            "type": "string"
-          },
-          "name_zh": {
-            "maxLength": 128,
+            "minLength": 1,
             "type": "string"
           },
           "parent_id": {
@@ -1324,6 +1318,9 @@
             "type": "string"
           }
         },
+        "required": [
+          "name"
+        ],
         "type": "object"
       },
       "CreateTokenInputBody": {
@@ -1862,10 +1859,15 @@
           "id": {
             "type": "string"
           },
+          "name": {
+            "type": "string"
+          },
           "name_en": {
+            "description": "Deprecated pre-v0.4 field accepted on restore.",
             "type": "string"
           },
           "name_zh": {
+            "description": "Deprecated pre-v0.4 field folded into aliases on restore.",
             "type": "string"
           },
           "parent_id": {
@@ -1885,7 +1887,6 @@
         },
         "required": [
           "id",
-          "name_en",
           "status",
           "created_at",
           "updated_at"
@@ -5295,22 +5296,16 @@
           "into_id": {
             "type": "string"
           },
-          "into_name_en": {
+          "into_name": {
             "type": "string"
           },
-          "name_en": {
-            "type": "string"
-          },
-          "name_zh": {
+          "name": {
             "type": "string"
           },
           "new_status": {
             "type": "string"
           },
-          "old_name_en": {
-            "type": "string"
-          },
-          "old_name_zh": {
+          "old_name": {
             "type": "string"
           },
           "old_status": {
@@ -5320,7 +5315,7 @@
         "required": [
           "action",
           "id",
-          "name_en"
+          "name"
         ],
         "type": "object"
       },
@@ -5359,13 +5354,23 @@
             "format": "int64",
             "type": "integer"
           },
+          "matched_aliases": {
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "matched_by": {
+            "enum": [
+              "name",
+              "alias"
+            ],
             "type": "string"
           },
-          "name_en": {
-            "type": "string"
-          },
-          "name_zh": {
+          "name": {
             "type": "string"
           },
           "parent_id": {
@@ -5389,8 +5394,7 @@
         },
         "required": [
           "id",
-          "name_en",
-          "name_zh",
+          "name",
           "aliases",
           "status",
           "description",
@@ -5653,13 +5657,6 @@
             ],
             "type": "string"
           },
-          "tag_display": {
-            "enum": [
-              "en",
-              "zh"
-            ],
-            "type": "string"
-          },
           "theme": {
             "enum": [
               "system",
@@ -5671,7 +5668,6 @@
         },
         "required": [
           "language",
-          "tag_display",
           "theme"
         ],
         "type": "object"
@@ -5983,7 +5979,18 @@
             "readOnly": true,
             "type": "string"
           },
+          "add_aliases": {
+            "description": "Incrementally add aliases (each 1..128 characters).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "aliases": {
+            "description": "Full alias list replacement preserving order; mutually exclusive with add_aliases/remove_aliases.",
             "items": {
               "type": "string"
             },
@@ -5993,18 +6000,34 @@
             "maxLength": 512,
             "type": "string"
           },
-          "name_en": {
+          "keep_old_name_as_alias": {
+            "description": "When true and name changes, preserves the previous primary name at aliases[0] (default false).",
+            "type": "boolean"
+          },
+          "name": {
             "maxLength": 128,
             "minLength": 1,
-            "type": "string"
-          },
-          "name_zh": {
-            "maxLength": 128,
             "type": "string"
           },
           "parent_id": {
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "promote_alias": {
+            "description": "Atomically promote an existing alias to primary name and move the previous primary name to aliases[0].",
+            "maxLength": 128,
+            "minLength": 1,
+            "type": "string"
+          },
+          "remove_aliases": {
+            "description": "Incrementally remove aliases (case-insensitive).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
               "null"
             ]
           },
@@ -6065,13 +6088,6 @@
               "system",
               "zh-CN",
               "en"
-            ],
-            "type": "string"
-          },
-          "tag_display": {
-            "enum": [
-              "en",
-              "zh"
             ],
             "type": "string"
           },
@@ -7264,7 +7280,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Export current Folders, bilingual Tags, and active Item assignments as structure.yaml",
+        "summary": "Export current Folders, Tags, and active Item assignments as structure.yaml",
         "tags": [
           "Structure"
         ]
@@ -9883,12 +9899,12 @@
         "operationId": "listTags",
         "parameters": [
           {
-            "description": "Bilingual search across name_en, name_zh, and aliases",
+            "description": "Search across primary tag name and aliases",
             "explode": false,
             "in": "query",
             "name": "q",
             "schema": {
-              "description": "Bilingual search across name_en, name_zh, and aliases",
+              "description": "Search across primary tag name and aliases",
               "type": "string"
             }
           },
@@ -9937,7 +9953,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "List or search bilingual Tags (matching name_en, name_zh, and aliases) with Draft Tag reminder stats",
+        "summary": "List or search Tags (matching primary name and aliases) with Draft Tag reminder stats",
         "tags": [
           "Tags"
         ]
@@ -9984,7 +10000,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Create a bilingual Formal or Draft Tag (max depth 2)",
+        "summary": "Create a Formal or Draft Tag (max depth 2)",
         "tags": [
           "Tags"
         ]
@@ -10092,7 +10108,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Update a Tag's bilingual names, aliases, parent, status, or description",
+        "summary": "Update a Tag's primary name, aliases (full, incremental, or promote_alias swap), parent, status, or description",
         "tags": [
           "Tags"
         ]

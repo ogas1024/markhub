@@ -15,7 +15,7 @@ import (
 
 const serverInstructions = `MarkHub personal bookmark library MCP server.
 Recommended structural refactoring loop:
-1. Call get_guide to read personal Folder boundaries and bilingual Tag conventions.
+1. Call get_guide to read personal Folder boundaries and Tag conventions.
 2. Call export_library_digest and/or export_structure_yaml (or list_draft_tags / search_items) to inspect the library.
 3. Submit modified structure.yaml via propose_structure_plan for dry-run validation, diff summary, and Web preview (/plans/:id).
 4. After review/confirmation, call apply_plan (which automatically captures a pre-apply StructureSnapshot).
@@ -67,7 +67,7 @@ func NewServer(lib *core.Library, structure *core.Structure, opts ServerOptions)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{
 		Name:        "get_guide",
 		Title:       "Get Guide",
-		Description: "Read the personal Markdown organization Guide describing Folder boundaries, bilingual Tag conventions, and exceptions.",
+		Description: "Read the personal Markdown organization Guide describing Folder boundaries, Tag conventions, and exceptions.",
 		Annotations: roAnnot("Get Guide"),
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, _ EmptyInput) (*sdkmcp.CallToolResult, GuideOutput, error) {
 		out, err := backend.GetGuide(ctx)
@@ -109,7 +109,7 @@ func NewServer(lib *core.Library, structure *core.Structure, opts ServerOptions)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{
 		Name:        "export_structure_yaml",
 		Title:       "Export Structure YAML",
-		Description: "Export the current declarative structure.yaml (Folders, bilingual Tags, and optional active Item assignments) together with the current structure_version.",
+		Description: "Export the current declarative structure.yaml (Folders, Tags, and optional active Item assignments) together with the current structure_version.",
 		Annotations: roAnnot("Export Structure YAML"),
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, in ExportStructureInput) (*sdkmcp.CallToolResult, ExportStructureOutput, error) {
 		includeItems := true
@@ -127,7 +127,7 @@ func NewServer(lib *core.Library, structure *core.Structure, opts ServerOptions)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{
 		Name:        "search_items",
 		Title:       "Search Items",
-		Description: "Search Items across metadata (titles, URLs, personal Notes, bilingual Tags & aliases, keywords, GitHub README, AI summary) with highlighted match snippets and Folder/Tag/Platform/Kind filters.",
+		Description: "Search Items across metadata (titles, URLs, personal Notes, Tags & aliases, keywords, GitHub README, AI summary) with highlighted match snippets and Folder/Tag/Platform/Kind filters.",
 		Annotations: roAnnot("Search Items"),
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, in SearchItemsInput) (*sdkmcp.CallToolResult, SearchItemsOutput, error) {
 		out, err := backend.SearchItems(ctx, in)
@@ -227,7 +227,7 @@ func NewServer(lib *core.Library, structure *core.Structure, opts ServerOptions)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{
 		Name:        "restore_snapshot",
 		Title:       "Restore Structure Snapshot",
-		Description: "Restore Folders, bilingual Tags, and Item assignments from a StructureSnapshot after saving a pre_rollback snapshot. Never modifies Item Notes or metadata. Requires a read_write API token.",
+		Description: "Restore Folders, Tags, and Item assignments from a StructureSnapshot after saving a pre_rollback snapshot. Never modifies Item Notes or metadata. Requires a read_write API token.",
 		Annotations: rwAnnot("Restore Structure Snapshot", false),
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, in RestoreSnapshotInput) (*sdkmcp.CallToolResult, RestoreSnapshotOutput, error) {
 		if strings.TrimSpace(in.SnapshotID) == "" {

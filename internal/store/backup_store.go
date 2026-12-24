@@ -122,7 +122,16 @@ func (s *Store) ExportFullData(ctx context.Context) (domain.FullExport, error) {
 		if mapErr != nil {
 			return domain.FullExport{}, mapErr
 		}
-		tags = append(tags, domain.ExportTag(t))
+		tags = append(tags, domain.ExportTag{
+			ID:          t.ID,
+			ParentID:    t.ParentID,
+			Name:        t.Name,
+			Aliases:     t.Aliases,
+			Status:      t.Status,
+			Description: t.Description,
+			CreatedAt:   t.CreatedAt,
+			UpdatedAt:   t.UpdatedAt,
+		})
 	}
 
 	itemTagRows, err := q.ListAllItemTags(ctx)
@@ -290,7 +299,7 @@ func (s *Store) RestoreFullData(ctx context.Context, exp domain.FullExport, now 
 			}
 		}
 
-		// 2. Bilingual Tags (roots before children) + tag_aliases lookup table.
+		// 2. Tags (roots before children) + tag_aliases lookup table.
 		for _, t := range exp.Tags {
 			aliasesJSON, err := marshalAliases(t.Aliases)
 			if err != nil {
@@ -299,8 +308,7 @@ func (s *Store) RestoreFullData(ctx context.Context, exp domain.FullExport, now 
 			if err := q.InsertTag(ctx, sqlcgen.InsertTagParams{
 				ID:          t.ID,
 				ParentID:    nullString(t.ParentID),
-				NameEn:      t.NameEN,
-				NameZh:      t.NameZH,
+				Name:        t.Name,
 				AliasesJson: aliasesJSON,
 				Status:      string(t.Status),
 				Description: t.Description,

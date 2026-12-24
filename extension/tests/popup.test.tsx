@@ -53,9 +53,8 @@ function buildBootstrap(overrides: Partial<PopupBootstrapResponse> = {}): PopupB
     tags: [
       {
         id: "tag_sr",
-        name_en: "tech/soft-router",
-        name_zh: "软路由",
-        aliases: ["openwrt"],
+        name: "tech/soft-router",
+        aliases: ["软路由", "openwrt"],
         status: "formal",
         total_item_count: 10,
       },
@@ -88,7 +87,7 @@ describe("Popup UI flows (F-EXT-1, F-EXT-2, F-EXT-4, A10, A11)", () => {
         return {
           available: true,
           folder: { id: "fld_tech", name: "技术", path: "技术", reason: "开源项目" },
-          tags: [{ id: "tag_sr", name_en: "tech/soft-router", name_zh: "软路由" }],
+          tags: [{ id: "tag_sr", name: "tech/soft-router" }],
         };
       }
       if (msg.type === "SAVE_ITEM") {
@@ -141,7 +140,7 @@ describe("Popup UI flows (F-EXT-1, F-EXT-2, F-EXT-4, A10, A11)", () => {
     fireEvent.click(screen.getByText("一键采纳"));
 
     // Type a brand new tag and press Enter to zero-friction create a Draft Tag
-    const tagInput = screen.getByLabelText(/双语标签/);
+    const tagInput = screen.getByLabelText(/虚线为草稿标签/);
     fireEvent.change(tagInput, { target: { value: "自托管书签" } });
     fireEvent.keyDown(tagInput, { key: "Enter" });
     expect(screen.getByText("#自托管书签")).toBeInTheDocument();
@@ -441,5 +440,57 @@ describe("Popup UI flows (F-EXT-1, F-EXT-2, F-EXT-4, A10, A11)", () => {
         triggerSync: true,
       }),
     );
+  });
+
+  it("#52: TagInput shows muted parenthesized alias on alias match, clean primary highlight on name match, and no tagDisplayMode setting", async () => {
+    const sendMessage = vi.fn(async (msg: ExtMessage) => {
+      if (msg.type === "GET_POPUP_BOOTSTRAP") {
+        return buildBootstrap({
+          aiStatus: { enabled: false, configured: false, recommendEnabled: false, checkedAt: null },
+        });
+      }
+      return { ok: true };
+    });
+
+    render(
+      <PopupApp
+        initialTabMeta={{
+          tabId: 18,
+          pageMeta: {
+            url: "https://example.com/openwrt",
+            title: "OpenWrt",
+            description: "",
+            thumbnailUrl: "",
+          },
+        }}
+        sendMessageOverride={sendMessage}
+      />,
+    );
+
+    const tagInput = await screen.findByLabelText(/标签/);
+    fireEvent.focus(tagInput);
+
+    // Alias hit displays #primary + muted parenthesized (软路由) with subtle <mark>
+    fireEvent.change(tagInput, { target: { value: "软路由" } });
+    const aliasMark = await screen.findByText("软路由");
+    expect(aliasMark.tagName.toLowerCase()).toBe("mark");
+    expect(aliasMark).toHaveClass("mh-mark-alias");
+    const aliasOption = aliasMark.closest("button");
+    expect(aliasOption?.textContent).toContain("#tech/soft-router");
+    expect(aliasOption?.textContent).toContain("(软路由)");
+
+    // Primary name hit highlights primary name without rendering alias clutter
+    fireEvent.change(tagInput, { target: { value: "soft-router" } });
+    const primaryMark = await screen.findByText("soft-router");
+    expect(primaryMark.tagName.toLowerCase()).toBe("mark");
+    expect(primaryMark).toHaveClass("mh-mark-primary");
+    const primaryOption = primaryMark.closest("button");
+    expect(primaryOption?.textContent).toContain("#tech/soft-router");
+    expect(primaryOption?.textContent).not.toContain("(软路由)");
+
+    // Settings tab no longer renders tagDisplayMode dropdown
+    fireEvent.click(screen.getByRole("button", { name: /设置/ }));
+    expect(await screen.findByLabelText("服务器地址")).toBeInTheDocument();
+    expect(screen.queryByLabelText(/标签主显示/)).not.toBeInTheDocument();
   });
 });

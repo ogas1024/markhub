@@ -69,7 +69,6 @@ export type StartPageSmartListSectionDataDTO =
 export type StartPageViewOutput = components["schemas"]["StartPageViewOutputBody"];
 
 export type ItemKind = ItemDTO["kind"];
-export type TagDisplayMode = UIPrefsDTO["tag_display"];
 export type ThemePref = UIPrefsDTO["theme"];
 export type ViewMode = "list" | "card" | "table";
 export type SmartListSortBy = SmartListDTO["sort_by"];

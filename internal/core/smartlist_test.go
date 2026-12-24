@@ -57,31 +57,30 @@ func TestSmartListQueryEngineNestingAndPredicates(t *testing.T) {
 		t.Fatalf("create folder 生活: %v", err)
 	}
 
-	// Build 2-level bilingual Tags: tech -> tech/soft-router (软路由 / openwrt), topic/ai (人工智能), status/active, draft-temp.
-	tTech, err := lib.CreateTag(ctx, rw, core.CreateTagInput{NameEN: "tech", NameZH: "技术", Status: domain.TagStatusFormal})
+	// Build 2-level Tags: tech -> tech/soft-router (aliases: 软路由, openwrt, 旁路由), topic/ai (alias: 人工智能), draft-temp.
+	tTech, err := lib.CreateTag(ctx, rw, core.CreateTagInput{Name: "tech", Aliases: []string{"技术"}, Status: domain.TagStatusFormal})
 	if err != nil {
 		t.Fatalf("create parent tag tech: %v", err)
 	}
 	tRouter, err := lib.CreateTag(ctx, rw, core.CreateTagInput{
 		ParentID: &tTech.ID,
-		NameEN:   "tech/soft-router",
-		NameZH:   "软路由",
-		Aliases:  []string{"openwrt", "旁路由"},
+		Name:     "tech/soft-router",
+		Aliases:  []string{"软路由", "openwrt", "旁路由"},
 		Status:   domain.TagStatusFormal,
 	})
 	if err != nil {
 		t.Fatalf("create child tag tech/soft-router: %v", err)
 	}
 	tAI, err := lib.CreateTag(ctx, rw, core.CreateTagInput{
-		NameEN: "topic/ai",
-		NameZH: "人工智能",
-		Status: domain.TagStatusFormal,
+		Name:    "topic/ai",
+		Aliases: []string{"人工智能"},
+		Status:  domain.TagStatusFormal,
 	})
 	if err != nil {
 		t.Fatalf("create tag topic/ai: %v", err)
 	}
 	tDraft, err := lib.CreateTag(ctx, rw, core.CreateTagInput{
-		NameEN: "inbox-todo",
+		Name:   "inbox-todo",
 		Status: domain.TagStatusDraft,
 	})
 	if err != nil {
@@ -405,9 +404,9 @@ func TestSmartListRefactoringCascadeA12(t *testing.T) {
 	fTarget, _ := lib.CreateFolder(ctx, rw, core.CreateFolderInput{Name: "基础设施"})
 	fLeafDel, _ := lib.CreateFolder(ctx, rw, core.CreateFolderInput{Name: "临时目录"})
 
-	tFormal, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{NameEN: "tech/router", NameZH: "路由器", Status: domain.TagStatusFormal})
-	tDraft1, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{NameEN: "draft-openwrt", Status: domain.TagStatusDraft})
-	tDraft2, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{NameEN: "draft-gateway", Status: domain.TagStatusDraft})
+	tFormal, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{Name: "tech/router", Aliases: []string{"路由器"}, Status: domain.TagStatusFormal})
+	tDraft1, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{Name: "draft-openwrt", Status: domain.TagStatusDraft})
+	tDraft2, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{Name: "draft-gateway", Status: domain.TagStatusDraft})
 
 	it1, err := lib.CreateItem(ctx, rw, core.CreateItemInput{
 		URL:      "https://www.bilibili.com/video/BV1A12TEST01",
@@ -462,7 +461,7 @@ func TestSmartListRefactoringCascadeA12(t *testing.T) {
 		t.Fatalf("rename folder: %v", err)
 	}
 	renamedTag := "openwrt-guide"
-	if _, err := lib.UpdateTag(ctx, rw, tDraft1.ID, core.UpdateTagInput{NameEN: &renamedTag}); err != nil {
+	if _, err := lib.UpdateTag(ctx, rw, tDraft1.ID, core.UpdateTagInput{Name: &renamedTag}); err != nil {
 		t.Fatalf("rename tag: %v", err)
 	}
 	resAfterRename, err := lib.ExecuteSmartList(ctx, rw, slFolderAndTag.ID, domain.SmartListQueryOptions{})
@@ -511,9 +510,8 @@ folders:
     name: 临时目录
 tags:
   - id: %s
-    name_en: tech/soft-router
-    name_zh: 软路由
-    aliases: [openwrt-guide]
+    name: tech/soft-router
+    aliases: [软路由, openwrt-guide]
     status: formal
 tag_merges:
   - from: %s

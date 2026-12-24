@@ -87,7 +87,7 @@ SET parent_id = NULL, name = '__mh_tmp_' || id;
 
 -- name: NeutralizeAllTags :exec
 UPDATE tags
-SET parent_id = NULL, name_en = '__mh_tmp_' || id;
+SET parent_id = NULL, name = '__mh_tmp_' || id;
 
 -- name: DeleteAllTagAliases :exec
 DELETE FROM tag_aliases;

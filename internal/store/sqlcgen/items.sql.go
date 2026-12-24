@@ -396,11 +396,11 @@ func (q *Queries) ListAllItemsForReclassify(ctx context.Context) ([]ListAllItems
 }
 
 const listTagsByItemID = `-- name: ListTagsByItemID :many
-SELECT t.id, t.parent_id, t.name_en, t.name_zh, t.aliases_json, t.status, t.description, t.created_at, t.updated_at
+SELECT t.id, t.parent_id, t.name, t.aliases_json, t.status, t.description, t.created_at, t.updated_at
 FROM item_tags it
 JOIN tags t ON t.id = it.tag_id
 WHERE it.item_id = ?
-ORDER BY CASE WHEN t.status = 'formal' THEN 0 ELSE 1 END, t.name_en COLLATE NOCASE ASC
+ORDER BY CASE WHEN t.status = 'formal' THEN 0 ELSE 1 END, t.name COLLATE NOCASE ASC
 `
 
 func (q *Queries) ListTagsByItemID(ctx context.Context, itemID string) ([]Tag, error) {
@@ -415,8 +415,7 @@ func (q *Queries) ListTagsByItemID(ctx context.Context, itemID string) ([]Tag, e
 		if err := rows.Scan(
 			&i.ID,
 			&i.ParentID,
-			&i.NameEn,
-			&i.NameZh,
+			&i.Name,
 			&i.AliasesJson,
 			&i.Status,
 			&i.Description,

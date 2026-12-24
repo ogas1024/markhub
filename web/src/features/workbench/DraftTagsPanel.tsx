@@ -8,7 +8,7 @@ import type { DraftTagStatsDTO, TagDTO } from "../../lib/types";
 const AGENT_CLEANUP_PROMPT = `请帮我整理 MarkHub 当前积压的草稿标签（Draft Tags）：
 1. 调用 list_draft_tags（或运行 \`markhub tags list --draft\`）与 get_guide（\`markhub guide get\`）了解我的标签命名规范；
 2. 导出当前结构 export_structure_yaml（\`markhub export-structure > structure.yaml\`）；
-3. 针对每个草稿标签，决定：升格为 formal 并补齐规范 name_en / name_zh / aliases、通过 tag_merges 并入已有 formal 标签（开启 add_as_alias）、或清理无意义草稿；
+3. 针对每个草稿标签，决定：升格为 formal 并补齐规范 name / aliases、通过 tag_merges 并入已有 formal 标签（开启 add_as_alias）、或清理无意义草稿；
 4. 调用 propose_structure_plan（\`markhub plan apply structure.yaml\`）生成 Dry-run 变更计划供我审核。`;
 
 export function DraftTagsPanel({
@@ -23,8 +23,7 @@ export function DraftTagsPanel({
   const qc = useQueryClient();
   const [copied, setCopied] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [editNameEN, setEditNameEN] = useState("");
-  const [editNameZH, setEditNameZH] = useState("");
+  const [editName, setEditName] = useState("");
   const [editAliases, setEditAliases] = useState("");
   const [mergingId, setMergingId] = useState<string | null>(null);
   const [mergeTargetId, setMergeTargetId] = useState("");
@@ -35,13 +34,12 @@ export function DraftTagsPanel({
   const formalTags = tags.filter((t) => t.status === "formal");
 
   const promoteMutation = useMutation({
-    mutationFn: async (input: { id: string; name_en: string; name_zh: string; aliases: string[] }) => {
+    mutationFn: async (input: { id: string; name: string; aliases: string[] }) => {
       const { data, error } = await api.PATCH("/api/v1/tags/{id}", {
         params: { path: { id: input.id } },
         body: {
           status: "formal",
-          name_en: input.name_en.trim(),
-          name_zh: input.name_zh.trim(),
+          name: input.name.trim(),
           aliases: input.aliases,
         },
       });
@@ -109,8 +107,7 @@ export function DraftTagsPanel({
   const openPromote = (tag: TagDTO) => {
     setMergingId(null);
     setEditingId(tag.id);
-    setEditNameEN(tag.name_en);
-    setEditNameZH(tag.name_zh);
+    setEditName(tag.name);
     setEditAliases((tag.aliases ?? []).join(", "));
     setErrorMsg("");
   };
@@ -145,7 +142,7 @@ export function DraftTagsPanel({
               ) : null}
             </div>
             <p className="mt-1 text-xs text-zinc-500 dark:text-zinc-400">
-              保存或导入时零压力产生的临时标签可立即检索，建议定期交由外部 Agent 批量升格、补全双语或合并入正式词表（当前正式标签{" "}
+              保存或导入时零压力产生的临时标签可立即检索，建议定期交由外部 Agent 批量升格、补全主名与别名或合并入正式词表（当前正式标签{" "}
               <span className="font-mono tabular-nums">{stats?.formal_count ?? formalTags.length}</span> 个）。
             </p>
           </div>
@@ -182,10 +179,12 @@ export function DraftTagsPanel({
                     onClick={() => onSelectTagFilter(tag.id)}
                     className="truncate rounded-md border border-dashed border-amber-400/80 bg-amber-50/70 px-2 py-0.5 font-mono text-xs text-amber-900 hover:underline dark:border-amber-700 dark:bg-amber-950/30 dark:text-amber-200"
                   >
-                    #{tag.name_en}
+                    #{tag.name}
                   </button>
-                  {tag.name_zh && tag.name_zh !== tag.name_en && (
-                    <span className="text-xs text-zinc-500 dark:text-zinc-400">{tag.name_zh}</span>
+                  {tag.aliases && tag.aliases.length > 0 && (
+                    <span className="truncate text-xs text-zinc-500 dark:text-zinc-400">
+                      ({tag.aliases.join(", ")})
+                    </span>
                   )}
                   <span className="font-mono text-[11px] tabular-nums text-zinc-400">
                     {tag.total_item_count ?? tag.item_count ?? 0} 条 · {formatRelativeDate(tag.created_at)}
@@ -213,7 +212,7 @@ export function DraftTagsPanel({
                   )}
                   <button
                     type="button"
-                    aria-label={`删除草稿标签 ${tag.name_en}`}
+                    aria-label={`删除草稿标签 ${tag.name}`}
                     onClick={() => deleteMutation.mutate(tag.id)}
                     className="rounded-md p-1 text-zinc-400 transition hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/40 dark:hover:text-red-400"
                   >
@@ -223,29 +222,22 @@ export function DraftTagsPanel({
               </div>
 
               {editingId === tag.id && (
-                <div className="mt-3 grid grid-cols-1 gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3 sm:grid-cols-3 dark:border-zinc-800 dark:bg-zinc-950">
+                <div className="mt-3 grid grid-cols-1 gap-2 rounded-lg border border-zinc-200 bg-zinc-50 p-3 sm:grid-cols-2 dark:border-zinc-800 dark:bg-zinc-950">
                   <input
                     type="text"
-                    value={editNameEN}
-                    onChange={(e) => setEditNameEN(e.target.value)}
-                    placeholder="英文规范名（如 tech/soft-router）"
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    placeholder="主名（如 tech/soft-router、软路由）"
                     className="rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 font-mono text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
-                  />
-                  <input
-                    type="text"
-                    value={editNameZH}
-                    onChange={(e) => setEditNameZH(e.target.value)}
-                    placeholder="中文展示名（如 软路由）"
-                    className="rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
                   />
                   <input
                     type="text"
                     value={editAliases}
                     onChange={(e) => setEditAliases(e.target.value)}
-                    placeholder="别名（逗号分隔）"
+                    placeholder="别名（逗号分隔，如 openwrt, 旁路由）"
                     className="rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
                   />
-                  <div className="flex justify-end gap-2 sm:col-span-3">
+                  <div className="flex justify-end gap-2 sm:col-span-2">
                     <button
                       type="button"
                       onClick={() => setEditingId(null)}
@@ -255,12 +247,11 @@ export function DraftTagsPanel({
                     </button>
                     <button
                       type="button"
-                      disabled={!editNameEN.trim() || promoteMutation.isPending}
+                      disabled={!editName.trim() || promoteMutation.isPending}
                       onClick={() =>
                         promoteMutation.mutate({
                           id: tag.id,
-                          name_en: editNameEN,
-                          name_zh: editNameZH,
+                          name: editName,
                           aliases: editAliases
                             .split(/[,，]/)
                             .map((s) => s.trim())
@@ -287,7 +278,7 @@ export function DraftTagsPanel({
                       .filter((t) => t.id !== tag.id)
                       .map((t) => (
                         <option key={t.id} value={t.id}>
-                          {t.name_en} {t.name_zh ? `(${t.name_zh})` : ""} [{t.status}]
+                          {t.name} [{t.status}]
                         </option>
                       ))}
                   </select>

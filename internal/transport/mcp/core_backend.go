@@ -150,7 +150,7 @@ func (b *coreBackend) SearchItems(ctx context.Context, in SearchItemsInput) (Sea
 	for _, it := range res.Items {
 		tags := make([]string, 0, len(it.Tags))
 		for _, tg := range it.Tags {
-			tags = append(tags, tg.NameEN)
+			tags = append(tags, tg.Name)
 		}
 		hits = append(hits, SearchItemHit{
 			ID:         it.ID,
@@ -241,8 +241,7 @@ func (b *coreBackend) ListDraftTags(ctx context.Context, in ListDraftTagsInput) 
 		entries = append(entries, DraftTagEntry{
 			ID:             tg.ID,
 			ParentID:       tg.ParentID,
-			NameEN:         tg.NameEN,
-			NameZH:         tg.NameZH,
+			Name:           tg.Name,
 			Aliases:        aliases,
 			Description:    tg.Description,
 			ItemCount:      tg.ItemCount,
@@ -438,8 +437,7 @@ func toCLITag(t domain.Tag) cli.Tag {
 	return cli.Tag{
 		ID:          t.ID,
 		ParentID:    t.ParentID,
-		NameEN:      t.NameEN,
-		NameZH:      t.NameZH,
+		Name:        t.Name,
 		Aliases:     aliases,
 		Status:      string(t.Status),
 		Description: t.Description,
@@ -537,14 +535,12 @@ func toCLIPlanDiff(d domain.PlanDiff) cli.PlanDiff {
 		tChanges = append(tChanges, cli.TagChange{
 			Action:        tc.Action,
 			ID:            tc.ID,
-			NameEN:        tc.NameEN,
-			NameZH:        tc.NameZH,
-			OldNameEN:     tc.OldNameEN,
-			OldNameZH:     tc.OldNameZH,
+			Name:          tc.Name,
+			OldName:       tc.OldName,
 			OldStatus:     tc.OldStatus,
 			NewStatus:     tc.NewStatus,
 			IntoID:        tc.IntoID,
-			IntoNameEN:    tc.IntoNameEN,
+			IntoName:      tc.IntoName,
 			AddAsAlias:    tc.AddAsAlias,
 			AffectedItems: tc.AffectedItems,
 			Details:       tc.Details,

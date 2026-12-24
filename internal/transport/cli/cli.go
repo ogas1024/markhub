@@ -622,7 +622,7 @@ func (r *Runner) runTags(ctx context.Context, defaults connFlags, args []string)
 	draft := fs.Bool("draft", false, "Only list Draft Tags")
 	formal := fs.Bool("formal", false, "Only list Formal Tags")
 	status := fs.String("status", "", "Filter by tag status (formal, draft)")
-	query := fs.String("query", "", "Bilingual tag search (matches name_en, name_zh, aliases)")
+	query := fs.String("query", "", "Tag search (matches primary name and aliases)")
 	fs.StringVar(query, "q", "", "Alias for --query")
 	asJSON := fs.Bool("json", false, "Output raw JSON")
 

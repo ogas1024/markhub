@@ -571,14 +571,13 @@ func (s *Store) BatchUpdateItemStructure(ctx context.Context, now time.Time, mut
 			if err != nil {
 				return err
 			}
-			if err := ensureNoTagNameAliasCollisionTx(ctx, q, "", tag.NameEN, tag.Aliases); err != nil {
+			if err := ensureNoTagNameAliasCollisionTx(ctx, q, "", tag.Name, tag.Aliases); err != nil {
 				return err
 			}
 			if err := q.InsertTag(ctx, sqlcgen.InsertTagParams{
 				ID:          tag.ID,
 				ParentID:    nullString(tag.ParentID),
-				NameEn:      tag.NameEN,
-				NameZh:      tag.NameZH,
+				Name:        tag.Name,
 				AliasesJson: aliasesJSON,
 				Status:      string(tag.Status),
 				Description: tag.Description,
@@ -586,9 +585,9 @@ func (s *Store) BatchUpdateItemStructure(ctx context.Context, now time.Time, mut
 				UpdatedAt:   formatTime(tag.UpdatedAt),
 			}); err != nil {
 				if isUniqueConstraintErr(err) {
-					return fmt.Errorf("%w: tag %q already exists", domain.ErrConflict, tag.NameEN)
+					return fmt.Errorf("%w: tag %q already exists", domain.ErrConflict, tag.Name)
 				}
-				return fmt.Errorf("insert batch draft tag %q: %w", tag.NameEN, err)
+				return fmt.Errorf("insert batch draft tag %q: %w", tag.Name, err)
 			}
 			if err := syncTagAliasesTx(ctx, q, tag.ID, tag.Aliases); err != nil {
 				return err
@@ -762,7 +761,7 @@ func applyTargetTagsTx(
 		}
 	}
 
-	// Phase 2: Insert brand-new (or restored) tags with temporary unique name_en so merges can target them.
+	// Phase 2: Insert brand-new (or restored) tags with temporary unique name so merges can target them.
 	for _, t := range target {
 		if _, exists := existingByID[t.ID]; exists {
 			continue
@@ -778,8 +777,7 @@ func applyTargetTagsTx(
 		if err := q.InsertTag(ctx, sqlcgen.InsertTagParams{
 			ID:          t.ID,
 			ParentID:    sql.NullString{},
-			NameEn:      "__mh_tmp_" + t.ID,
-			NameZh:      t.NameZH,
+			Name:        "__mh_tmp_" + t.ID,
 			AliasesJson: "[]",
 			Status:      string(t.Status),
 			Description: t.Description,
@@ -816,7 +814,7 @@ func applyTargetTagsTx(
 		}
 	}
 
-	// Phase 5: Update all target tags (roots before children) with final bilingual metadata and rebuild aliases.
+	// Phase 5: Update all target tags (roots before children) with final metadata and rebuild aliases.
 	for _, t := range target {
 		aliasesJSON, err := marshalAliases(t.Aliases)
 		if err != nil {
@@ -828,8 +826,7 @@ func applyTargetTagsTx(
 		}
 		if _, err := q.UpdateTag(ctx, sqlcgen.UpdateTagParams{
 			ParentID:    nullString(t.ParentID),
-			NameEn:      t.NameEN,
-			NameZh:      t.NameZH,
+			Name:        t.Name,
 			AliasesJson: aliasesJSON,
 			Status:      string(t.Status),
 			Description: t.Description,
@@ -837,7 +834,7 @@ func applyTargetTagsTx(
 			ID:          t.ID,
 		}); err != nil {
 			if isUniqueConstraintErr(err) {
-				return fmt.Errorf("%w: duplicate tag name_en %q", domain.ErrConflict, t.NameEN)
+				return fmt.Errorf("%w: duplicate tag name %q", domain.ErrConflict, t.Name)
 			}
 			return fmt.Errorf("finalize tag %s: %w", t.ID, err)
 		}

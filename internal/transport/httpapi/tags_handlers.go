@@ -13,14 +13,14 @@ import (
 type TagDTO struct {
 	ID             string    `json:"id"`
 	ParentID       *string   `json:"parent_id,omitempty"`
-	NameEN         string    `json:"name_en"`
-	NameZH         string    `json:"name_zh"`
+	Name           string    `json:"name"`
 	Aliases        []string  `json:"aliases"`
 	Status         string    `json:"status" enum:"formal,draft"`
 	Description    string    `json:"description"`
 	ItemCount      int64     `json:"item_count,omitempty"`
 	TotalItemCount int64     `json:"total_item_count,omitempty"`
-	MatchedBy      string    `json:"matched_by,omitempty"`
+	MatchedBy      string    `json:"matched_by,omitempty" enum:"name,alias"`
+	MatchedAliases []string  `json:"matched_aliases,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }
@@ -34,7 +34,7 @@ type DraftTagStatsDTO struct {
 }
 
 type ListTagsInput struct {
-	Query  string `query:"q" doc:"Bilingual search across name_en, name_zh, and aliases"`
+	Query  string `query:"q" doc:"Search across primary tag name and aliases"`
 	Status string `query:"status" enum:"formal,draft" doc:"Optional filter by tag status"`
 }
 
@@ -52,8 +52,7 @@ type TagOutput struct {
 type CreateTagInput struct {
 	Body struct {
 		ParentID    *string  `json:"parent_id,omitempty"`
-		NameEN      string   `json:"name_en,omitempty" maxLength:"128"`
-		NameZH      string   `json:"name_zh,omitempty" maxLength:"128"`
+		Name        string   `json:"name" minLength:"1" maxLength:"128"`
 		Aliases     []string `json:"aliases,omitempty"`
 		Status      string   `json:"status,omitempty" enum:"formal,draft"`
 		Description string   `json:"description,omitempty" maxLength:"512"`
@@ -63,12 +62,15 @@ type CreateTagInput struct {
 type UpdateTagInput struct {
 	ID   string `path:"id" minLength:"1"`
 	Body struct {
-		ParentID    PatchString      `json:"parent_id,omitempty" required:"false"`
-		NameEN      *string          `json:"name_en,omitempty" minLength:"1" maxLength:"128"`
-		NameZH      *string          `json:"name_zh,omitempty" maxLength:"128"`
-		Aliases     PatchStringSlice `json:"aliases,omitempty" required:"false"`
-		Status      *string          `json:"status,omitempty" enum:"formal,draft"`
-		Description *string          `json:"description,omitempty" maxLength:"512"`
+		ParentID           PatchString      `json:"parent_id,omitempty" required:"false"`
+		Name               *string          `json:"name,omitempty" minLength:"1" maxLength:"128"`
+		KeepOldNameAsAlias bool             `json:"keep_old_name_as_alias,omitempty" doc:"When true and name changes, preserves the previous primary name at aliases[0] (default false)."`
+		Aliases            PatchStringSlice `json:"aliases,omitempty" required:"false" doc:"Full alias list replacement preserving order; mutually exclusive with add_aliases/remove_aliases."`
+		AddAliases         []string         `json:"add_aliases,omitempty" doc:"Incrementally add aliases (each 1..128 characters)."`
+		RemoveAliases      []string         `json:"remove_aliases,omitempty" doc:"Incrementally remove aliases (case-insensitive)."`
+		PromoteAlias       *string          `json:"promote_alias,omitempty" minLength:"1" maxLength:"128" doc:"Atomically promote an existing alias to primary name and move the previous primary name to aliases[0]."`
+		Status             *string          `json:"status,omitempty" enum:"formal,draft"`
+		Description        *string          `json:"description,omitempty" maxLength:"512"`
 	}
 }
 
@@ -91,7 +93,7 @@ func (s *Server) registerTagRoutes() {
 		OperationID: "listTags",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/tags",
-		Summary:     "List or search bilingual Tags (matching name_en, name_zh, and aliases) with Draft Tag reminder stats",
+		Summary:     "List or search Tags (matching primary name and aliases) with Draft Tag reminder stats",
 		Tags:        []string{"Tags"},
 		Security:    anyAuth,
 		Middlewares: huma.Middlewares{s.requireAuthMiddleware},
@@ -122,7 +124,7 @@ func (s *Server) registerTagRoutes() {
 		OperationID:   "createTag",
 		Method:        http.MethodPost,
 		Path:          "/api/v1/tags",
-		Summary:       "Create a bilingual Formal or Draft Tag (max depth 2)",
+		Summary:       "Create a Formal or Draft Tag (max depth 2)",
 		Tags:          []string{"Tags"},
 		Security:      anyAuth,
 		Middlewares:   huma.Middlewares{s.requireWriteMiddleware},
@@ -130,8 +132,7 @@ func (s *Server) registerTagRoutes() {
 	}, func(ctx context.Context, in *CreateTagInput) (*TagOutput, error) {
 		tag, err := s.lib.CreateTag(ctx, principalFromCtx(ctx), core.CreateTagInput{
 			ParentID:    in.Body.ParentID,
-			NameEN:      in.Body.NameEN,
-			NameZH:      in.Body.NameZH,
+			Name:        in.Body.Name,
 			Aliases:     in.Body.Aliases,
 			Status:      domain.TagStatus(in.Body.Status),
 			Description: in.Body.Description,
@@ -146,7 +147,7 @@ func (s *Server) registerTagRoutes() {
 		OperationID: "updateTag",
 		Method:      http.MethodPatch,
 		Path:        "/api/v1/tags/{id}",
-		Summary:     "Update a Tag's bilingual names, aliases, parent, status, or description",
+		Summary:     "Update a Tag's primary name, aliases (full, incremental, or promote_alias swap), parent, status, or description",
 		Tags:        []string{"Tags"},
 		Security:    anyAuth,
 		Middlewares: huma.Middlewares{s.requireWriteMiddleware},
@@ -157,14 +158,17 @@ func (s *Server) registerTagRoutes() {
 			statusPtr = &st
 		}
 		tag, err := s.lib.UpdateTag(ctx, principalFromCtx(ctx), in.ID, core.UpdateTagInput{
-			ParentIDSet: in.Body.ParentID.Set,
-			ParentID:    in.Body.ParentID.Value,
-			NameEN:      in.Body.NameEN,
-			NameZH:      in.Body.NameZH,
-			Aliases:     in.Body.Aliases.Value,
-			AliasesSet:  in.Body.Aliases.Set,
-			Status:      statusPtr,
-			Description: in.Body.Description,
+			ParentIDSet:        in.Body.ParentID.Set,
+			ParentID:           in.Body.ParentID.Value,
+			Name:               in.Body.Name,
+			KeepOldNameAsAlias: in.Body.KeepOldNameAsAlias,
+			Aliases:            in.Body.Aliases.Value,
+			AliasesSet:         in.Body.Aliases.Set,
+			AddAliases:         in.Body.AddAliases,
+			RemoveAliases:      in.Body.RemoveAliases,
+			PromoteAlias:       in.Body.PromoteAlias,
+			Status:             statusPtr,
+			Description:        in.Body.Description,
 		})
 		if err != nil {
 			return nil, mapError(err)
@@ -217,8 +221,7 @@ func toTagDTO(t domain.Tag) TagDTO {
 	return TagDTO{
 		ID:          t.ID,
 		ParentID:    t.ParentID,
-		NameEN:      t.NameEN,
-		NameZH:      t.NameZH,
+		Name:        t.Name,
 		Aliases:     aliases,
 		Status:      string(t.Status),
 		Description: t.Description,
@@ -232,5 +235,8 @@ func toTagSummaryDTO(ts domain.TagSummary) TagDTO {
 	dto.ItemCount = ts.ItemCount
 	dto.TotalItemCount = ts.TotalItemCount
 	dto.MatchedBy = ts.MatchedBy
+	if len(ts.MatchedAliases) > 0 {
+		dto.MatchedAliases = ts.MatchedAliases
+	}
 	return dto
 }

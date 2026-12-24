@@ -162,7 +162,7 @@ export function CommandPalette({
                 onClose();
               }
             }}
-            placeholder="搜索标题、笔记、双语标签别名、README 或 URL…"
+            placeholder="搜索标题、笔记、标签与别名、README 或 URL…"
             className="flex-1 bg-transparent text-sm text-zinc-900 outline-none placeholder:text-zinc-400 dark:text-zinc-100 dark:placeholder:text-zinc-500"
           />
           {query && (
@@ -273,7 +273,7 @@ export function CommandPalette({
               </div>
               <div className="mt-2 flex items-center gap-1.5 border-t border-zinc-100 px-3 pt-2 text-[11px] text-zinc-400 dark:border-zinc-800">
                 <Tag className="h-3 w-3" />
-                支持中/英文单字、双字、长词、双语标签别名、笔记与 GitHub 16KB README 混合检索
+                支持中/英文单字、双字、长词、标签与别名、笔记与 GitHub 16KB README 混合检索
               </div>
             </div>
           )}

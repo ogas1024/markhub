@@ -416,13 +416,13 @@ func (s *Store) loadTagsForItems(ctx context.Context, itemIDs []string) (map[str
 		args[i] = id
 	}
 	var queryBuf strings.Builder
-	queryBuf.WriteString(`SELECT it.item_id, t.id, t.parent_id, t.name_en, t.name_zh, t.aliases_json, t.status, t.description, t.created_at, t.updated_at
+	queryBuf.WriteString(`SELECT it.item_id, t.id, t.parent_id, t.name, t.aliases_json, t.status, t.description, t.created_at, t.updated_at
 		FROM item_tags it
 		JOIN tags t ON t.id = it.tag_id
 		WHERE it.item_id IN (`)
 	queryBuf.WriteString(strings.Join(placeholders, ","))
 	queryBuf.WriteString(`)
-		ORDER BY CASE WHEN t.status = 'formal' THEN 0 ELSE 1 END, t.name_en COLLATE NOCASE ASC`)
+		ORDER BY CASE WHEN t.status = 'formal' THEN 0 ELSE 1 END, t.name COLLATE NOCASE ASC`)
 
 	rows, err := s.readDB.QueryContext(ctx, queryBuf.String(), args...)
 	if err != nil {
@@ -438,7 +438,7 @@ func (s *Store) loadTagsForItems(ctx context.Context, itemIDs []string) (map[str
 		)
 		if err := rows.Scan(
 			&itemID,
-			&tr.ID, &tr.ParentID, &tr.NameEn, &tr.NameZh, &tr.AliasesJson,
+			&tr.ID, &tr.ParentID, &tr.Name, &tr.AliasesJson,
 			&tr.Status, &tr.Description, &tr.CreatedAt, &tr.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("scan item tag: %w", err)

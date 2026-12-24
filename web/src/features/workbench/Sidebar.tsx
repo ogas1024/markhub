@@ -26,7 +26,6 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
-import { tagPrimaryName } from "../../lib/format";
 import type {
   DraftTagStatsDTO,
   FolderDTO,
@@ -35,7 +34,6 @@ import type {
   SmartListDTO,
   SmartListTreeNodeDTO,
   TagDTO,
-  TagDisplayMode,
   ThemePref,
 } from "../../lib/types";
 
@@ -63,7 +61,6 @@ interface SidebarProps {
   smartListTree: SmartListTreeNodeDTO[];
   tags: TagDTO[];
   draftStats?: DraftTagStatsDTO;
-  tagDisplay: TagDisplayMode;
   theme: ThemePref;
   onCycleTheme: () => void;
   onLogout: () => void;
@@ -383,7 +380,6 @@ export function Sidebar({
   smartListTree,
   tags,
   draftStats,
-  tagDisplay,
   theme,
   onCycleTheme,
   onLogout,
@@ -612,7 +608,11 @@ export function Sidebar({
                     <li key={tag.id}>
                       <button
                         type="button"
-                        title={tag.name_zh ? `${tag.name_en} · ${tag.name_zh}` : tag.name_en}
+                        title={
+                          tag.aliases && tag.aliases.length > 0
+                            ? `${tag.name} · 别名: ${tag.aliases.join(", ")}`
+                            : tag.name
+                        }
                         onClick={() => selectWorkbench({ type: "tag", tagId: tag.id })}
                         className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-xs transition ${
                           isActive
@@ -620,9 +620,7 @@ export function Sidebar({
                             : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-900"
                         }`}
                       >
-                        <span className="truncate font-mono text-[11px]">
-                          #{tagPrimaryName(tag, tagDisplay)}
-                        </span>
+                        <span className="truncate font-mono text-[11px]">#{tag.name}</span>
                         <span className="shrink-0 font-mono text-[10px] tabular-nums text-zinc-400">
                           {tag.total_item_count ?? tag.item_count ?? 0}
                         </span>

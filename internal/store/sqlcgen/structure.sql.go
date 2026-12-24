@@ -483,7 +483,7 @@ func (q *Queries) NeutralizeAllFolders(ctx context.Context) error {
 
 const neutralizeAllTags = `-- name: NeutralizeAllTags :exec
 UPDATE tags
-SET parent_id = NULL, name_en = '__mh_tmp_' || id
+SET parent_id = NULL, name = '__mh_tmp_' || id
 `
 
 func (q *Queries) NeutralizeAllTags(ctx context.Context) error {

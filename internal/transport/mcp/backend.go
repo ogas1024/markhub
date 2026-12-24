@@ -68,7 +68,7 @@ type ExportStructureOutput struct {
 }
 
 type SearchItemsInput struct {
-	Query             string `json:"query,omitempty" jsonschema:"Metadata search query (matches title, URL, Note, bilingual tags/aliases, keywords, README, AI summary)"`
+	Query             string `json:"query,omitempty" jsonschema:"Metadata search query (matches title, URL, Note, tags/aliases, keywords, README, AI summary)"`
 	FolderID          string `json:"folder_id,omitempty" jsonschema:"Optional Folder ID filter"`
 	IncludeSubfolders *bool  `json:"include_subfolders,omitempty" jsonschema:"Include nested child folders when folder_id is set (default true)"`
 	Inbox             bool   `json:"inbox,omitempty" jsonschema:"When true, only search Inbox items"`
@@ -112,7 +112,7 @@ type ItemDetailOutput struct {
 }
 
 type ListDraftTagsInput struct {
-	Query       string `json:"query,omitempty" jsonschema:"Optional bilingual search filter across name_en, name_zh, and aliases"`
+	Query       string `json:"query,omitempty" jsonschema:"Optional search filter across tag primary name and aliases"`
 	Limit       int    `json:"limit,omitempty" jsonschema:"Maximum number of Draft Tags to return (default 50, max 200)"`
 	SampleLimit int    `json:"sample_limit,omitempty" jsonschema:"Number of sample Items to include per Draft Tag (default 3, 0 to omit, max 10)"`
 }
@@ -129,8 +129,7 @@ type DraftTagSampleItem struct {
 type DraftTagEntry struct {
 	ID             string               `json:"id"`
 	ParentID       *string              `json:"parent_id,omitempty"`
-	NameEN         string               `json:"name_en"`
-	NameZH         string               `json:"name_zh,omitempty"`
+	Name           string               `json:"name"`
 	Aliases        []string             `json:"aliases"`
 	Description    string               `json:"description,omitempty"`
 	ItemCount      int64                `json:"item_count"`
@@ -215,7 +214,7 @@ type BatchUpdateInput struct {
 	ItemIDs         []string `json:"item_ids" jsonschema:"Item IDs to update (1..500 items)"`
 	FolderID        *string  `json:"folder_id,omitempty" jsonschema:"Target Folder ID (omit to leave Folder unchanged; use move_to_inbox=true to move to Inbox)"`
 	MoveToInbox     bool     `json:"move_to_inbox,omitempty" jsonschema:"When true, moves all matched Items to Inbox (folder_id = null); mutually exclusive with folder_id"`
-	SetTags         []string `json:"set_tags,omitempty" jsonschema:"Replace Tags on matched Items (IDs, name_en, name_zh, or aliases); mutually exclusive with add_tags/remove_tags"`
+	SetTags         []string `json:"set_tags,omitempty" jsonschema:"Replace Tags on matched Items (IDs, primary names, or aliases); mutually exclusive with add_tags/remove_tags"`
 	ClearTags       bool     `json:"clear_tags,omitempty" jsonschema:"When true, clears all Tags on matched Items; mutually exclusive with set_tags/add_tags/remove_tags"`
 	AddTags         []string `json:"add_tags,omitempty" jsonschema:"Tags to add to matched Items"`
 	RemoveTags      []string `json:"remove_tags,omitempty" jsonschema:"Tags to remove from matched Items"`

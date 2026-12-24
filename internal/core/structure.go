@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ogas1024/markhub/internal/domain"
 )
@@ -172,7 +173,7 @@ func (s *Structure) ExportDigest(ctx context.Context, principal domain.Principal
 		}
 	}
 	for _, t := range state.Tags {
-		tagNameByID[t.ID] = t.NameEN
+		tagNameByID[t.ID] = t.Name
 	}
 
 	entries := make([]domain.DigestEntry, 0, len(state.ActiveItems))
@@ -714,7 +715,7 @@ func computeRestoreTransition(live domain.StructureState, target domain.Structur
 	textChangedTagIDs := make(map[string]struct{})
 	for _, nt := range targetTags {
 		old, existed := liveTagByID[nt.ID]
-		if !existed || old.NameEN != nt.NameEN || old.NameZH != nt.NameZH || !slices.Equal(old.Aliases, nt.Aliases) {
+		if !existed || old.Name != nt.Name || !slices.Equal(old.Aliases, nt.Aliases) {
 			textChangedTagIDs[nt.ID] = struct{}{}
 		}
 	}
@@ -921,28 +922,21 @@ func (s *Structure) BatchUpdateItems(ctx context.Context, principal domain.Princ
 		}
 	}
 
-	// Build bilingual tag resolver (id -> name_en -> alias -> name_zh).
+	// Build tag resolver (id -> name -> alias).
 	tagByID := make(map[string]domain.Tag, len(live.Tags))
-	tagByLowerEN := make(map[string]domain.Tag, len(live.Tags))
+	tagByLowerName := make(map[string]domain.Tag, len(live.Tags))
 	tagByLowerAlias := make(map[string]domain.Tag)
-	tagByLowerZH := make(map[string]domain.Tag)
 	for _, t := range live.Tags {
 		tagByID[t.ID] = t
-		tagByLowerEN[strings.ToLower(t.NameEN)] = t
+		tagByLowerName[strings.ToLower(t.Name)] = t
 		for _, a := range t.Aliases {
 			tagByLowerAlias[strings.ToLower(a)] = t
-		}
-		if t.NameZH != "" {
-			key := strings.ToLower(t.NameZH)
-			if existing, exists := tagByLowerZH[key]; !exists || (existing.Status != domain.TagStatusFormal && t.Status == domain.TagStatusFormal) {
-				tagByLowerZH[key] = t
-			}
 		}
 	}
 
 	now := s.now()
 	newDraftTags := make([]domain.Tag, 0)
-	newDraftByLowerEN := make(map[string]domain.Tag)
+	newDraftByLowerName := make(map[string]domain.Tag)
 
 	resolveTag := func(raw string, allowCreate bool) (domain.Tag, error) {
 		ref := strings.TrimSpace(raw)
@@ -953,34 +947,31 @@ func (s *Structure) BatchUpdateItems(ctx context.Context, principal domain.Princ
 			return t, nil
 		}
 		lower := strings.ToLower(ref)
-		if t, ok := tagByLowerEN[lower]; ok {
+		if t, ok := tagByLowerName[lower]; ok {
 			return t, nil
 		}
 		if t, ok := tagByLowerAlias[lower]; ok {
 			return t, nil
 		}
-		if t, ok := tagByLowerZH[lower]; ok {
-			return t, nil
-		}
-		if t, ok := newDraftByLowerEN[lower]; ok {
+		if t, ok := newDraftByLowerName[lower]; ok {
 			return t, nil
 		}
 		if !allowCreate {
 			return domain.Tag{}, fmt.Errorf("%w: tag %q not found (set create_draft_tags=true to auto-create Draft Tags)", domain.ErrInvalidInput, ref)
 		}
-		if len(ref) > 128 {
+		if utf8.RuneCountInString(ref) > 128 {
 			return domain.Tag{}, fmt.Errorf("%w: tag name %q exceeds 128 characters", domain.ErrInvalidInput, ref)
 		}
 		draft := domain.Tag{
 			ID:        domain.NewID("tag"),
-			NameEN:    ref,
+			Name:      ref,
 			Aliases:   []string{},
 			Status:    domain.TagStatusDraft,
 			CreatedAt: now,
 			UpdatedAt: now,
 		}
 		newDraftTags = append(newDraftTags, draft)
-		newDraftByLowerEN[lower] = draft
+		newDraftByLowerName[lower] = draft
 		tagByID[draft.ID] = draft
 		return draft, nil
 	}
@@ -1081,7 +1072,7 @@ func (s *Structure) BatchUpdateItems(ctx context.Context, principal domain.Princ
 
 	createdDraftNames := make([]string, 0, len(newDraftTags))
 	for _, dt := range newDraftTags {
-		createdDraftNames = append(createdDraftNames, dt.NameEN)
+		createdDraftNames = append(createdDraftNames, dt.Name)
 	}
 
 	resultVer := live.StructureVersion

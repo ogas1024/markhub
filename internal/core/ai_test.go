@@ -291,7 +291,7 @@ func TestAI_RecommendZeroTrustFormalOnlyAndPrivacy(t *testing.T) {
 
 	// Tags: 6 formal tags + 1 draft tag.
 	formalIDs := make([]string, 0, 6)
-	for _, spec := range []struct{ en, zh string }{
+	for _, spec := range []struct{ name, alias string }{
 		{"tech/soft-router", "软路由"},
 		{"tech/networking", "网络"},
 		{"format/tutorial", "教程"},
@@ -300,17 +300,17 @@ func TestAI_RecommendZeroTrustFormalOnlyAndPrivacy(t *testing.T) {
 		{"tech/vpn", "VPN"},
 	} {
 		tg, err := env.lib.CreateTag(ctx, webAdmin(), core.CreateTagInput{
-			NameEN: spec.en,
-			NameZH: spec.zh,
-			Status: domain.TagStatusFormal,
+			Name:    spec.name,
+			Aliases: []string{spec.alias},
+			Status:  domain.TagStatusFormal,
 		})
 		if err != nil {
-			t.Fatalf("create formal tag %s: %v", spec.en, err)
+			t.Fatalf("create formal tag %s: %v", spec.name, err)
 		}
 		formalIDs = append(formalIDs, tg.ID)
 	}
 	draftTag, err := env.lib.CreateTag(ctx, webAdmin(), core.CreateTagInput{
-		NameEN: "temp-draft-secret",
+		Name:   "temp-draft-secret",
 		Status: domain.TagStatusDraft,
 	})
 	if err != nil {
@@ -377,10 +377,13 @@ func TestAI_RecommendZeroTrustFormalOnlyAndPrivacy(t *testing.T) {
 
 	// Verify prompt NEVER leaked private folder names/IDs or draft tag names/IDs.
 	promptBody := env.llm.lastCall().Req.Messages[1].Content
-	for _, forbidden := range []string{privParent.ID, privParent.Name, privChild.ID, privChild.Name, draftTag.ID, draftTag.NameEN} {
+	for _, forbidden := range []string{privParent.ID, privParent.Name, privChild.ID, privChild.Name, draftTag.ID, draftTag.Name} {
 		if strings.Contains(promptBody, forbidden) {
 			t.Fatalf("LLM prompt leaked forbidden private/draft value %q", forbidden)
 		}
+	}
+	if !strings.Contains(promptBody, "软路由") {
+		t.Fatalf("expected formal tag alias hint in prompt, got %s", promptBody)
 	}
 	if !strings.Contains(promptBody, pubChild.ID) {
 		t.Fatalf("expected public folder %s in prompt", pubChild.ID)
@@ -835,9 +838,9 @@ func TestAcceptance_A10_DisconnectedAIDegradesGracefully(t *testing.T) {
 		t.Fatalf("CreateFolder while AI down: %v", err)
 	}
 	tag, err := env.lib.CreateTag(ctx, webAdmin(), core.CreateTagInput{
-		NameEN: "lang/go",
-		NameZH: "Go语言",
-		Status: domain.TagStatusFormal,
+		Name:    "lang/go",
+		Aliases: []string{"Go语言"},
+		Status:  domain.TagStatusFormal,
 	})
 	if err != nil {
 		t.Fatalf("CreateTag while AI down: %v", err)

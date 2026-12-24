@@ -154,7 +154,6 @@ describe("Client-side DOM page collectors (YouTube Watch Later / X / Forums, zer
       apiToken: "mh_rw_test",
       aiRecommendEnabled: true,
       platformIndicatorMode: "always",
-      tagDisplayMode: "en",
       syncIntervalMinutes: 30,
     });
 

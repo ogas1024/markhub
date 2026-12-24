@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ogas1024/markhub/internal/domain"
 )
@@ -750,9 +751,6 @@ func (b *Backup) loadUIPrefs(ctx context.Context) (domain.UIPrefs, error) {
 	if prefs.Language == "" {
 		prefs.Language = "system"
 	}
-	if prefs.TagDisplay == "" {
-		prefs.TagDisplay = "en"
-	}
 	if prefs.Theme == "" {
 		prefs.Theme = "system"
 	}
@@ -1037,19 +1035,6 @@ func validateAndMergeUIPrefs(existing, in domain.UIPrefs) (domain.UIPrefs, error
 		return domain.UIPrefs{}, fmt.Errorf("%w: ui.language must be one of system, zh-CN, en", domain.ErrInvalidInput)
 	}
 
-	tagDisp := strings.TrimSpace(in.TagDisplay)
-	if tagDisp == "" {
-		tagDisp = existing.TagDisplay
-	}
-	if tagDisp == "" {
-		tagDisp = "en"
-	}
-	switch tagDisp {
-	case "en", "zh":
-	default:
-		return domain.UIPrefs{}, fmt.Errorf("%w: ui.tag_display must be en or zh", domain.ErrInvalidInput)
-	}
-
 	theme := strings.TrimSpace(in.Theme)
 	if theme == "" {
 		theme = existing.Theme
@@ -1064,9 +1049,8 @@ func validateAndMergeUIPrefs(existing, in domain.UIPrefs) (domain.UIPrefs, error
 	}
 
 	return domain.UIPrefs{
-		Language:   lang,
-		TagDisplay: tagDisp,
-		Theme:      theme,
+		Language: lang,
+		Theme:    theme,
 	}, nil
 }
 
@@ -1205,15 +1189,15 @@ func validateAndOrderFolders(in []domain.ExportFolder, now time.Time) ([]domain.
 
 func validateAndOrderTags(in []domain.ExportTag, now time.Time) ([]domain.ExportTag, map[string]struct{}, error) {
 	byID := make(map[string]domain.ExportTag, len(in))
-	nameENSet := make(map[string]string, len(in))
+	nameSet := make(map[string]string, len(in))
 	aliasOwner := make(map[string]string)
 
 	for _, t := range in {
 		t.ID = strings.TrimSpace(t.ID)
-		t.NameEN = strings.TrimSpace(t.NameEN)
-		t.NameZH = strings.TrimSpace(t.NameZH)
-		if t.ID == "" || t.NameEN == "" {
-			return nil, nil, fmt.Errorf("%w: tag id and name_en are required", domain.ErrInvalidInput)
+		t.Name = strings.TrimSpace(t.Name)
+		t.LegacyNameZH = strings.TrimSpace(t.LegacyNameZH)
+		if t.ID == "" || t.Name == "" || utf8.RuneCountInString(t.Name) > 128 {
+			return nil, nil, fmt.Errorf("%w: tag id and name (1..128 chars) are required", domain.ErrInvalidInput)
 		}
 		if !t.Status.Valid() {
 			return nil, nil, fmt.Errorf("%w: invalid tag status %q on %q", domain.ErrInvalidInput, t.Status, t.ID)
@@ -1221,11 +1205,11 @@ func validateAndOrderTags(in []domain.ExportTag, now time.Time) ([]domain.Export
 		if _, dup := byID[t.ID]; dup {
 			return nil, nil, fmt.Errorf("%w: duplicate tag id %q", domain.ErrInvalidInput, t.ID)
 		}
-		nameNorm := strings.ToLower(t.NameEN)
-		if prevID, dup := nameENSet[nameNorm]; dup {
-			return nil, nil, fmt.Errorf("%w: duplicate tag name_en %q (%s and %s)", domain.ErrInvalidInput, t.NameEN, prevID, t.ID)
+		nameNorm := strings.ToLower(t.Name)
+		if prevID, dup := nameSet[nameNorm]; dup {
+			return nil, nil, fmt.Errorf("%w: duplicate tag name %q (%s and %s)", domain.ErrInvalidInput, t.Name, prevID, t.ID)
 		}
-		nameENSet[nameNorm] = t.ID
+		nameSet[nameNorm] = t.ID
 
 		if t.ParentID != nil {
 			p := strings.TrimSpace(*t.ParentID)
@@ -1249,6 +1233,9 @@ func validateAndOrderTags(in []domain.ExportTag, now time.Time) ([]domain.Export
 			if a == "" {
 				continue
 			}
+			if utf8.RuneCountInString(a) > 128 {
+				return nil, nil, fmt.Errorf("%w: tag alias %q on %s exceeds 128 characters", domain.ErrInvalidInput, a, t.ID)
+			}
 			aNorm := strings.ToLower(a)
 			if aNorm == nameNorm {
 				continue
@@ -1268,9 +1255,47 @@ func validateAndOrderTags(in []domain.ExportTag, now time.Time) ([]domain.Export
 	}
 
 	for aliasNorm, ownerID := range aliasOwner {
-		if otherID, exists := nameENSet[aliasNorm]; exists && otherID != ownerID {
-			return nil, nil, fmt.Errorf("%w: tag alias %q on %s collides with tag name_en on %s", domain.ErrInvalidInput, aliasNorm, ownerID, otherID)
+		if otherID, exists := nameSet[aliasNorm]; exists && otherID != ownerID {
+			return nil, nil, fmt.Errorf("%w: tag alias %q on %s collides with tag name on %s", domain.ErrInvalidInput, aliasNorm, ownerID, otherID)
 		}
+	}
+
+	// Fold distinct, non-colliding legacy name_zh values from pre-v0.4 export.json backups
+	// (formal tags first, then oldest created_at, then id) so legacy restores never fail on duplicate name_zh.
+	legacyFoldOrder := make([]string, 0, len(byID))
+	for id := range byID {
+		legacyFoldOrder = append(legacyFoldOrder, id)
+	}
+	slices.SortFunc(legacyFoldOrder, func(a, b string) int {
+		ta, tb := byID[a], byID[b]
+		if ta.Status != tb.Status {
+			if ta.Status == domain.TagStatusFormal {
+				return -1
+			}
+			return 1
+		}
+		if !ta.CreatedAt.Equal(tb.CreatedAt) {
+			if ta.CreatedAt.Before(tb.CreatedAt) {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(ta.ID, tb.ID)
+	})
+	for _, id := range legacyFoldOrder {
+		t := byID[id]
+		zh := t.LegacyNameZH
+		t.LegacyNameZH = ""
+		if zh != "" && utf8.RuneCountInString(zh) <= 128 {
+			zhNorm := strings.ToLower(zh)
+			_, takenByName := nameSet[zhNorm]
+			_, takenByAlias := aliasOwner[zhNorm]
+			if !takenByName && !takenByAlias {
+				aliasOwner[zhNorm] = t.ID
+				t.Aliases = append(t.Aliases, zh)
+			}
+		}
+		byID[id] = t
 	}
 
 	// Enforce shallow 2-level faceting and parent existence; order roots before children.
@@ -1654,7 +1679,7 @@ func writeTarFile(tw *tar.Writer, name, srcPath string, size int64, modTime time
 func renderNetscapeBookmarksHTML(exp domain.FullExport) []byte {
 	tagNames := make(map[string]string, len(exp.Tags))
 	for _, t := range exp.Tags {
-		tagNames[t.ID] = t.NameEN
+		tagNames[t.ID] = t.Name
 	}
 
 	childFolders := make(map[string][]domain.ExportFolder)
@@ -1768,7 +1793,7 @@ func renderNetscapeBookmarksHTML(exp domain.FullExport) []byte {
 func renderBookmarksCSV(exp domain.FullExport) ([]byte, error) {
 	tagNames := make(map[string]string, len(exp.Tags))
 	for _, t := range exp.Tags {
-		tagNames[t.ID] = t.NameEN
+		tagNames[t.ID] = t.Name
 	}
 
 	folderByID := make(map[string]domain.ExportFolder, len(exp.Folders))

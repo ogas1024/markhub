@@ -164,8 +164,7 @@ type StructureSnapshot struct {
 type Tag struct {
 	ID          string
 	ParentID    sql.NullString
-	NameEn      string
-	NameZh      string
+	Name        string
 	AliasesJson string
 	Status      string
 	Description string

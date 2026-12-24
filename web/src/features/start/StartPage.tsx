@@ -43,7 +43,6 @@ import type {
   SmartListDTO,
   StartPageConfigDTO,
   StartPageViewOutput,
-  TagDisplayMode,
   ThemePref,
 } from "../../lib/types";
 import { StartPageEditorModal } from "./StartPageEditorModal";
@@ -71,7 +70,6 @@ function readURLPresetParam(): string {
 
 export function StartPage({
   smartLists,
-  tagDisplay,
   theme,
   onCycleTheme,
   onNavigate,
@@ -82,7 +80,6 @@ export function StartPage({
   onSelectItemInWorkbench,
 }: {
   smartLists: SmartListDTO[];
-  tagDisplay: TagDisplayMode;
   theme: ThemePref;
   onCycleTheme: () => void;
   onNavigate: (to: string) => void;
@@ -344,7 +341,7 @@ export function StartPage({
                       }
                     }}
                     placeholder={
-                      searchMod.placeholder || "检索书签标题、笔记、双语标签、别名或 README…"
+                      searchMod.placeholder || "检索书签标题、笔记、标签、别名或 README…"
                     }
                     className="w-full rounded-xl border border-zinc-200 bg-white py-3 pr-20 pl-10 text-sm text-zinc-900 shadow-xs outline-none transition placeholder:text-zinc-400 focus:border-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100 dark:placeholder:text-zinc-500"
                   />
@@ -654,7 +651,6 @@ export function StartPage({
                                           key={t.id}
                                           tag={t}
                                           compact
-                                          displayMode={tagDisplay}
                                         />
                                       ))}
                                     </div>

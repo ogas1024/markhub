@@ -15,7 +15,6 @@ import { api, extractErrorDetail } from "../../api/client";
 import {
   buildFolderPathMap,
   flattenFolderTree,
-  tagPrimaryName,
 } from "../../lib/format";
 import type {
   DraftTagStatsDTO,
@@ -27,7 +26,6 @@ import type {
   SmartListNodeDTO,
   SmartListSortBy,
   TagDTO,
-  TagDisplayMode,
   ViewMode,
 } from "../../lib/types";
 import { DraftTagsPanel } from "./DraftTagsPanel";
@@ -65,7 +63,6 @@ export function WorkbenchPage({
   smartLists,
   tags,
   draftStats,
-  tagDisplay,
   aiConfigured = false,
   onEditSmartList,
   onCreateChildSmartList,
@@ -84,7 +81,6 @@ export function WorkbenchPage({
   smartLists: SmartListDTO[];
   tags: TagDTO[];
   draftStats?: DraftTagStatsDTO;
-  tagDisplay: TagDisplayMode;
   aiConfigured?: boolean;
   onEditSmartList: (smartList: SmartListDTO) => void;
   onCreateChildSmartList: (parentId: string) => void;
@@ -356,12 +352,12 @@ export function WorkbenchPage({
         return folderPathMap.get(scope.folderId) || "文件夹";
       case "tag": {
         const tag = tags.find((t) => t.id === scope.tagId);
-        return tag ? `#${tagPrimaryName(tag, tagDisplay)}` : "标签";
+        return tag ? `#${tag.name}` : "标签";
       }
       case "smartlist":
         return resolvedSmartList?.name || "SmartList 视图";
     }
-  }, [scope, folderPathMap, tags, tagDisplay, resolvedSmartList]);
+  }, [scope, folderPathMap, tags, resolvedSmartList]);
 
   const activeQuery = isSmartList ? smartListItemsQuery : itemsQuery;
   const items = activeQuery.data?.items ?? [];
@@ -754,7 +750,6 @@ export function WorkbenchPage({
                     onSelectScope({ type: "tag", tagId });
                     setOffset(0);
                   }}
-                  tagDisplay={tagDisplay}
                   isTrash={isTrash}
                   onRestoreItem={(item) => restoreMutation.mutate(item.id)}
                   onPurgeItem={(item) => {
@@ -806,7 +801,6 @@ export function WorkbenchPage({
               item={selectedItem}
               folderOptions={folderOptions}
               allTags={tags}
-              tagDisplay={tagDisplay}
               aiConfigured={aiConfigured}
               onClose={() => onSelectItem(null)}
               onUpdated={(updated) => onSelectItem(updated)}

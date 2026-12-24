@@ -1,4 +1,4 @@
-import type { TagDTO, TagDisplayMode } from "./types";
+import type { TagDTO } from "./types";
 import type { ItemKind } from "./urlnorm";
 
 export function platformLabel(platform: string): string {
@@ -37,26 +37,18 @@ export function kindLabel(kind: ItemKind): string {
   }
 }
 
-export function tagPrimaryName(
-  tag: Pick<TagDTO, "name_en" | "name_zh">,
-  mode: TagDisplayMode,
-): string {
-  if (mode === "zh" && tag.name_zh) {
-    return tag.name_zh;
-  }
-  return tag.name_en;
+export interface RankedTagMatch {
+  tier: number;
+  quality: number;
+  matchedBy: "name" | "alias";
+  matchedAliases: string[];
 }
 
 /**
  * Mirrors Web TagInput & Go core autocomplete priority:
- * formal (direct bilingual name) -> aliases -> draft.
+ * formal (direct name) -> formal (alias) -> draft (alias) -> draft (name).
  */
-export function rankTagCandidate(
-  tag: TagDTO,
-  lowerQuery: string,
-): { tier: number; quality: number; matchedBy: string } | null {
-  const en = tag.name_en.toLowerCase();
-  const zh = (tag.name_zh ?? "").toLowerCase();
+export function rankTagCandidate(tag: TagDTO, lowerQuery: string): RankedTagMatch | null {
   const scoreStr = (hay: string): number => {
     if (!hay) return 99;
     if (hay === lowerQuery) return 0;
@@ -65,26 +57,31 @@ export function rankTagCandidate(
     return 99;
   };
 
-  const enScore = scoreStr(en);
-  const zhScore = scoreStr(zh);
-  const directQuality = Math.min(enScore, zhScore);
-  const directField = enScore <= zhScore ? "name_en" : "name_zh";
-
-  let aliasQuality = 99;
-  for (const a of tag.aliases ?? []) {
-    aliasQuality = Math.min(aliasQuality, scoreStr(a.toLowerCase()));
+  const nameQuality = scoreStr(tag.name.toLowerCase());
+  const aliasHits: Array<{ alias: string; quality: number; idx: number }> = [];
+  for (let idx = 0; idx < (tag.aliases ?? []).length; idx++) {
+    const alias = tag.aliases[idx];
+    const q = scoreStr(alias.toLowerCase());
+    if (q < 99) {
+      aliasHits.push({ alias, quality: q, idx });
+    }
   }
+  aliasHits.sort((a, b) => (a.quality !== b.quality ? a.quality - b.quality : a.idx - b.idx));
+  const matchedAliases = aliasHits.map((h) => h.alias);
+  const aliasQuality = aliasHits.length > 0 ? aliasHits[0].quality : 99;
 
-  if (directQuality === 99 && aliasQuality === 99) return null;
+  if (nameQuality === 99 && aliasQuality === 99) return null;
 
   if (tag.status === "formal") {
-    if (directQuality < 99) return { tier: 0, quality: directQuality, matchedBy: directField };
-    return { tier: 1, quality: aliasQuality, matchedBy: "alias" };
+    if (nameQuality < 99) {
+      return { tier: 0, quality: nameQuality, matchedBy: "name", matchedAliases };
+    }
+    return { tier: 1, quality: aliasQuality, matchedBy: "alias", matchedAliases };
   }
-  if (aliasQuality < 99 && (directQuality === 99 || aliasQuality <= directQuality)) {
-    return { tier: 2, quality: aliasQuality, matchedBy: "alias" };
+  if (aliasQuality < 99 && (nameQuality === 99 || aliasQuality <= nameQuality)) {
+    return { tier: 2, quality: aliasQuality, matchedBy: "alias", matchedAliases };
   }
-  return { tier: 3, quality: directQuality, matchedBy: directField };
+  return { tier: 3, quality: nameQuality, matchedBy: "name", matchedAliases };
 }
 
 export function formatSyncTimestamp(iso: string | null): string {

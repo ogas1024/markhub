@@ -45,20 +45,15 @@ func (s *Store) FindTagByNameOrAlias(ctx context.Context, query string) (domain.
 	if q == "" {
 		return domain.Tag{}, domain.ErrNotFound
 	}
-	if row, err := s.readQ.GetTagByNameEN(ctx, q); err == nil {
+	if row, err := s.readQ.GetTagByName(ctx, q); err == nil {
 		return mapTag(row)
 	} else if !errors.Is(err, sql.ErrNoRows) {
-		return domain.Tag{}, fmt.Errorf("find tag by name_en: %w", err)
+		return domain.Tag{}, fmt.Errorf("find tag by name: %w", err)
 	}
 	if row, err := s.readQ.GetTagByAliasNorm(ctx, strings.ToLower(q)); err == nil {
 		return mapTag(row)
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return domain.Tag{}, fmt.Errorf("find tag by alias: %w", err)
-	}
-	if row, err := s.readQ.GetTagByNameZH(ctx, q); err == nil {
-		return mapTag(row)
-	} else if !errors.Is(err, sql.ErrNoRows) {
-		return domain.Tag{}, fmt.Errorf("find tag by name_zh: %w", err)
 	}
 	return domain.Tag{}, domain.ErrNotFound
 }
@@ -97,14 +92,13 @@ func (s *Store) CreateTag(ctx context.Context, tag domain.Tag) error {
 		return err
 	}
 	return s.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
-		if err := ensureNoTagNameAliasCollisionTx(ctx, q, "", tag.NameEN, tag.Aliases); err != nil {
+		if err := ensureNoTagNameAliasCollisionTx(ctx, q, "", tag.Name, tag.Aliases); err != nil {
 			return err
 		}
 		if err := q.InsertTag(ctx, sqlcgen.InsertTagParams{
 			ID:          tag.ID,
 			ParentID:    nullString(tag.ParentID),
-			NameEn:      tag.NameEN,
-			NameZh:      tag.NameZH,
+			Name:        tag.Name,
 			AliasesJson: aliasesJSON,
 			Status:      string(tag.Status),
 			Description: tag.Description,
@@ -112,7 +106,7 @@ func (s *Store) CreateTag(ctx context.Context, tag domain.Tag) error {
 			UpdatedAt:   formatTime(tag.UpdatedAt),
 		}); err != nil {
 			if isUniqueConstraintErr(err) {
-				return fmt.Errorf("%w: tag %q already exists", domain.ErrConflict, tag.NameEN)
+				return fmt.Errorf("%w: tag %q already exists", domain.ErrConflict, tag.Name)
 			}
 			if isForeignKeyConstraintErr(err) {
 				return fmt.Errorf("%w: parent tag not found", domain.ErrNotFound)
@@ -135,13 +129,12 @@ func (s *Store) UpdateTag(ctx context.Context, tag domain.Tag) error {
 		return err
 	}
 	return s.withWriteTxExec(ctx, func(tx *sql.Tx, q *sqlcgen.Queries) error {
-		if err := ensureNoTagNameAliasCollisionTx(ctx, q, tag.ID, tag.NameEN, tag.Aliases); err != nil {
+		if err := ensureNoTagNameAliasCollisionTx(ctx, q, tag.ID, tag.Name, tag.Aliases); err != nil {
 			return err
 		}
 		n, err := q.UpdateTag(ctx, sqlcgen.UpdateTagParams{
 			ParentID:    nullString(tag.ParentID),
-			NameEn:      tag.NameEN,
-			NameZh:      tag.NameZH,
+			Name:        tag.Name,
 			AliasesJson: aliasesJSON,
 			Status:      string(tag.Status),
 			Description: tag.Description,
@@ -150,7 +143,7 @@ func (s *Store) UpdateTag(ctx context.Context, tag domain.Tag) error {
 		})
 		if err != nil {
 			if isUniqueConstraintErr(err) {
-				return fmt.Errorf("%w: tag %q already exists", domain.ErrConflict, tag.NameEN)
+				return fmt.Errorf("%w: tag %q already exists", domain.ErrConflict, tag.Name)
 			}
 			if isForeignKeyConstraintErr(err) {
 				return fmt.Errorf("%w: parent tag not found", domain.ErrNotFound)
@@ -254,7 +247,7 @@ func (s *Store) MergeTag(ctx context.Context, sourceID, targetID string, candida
 		}
 
 		// Keep all non-colliding candidate aliases for target.
-		targetNameNorm := strings.ToLower(strings.TrimSpace(targetRow.NameEn))
+		targetNameNorm := strings.ToLower(strings.TrimSpace(targetRow.Name))
 		seen := make(map[string]struct{}, len(candidateAliases))
 		finalAliases := make([]string, 0, len(candidateAliases))
 		for _, raw := range candidateAliases {
@@ -269,7 +262,7 @@ func (s *Store) MergeTag(ctx context.Context, sourceID, targetID string, candida
 			if _, dup := seen[norm]; dup {
 				continue
 			}
-			if existing, err := q.GetTagByNameEN(ctx, a); err == nil && existing.ID != targetID {
+			if existing, err := q.GetTagByName(ctx, a); err == nil && existing.ID != targetID {
 				continue
 			}
 			if existing, err := q.GetTagByAliasNorm(ctx, norm); err == nil && existing.ID != targetID {
@@ -285,8 +278,7 @@ func (s *Store) MergeTag(ctx context.Context, sourceID, targetID string, candida
 		}
 		if _, err := q.UpdateTag(ctx, sqlcgen.UpdateTagParams{
 			ParentID:    targetRow.ParentID,
-			NameEn:      targetRow.NameEn,
-			NameZh:      targetRow.NameZh,
+			Name:        targetRow.Name,
 			AliasesJson: aliasesJSON,
 			Status:      targetRow.Status,
 			Description: targetRow.Description,
@@ -318,17 +310,32 @@ func (s *Store) MergeTag(ctx context.Context, sourceID, targetID string, candida
 	return merged, nil
 }
 
-func ensureNoTagNameAliasCollisionTx(ctx context.Context, q *sqlcgen.Queries, selfID, nameEN string, aliases []string) error {
-	if existing, err := q.GetTagByAliasNorm(ctx, strings.ToLower(strings.TrimSpace(nameEN))); err == nil && existing.ID != selfID {
-		return fmt.Errorf("%w: tag name %q collides with an alias of tag %q", domain.ErrConflict, nameEN, existing.NameEn)
+func ensureNoTagNameAliasCollisionTx(ctx context.Context, q *sqlcgen.Queries, selfID, name string, aliases []string) error {
+	trimmedName := strings.TrimSpace(name)
+	if existing, err := q.GetTagByName(ctx, trimmedName); err == nil && existing.ID != selfID {
+		return fmt.Errorf("%w: tag name %q collides with existing tag %q", domain.ErrConflict, trimmedName, existing.Name)
+	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("check tag name collision: %w", err)
+	}
+	if existing, err := q.GetTagByAliasNorm(ctx, strings.ToLower(trimmedName)); err == nil && existing.ID != selfID {
+		return fmt.Errorf("%w: tag name %q collides with an alias of tag %q", domain.ErrConflict, trimmedName, existing.Name)
 	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return fmt.Errorf("check tag name alias collision: %w", err)
 	}
 	for _, alias := range aliases {
-		if existing, err := q.GetTagByNameEN(ctx, alias); err == nil && existing.ID != selfID {
-			return fmt.Errorf("%w: alias %q collides with existing tag %q", domain.ErrConflict, alias, existing.NameEn)
+		trimmedAlias := strings.TrimSpace(alias)
+		if trimmedAlias == "" {
+			continue
+		}
+		if existing, err := q.GetTagByName(ctx, trimmedAlias); err == nil && existing.ID != selfID {
+			return fmt.Errorf("%w: alias %q collides with existing tag %q", domain.ErrConflict, trimmedAlias, existing.Name)
 		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("check alias name collision: %w", err)
+		}
+		if existing, err := q.GetTagByAliasNorm(ctx, strings.ToLower(trimmedAlias)); err == nil && existing.ID != selfID {
+			return fmt.Errorf("%w: alias %q is already assigned to tag %q", domain.ErrConflict, trimmedAlias, existing.Name)
+		} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("check alias collision: %w", err)
 		}
 	}
 	return nil
@@ -348,6 +355,9 @@ func syncTagAliasesTx(ctx context.Context, q *sqlcgen.Queries, tagID string, ali
 			TagID:     tagID,
 		}); err != nil {
 			if isUniqueConstraintErr(err) {
+				if owner, lookupErr := q.GetTagByAliasNorm(ctx, norm); lookupErr == nil {
+					return fmt.Errorf("%w: alias %q is already assigned to tag %q", domain.ErrConflict, a, owner.Name)
+				}
 				return fmt.Errorf("%w: tag alias %q is already assigned to another tag", domain.ErrConflict, a)
 			}
 			return fmt.Errorf("insert tag alias %q: %w", a, err)
@@ -385,8 +395,7 @@ func mapTag(row sqlcgen.Tag) (domain.Tag, error) {
 	return domain.Tag{
 		ID:          row.ID,
 		ParentID:    nullStringPtr(row.ParentID),
-		NameEN:      row.NameEn,
-		NameZH:      row.NameZh,
+		Name:        row.Name,
 		Aliases:     aliases,
 		Status:      domain.TagStatus(row.Status),
 		Description: row.Description,

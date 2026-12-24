@@ -95,7 +95,7 @@ type CreateItemInput struct {
 		Note               string         `json:"note,omitempty"`
 		FolderID           *string        `json:"folder_id,omitempty"`
 		TagIDs             []string       `json:"tag_ids,omitempty"`
-		TagNames           []string       `json:"tag_names,omitempty" doc:"Bilingual tag names or aliases; unknown names zero-friction create Draft Tags."`
+		TagNames           []string       `json:"tag_names,omitempty" doc:"Tag names or aliases; unknown names zero-friction create Draft Tags."`
 		ExternalID         *string        `json:"external_id,omitempty" maxLength:"256"`
 		ThumbnailSourceURL string         `json:"thumbnail_source_url,omitempty" maxLength:"4096"`
 		Keywords           string         `json:"keywords,omitempty"`

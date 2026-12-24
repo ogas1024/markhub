@@ -95,14 +95,12 @@ type FolderChangeDTO struct {
 type TagChangeDTO struct {
 	Action        string   `json:"action" enum:"created,promoted,updated,merged,deleted"`
 	ID            string   `json:"id"`
-	NameEN        string   `json:"name_en"`
-	NameZH        string   `json:"name_zh,omitempty"`
-	OldNameEN     string   `json:"old_name_en,omitempty"`
-	OldNameZH     string   `json:"old_name_zh,omitempty"`
+	Name          string   `json:"name"`
+	OldName       string   `json:"old_name,omitempty"`
 	OldStatus     string   `json:"old_status,omitempty"`
 	NewStatus     string   `json:"new_status,omitempty"`
 	IntoID        string   `json:"into_id,omitempty"`
-	IntoNameEN    string   `json:"into_name_en,omitempty"`
+	IntoName      string   `json:"into_name,omitempty"`
 	AddAsAlias    bool     `json:"add_as_alias,omitempty"`
 	AffectedItems int      `json:"affected_items,omitempty"`
 	Details       []string `json:"details,omitempty"`
@@ -305,7 +303,7 @@ type BatchUpdateItemsInput struct {
 	Body struct {
 		ItemIDs         []string         `json:"item_ids" minItems:"1" maxItems:"500"`
 		FolderID        PatchString      `json:"folder_id,omitempty" required:"false" doc:"Target Folder ID, null for Inbox, or omit to keep Folder unchanged."`
-		SetTags         PatchStringSlice `json:"set_tags,omitempty" required:"false" doc:"Replace Tags on matched Items (IDs, name_en, name_zh, or aliases). Mutually exclusive with add_tags/remove_tags."`
+		SetTags         PatchStringSlice `json:"set_tags,omitempty" required:"false" doc:"Replace Tags on matched Items (IDs, primary names, or aliases). Mutually exclusive with add_tags/remove_tags."`
 		AddTags         []string         `json:"add_tags,omitempty" doc:"Add Tags to matched Items."`
 		RemoveTags      []string         `json:"remove_tags,omitempty" doc:"Remove Tags from matched Items."`
 		CreateDraftTags bool             `json:"create_draft_tags,omitempty" doc:"When true, unknown tag names in set_tags/add_tags auto-create Draft Tags."`
@@ -426,7 +424,7 @@ func (s *Server) registerStructureRoutes() {
 		OperationID: "exportStructure",
 		Method:      http.MethodGet,
 		Path:        "/api/v1/export/structure",
-		Summary:     "Export current Folders, bilingual Tags, and active Item assignments as structure.yaml",
+		Summary:     "Export current Folders, Tags, and active Item assignments as structure.yaml",
 		Tags:        []string{"Structure"},
 		Security:    anyAuth,
 		Middlewares: huma.Middlewares{s.requireAuthMiddleware},
@@ -803,14 +801,12 @@ func toPlanDiffDTO(d domain.PlanDiff) PlanDiffDTO {
 		tagChanges = append(tagChanges, TagChangeDTO{
 			Action:        tc.Action,
 			ID:            tc.ID,
-			NameEN:        tc.NameEN,
-			NameZH:        tc.NameZH,
-			OldNameEN:     tc.OldNameEN,
-			OldNameZH:     tc.OldNameZH,
+			Name:          tc.Name,
+			OldName:       tc.OldName,
 			OldStatus:     tc.OldStatus,
 			NewStatus:     tc.NewStatus,
 			IntoID:        tc.IntoID,
-			IntoNameEN:    tc.IntoNameEN,
+			IntoName:      tc.IntoName,
 			AddAsAlias:    tc.AddAsAlias,
 			AffectedItems: tc.AffectedItems,
 			Details:       tc.Details,

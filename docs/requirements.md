@@ -73,11 +73,11 @@ erDiagram
 |---|---|
 | **Item（条目）** | 必对应一个 URL。核心字段：`id`、`url`、`canonical_key`、`platform`（自动推导）、`kind`（`video` / `repo` / `account` / `link`，自动推导）、`external_id`（平台稳定 ID，用于幂等导入）、`title`（可自定义）与 `original_title`、`note`（Markdown 个人笔记）、`folder_id`（可空，空即在 Inbox）、`thumbnail_path`（本地 WebP 相对路径）、`ai_summary`（中文用途摘要）、`keywords`（平台 Topics / AI 抽取词，**仅用于检索，不入标签表**）、`meta`（JSON 类型化扩展字段，平台抓取数据与个人数据分离）、`capture_channel`（`web` / `extension` / `import` / `tg_bot` / `api`）、`created_at`、`deleted_at`（软删回收站） |
 | **Folder（文件夹）** | 无限嵌套树，条目的唯一归属位置（D1）；单一自由命名、支持排序与图标 |
-| **Tag（双语标签）** | 独立 `tags` 表：`id`、`name_en`（英文规范名，如 `tech/soft-router`）、`name_zh`（中文名，如 `软路由`）、`aliases`（别名数组，如 `["openwrt", "旁路由"]`）、`status`（`formal` / `draft`）、`parent_id`（浅层 2 级分面）、`description` |
+| **Tag（标签）** | 独立 `tags` 表：`id`、`name`（单一主名，中英文或 2 级分面均可，如 `tech/soft-router` 或 `软路由`）、`aliases`（别名数组，如 `["软路由", "openwrt", "旁路由"]`，全局不区分大小写唯一）、`status`（`formal` / `draft`）、`parent_id`（浅层 2 级分面）、`description` |
 | **SmartList（纯查询视图）** | 100% 无状态保存查询 + 展示模式（列表/卡片/表格）+ 排序，支持父子嵌套，底层按文件夹/标签稳定 ID 引用 |
 | **Guide（整理规则）** | 一份简洁的 Markdown 文本，记录个人分类边界、标签约定与例外；供外部 Agent 通过 CLI / MCP 读取与更新，每次快照顺带留档 |
 | **PendingPlan（待审变更计划）** | 外部 Agent 提交 YAML 或批量重构后生成的 Dry-run 计划，含校验结果、统计、树对比与迁移样本，供终端或 Web 确认/放弃 |
-| **StructureSnapshot（结构快照）** | 每次批量重构应用前自动保存的完整结构状态（文件夹树、双语标签表、全部条目的 `folder_id` / `tag_ids` 映射及当时 `Guide` 副本，不含条目正文与笔记，3.2k 条约 ~150KB），支持命名、跨版本对比与一键恢复 |
+| **StructureSnapshot（结构快照）** | 每次批量重构应用前自动保存的完整结构状态（文件夹树、标签表、全部条目的 `folder_id` / `tag_ids` 映射及当时 `Guide` 副本，不含条目正文与笔记，3.2k 条约 ~150KB），支持命名、跨版本对比与一键恢复 |
 | **Tombstone（墓碑）** | 被你彻底清除的条目的 `canonical_key` 与 `(platform, external_id)`，防止后续查漏补缺重新导入 |
 
 ### 2.1 侧栏结构
@@ -113,15 +113,15 @@ erDiagram
 - **F-ORG-4（回收站与墓碑）**：删除条目默认进入回收站（软删）；从回收站彻底清除时保留墓碑记录，设置页可查看「已由你移除」列表并按需解除墓碑恢复导入。
 - **F-ORG-5（封面本地缓存）**：导入或保存条目时，将封面/缩略图转码压缩为 WebP（约 30–50KB/张）持久化保存在本地 `./data/thumbnails/` 目录（境外图片自动走配置的出站代理或由客户端采集时一并提交），根治 B 站防盗链、视频失效裂图与境外图加载问题。
 
-### 3.3 双语标签体系与低摩擦流程（M1 基础，M2 补齐 AI 推荐）
+### 3.3 标签体系与低摩擦流程（M1 基础，M2 补齐 AI 推荐）
 
 - **分工原则**：文件夹回答「它住在哪里（唯一归宿）」，标签回答「它有哪些横切属性（多维度复用）」，推荐浅层 2 级分面（`命名空间/值`，如 `lang/rust`、`tech/soft-router`、`format/tutorial`、`status/active`），也允许无前缀顶级标签；查询父级 `#lang` 自动汇总所有子标签。
-- **F-TAG-1（双语与别名）**：独立 `tags` 表维护 `name_en`、`name_zh`、`aliases`、`status`（`formal` / `draft`）、`parent_id`、`description`。输入补全与搜索**同时匹配中文名、英文名与全部别名**；界面徽章默认显示简洁的 `name_en`（悬停与下拉显示 `name_zh`，设置里可一键切换为中文显示）；YAML 导出与外部 Agent 统一使用 `name_en`。
+- **F-TAG-1（单一主名与别名）**：独立 `tags` 表维护单一 `name`（不限语言）、`aliases`（1–128 字符，与主名共享全局不区分大小写唯一命名空间）、`status`（`formal` / `draft`）、`parent_id`、`description`。界面徽章与 `structure.yaml` 统一展示与引用主名 `name`（无独立中英文切换开关）；输入补全与检索同时匹配 `name` 与全部 `aliases`，命中主名时仅高亮主名、命中别名时在主名旁以低对比度括号展示命中别名（如 `#tech/soft-router (软路由)`）；支持原子 `promote_alias` 将任意别名升格为主名并将旧主名移至 `aliases[0]`。
 - **F-TAG-2（零压力创建）**：
-  - M2 保存界面先展示 **AI 推荐的已有 `formal` 标签**（一键点选，无需思考）；
-  - 输入框补全依次匹配 `formal` → `aliases` → `draft`；回车命中候选，无候选时回车直接无压创建为 `draft`（草稿阶段允许先仅填中或英文，样式上用虚线与正式标签区分）；
+  - M2 保存界面先展示 **AI 推荐的已有 `formal` 标签**（一键点选，无需思考，推荐提示词附带精简 `aliases` 提示）；
+  - 输入框补全依次匹配 `formal`（主名 → 别名）→ `draft`（别名 → 主名）；回车命中候选，无候选时回车直接无压创建为 `draft`（样式上用虚线与正式标签区分）；
   - **AI 推荐永远只从 `formal` 标签中选取**，防止草稿扩散。
-- **F-TAG-3（草稿提醒与清理）**：侧栏显示 `草稿标签 (N)` 计数徽章（当草稿数量 ≥ 10 或积压超 14 天时高亮提示），点击进入草稿列表并支持一键复制整理指令交由外部 Agent 批处理（升格并补全中英文/别名、并入已有正式标签、或删除）。合并或改名标签时，引用该标签 ID 的 SmartList 自动生效。
+- **F-TAG-3（草稿提醒与清理）**：侧栏显示 `草稿标签 (N)` 计数徽章（当草稿数量 ≥ 10 或积压超 14 天时高亮提示），点击进入草稿列表并支持一键复制整理指令交由外部 Agent 批处理（升格并整理主名/别名、并入已有正式标签、或删除）。合并或改名标签时，引用该标签 ID 的 SmartList 自动生效。
 
 ### 3.4 精确去重与 URL 自动识别（M1）
 
@@ -157,7 +157,7 @@ erDiagram
 
 ### 3.6 元数据检索与按需语义增强（M1 基础，M2 补齐 AI 摘要）
 
-- **F-SEARCH-1（纯粹元数据检索，不爬网页正文）**：使用 SQLite FTS5（含中文友好分词/双字索引）检索：自定义标题、原标题、URL、`note`、标签（`name_en` + `name_zh` + `aliases`）、`keywords`、GitHub 仓库简介与截断 README（~16KB）、视频 UP 主与简介、AI 生成的中文用途摘要。**绝不抓取与索引普通网页正文**。
+- **F-SEARCH-1（纯粹元数据检索，不爬网页正文）**：使用 SQLite FTS5（含中文友好分词/双字索引）检索：自定义标题、原标题、URL、`note`、标签（`name` + `aliases`）、`keywords`、GitHub 仓库简介与截断 README（~16KB）、视频 UP 主与简介、AI 生成的中文用途摘要。**绝不抓取与索引普通网页正文**。
 - **F-SEARCH-2（命中字段高亮）**：每条搜索结果清晰标注命中来源（如「命中：笔记」「命中：README」「命中：标签别名」）并高亮命中片段。
 - **F-SEARCH-3**：支持 ⌘K 全局命令面板，查询结果可一键保存为 SmartList。
 - **F-SEARCH-4（向量语义检索触发条件）**：M1/M2 不引入向量数据库与 Embedding 流水线；等 M2 补齐中文用途摘要后，用你编写的 **10–20 个「只记得用途」真实问题**做召回基准——若 Top-5 命中率 ≥ 80% 则无需上向量；若未达标，再独立叠加外部 Embedding API + `sqlite-vec` / 内存余弦检索（检索层与核心存储解耦，随时可加可换）。
@@ -187,11 +187,11 @@ MarkHub 不在内部造重型 AI 规划台，而是为 **Claude Code / Codex / O
 ### 4.2 结构即代码（YAML）、预览与快照回滚
 
 - **三端统一**：REST（OpenAPI 3.1）+ Go 内置 CLI（`markhub`）+ MCP Server，全部直接调用同一套 `internal/core` 业务层。
-- **全库压缩导出**：提供一键导出全库单行摘要（ID、标题、platform/kind、当前文件夹、标签、中文摘要，3.2k 条约 10–15 万 token）与**结构 YAML**（文件夹树、双语标签词表、SmartList、条目归属映射），外部 Agent 可直接读取、写脚本分析或修改 YAML。
+- **全库压缩导出**：提供一键导出全库单行摘要（ID、标题、platform/kind、当前文件夹、标签、中文摘要，3.2k 条约 10–15 万 token）与**结构 YAML**（文件夹树、标签词表、SmartList、条目归属映射），外部 Agent 可直接读取、写脚本分析或修改 YAML。
 - **双端预览**：提交计划（`markhub plan apply structure.yaml` 或 MCP 工具）后：
   - 终端/MCP 直接返回精炼统计摘要（新建/改名/删除文件夹数、标签升格与合并表、按「原文件夹 → 新文件夹」分组的搬迁条数与样本）；
   - 同时生成轻量 Web 预览页链接 `/plans/:id`（直观展示左右文件夹树对比、标签变化表与搬迁分组样本），支持一键「确认执行」或「放弃」。
-- **自动结构快照回滚**：确认执行计划时，服务端在事务中先自动写入一份完整 `StructureSnapshot`（含当前文件夹树、双语标签表、全库条目映射及 `Guide` 副本，约 ~150KB）再原子落库。发现重构不满意时，可随时与任意历史快照做 Diff 对比并**一键恢复整库结构**（丝毫不影响重构后新写的个人 `note` 或新增条目的元数据）。
+- **自动结构快照回滚**：确认执行计划时，服务端在事务中先自动写入一份完整 `StructureSnapshot`（含当前文件夹树、标签表、全库条目映射及 `Guide` 副本，约 ~150KB）再原子落库。发现重构不满意时，可随时与任意历史快照做 Diff 对比并**一键恢复整库结构**（丝毫不影响重构后新写的个人 `note` 或新增条目的元数据）。
 
 ### 4.3 极简整理规则文档（Guide）
 
@@ -213,7 +213,7 @@ MarkHub 不在内部造重型 AI 规划台，而是为 **Claude Code / Codex / O
 ## 6. Zen 浏览器扩展（M2）
 
 - **目标**：优先适配 **Zen Browser（Firefox WebExtension）**，代码保持跨浏览器兼容以便后续编译 Chrome 版。
-- **F-EXT-1（一键保存）**：弹窗选择文件夹、双语标签自动补全（手打新词无压建 `draft`）、写 `note`，异步展示 AI 推荐的文件夹与正式标签。
+- **F-EXT-1（一键保存）**：弹窗选择文件夹、标签与别名自动补全（手打新词无压建 `draft`）、写 `note`，异步展示 AI 推荐的文件夹与正式标签。
 - **F-EXT-2（本地即时已收藏标识）**：在扩展本地同步并缓存全库规范化键哈希（3.2k 条约 ~100KB），使用共享 `url-rules.json` 本地即时匹配，**浏览记录绝不发往服务器**。命中时图标高亮，点击可直接查看所在文件夹或追加分 P/时间点笔记。
 - **F-EXT-3（平台页轻量提示）**：在 B 站、YouTube、GitHub 页面显示当前视频/仓库/UP 主是否已收藏及所在文件夹。
 - **F-EXT-4（客户端登录态采集器）**：内置「一键同步 B 站收藏/关注到 MarkHub」功能（参考 BiliShelf 节流策略，复用浏览器登录态与家用 IP，Cookie 永不离开浏览器，采集后推送到 MarkHub 导入接口）；M3 同样模式扩展至 X 书签与 YouTube 稍后再看。
@@ -237,7 +237,7 @@ MarkHub 不在内部造重型 AI 规划台，而是为 **Claude Code / Codex / O
 
 ## 8. 导出、备份与迁移（M1）
 
-- **全量导出与恢复**：提供带版本号的完整 JSON 导出（含条目、文件夹树、双语标签表、SmartList、`Guide`、结构快照、墓碑）+ 通用 HTML 书签 + CSV 导出；**空库导入该 JSON 后数据逐项完整一致**。
+- **全量导出与恢复**：提供带版本号的完整 JSON 导出（含条目、文件夹树、标签表、SmartList、`Guide`、结构快照、墓碑；恢复端向后兼容旧版 `name_en`/`name_zh` 导出包）+ 通用 HTML 书签 + CSV 导出；**空库导入该 JSON 后数据逐项完整一致**。
 - **可配置 WebDAV 自动备份（坚果云）**：
   - 在设置中配置 WebDAV 地址、账号、应用密码、目标路径、**定时周期（如每日凌晨）**与**历史保留份数（如最近 30 份）**，并支持手动一键触发；
   - 每次备份使用 SQLite 在线快照（`VACUUM INTO`）+ 全量 JSON 导出打成轻量压缩包（3.2k 条仅 ~1–3MB），按时间戳命名上传并自动清理超期旧包；
@@ -259,7 +259,7 @@ MarkHub 不在内部造重型 AI 规划台，而是为 **Claude Code / Codex / O
 
 - **后端（Go 单二进制，内存目标 ~20–40MB）**：
   - **严格分层保证框架与存储可替换**：
-    - `internal/core`：纯 Go 领域模型与核心业务逻辑（文件夹、双语标签、SmartList 解析、URL 识别与去重、YAML Diff/Plan、结构快照），**零 HTTP 框架依赖、零数据库驱动依赖**；
+    - `internal/core`：纯 Go 领域模型与核心业务逻辑（文件夹、标签、SmartList 解析、URL 识别与去重、YAML Diff/Plan、结构快照），**零 HTTP 框架依赖、零数据库驱动依赖**；
     - `internal/store`：SQLite（WAL 模式 + FTS5 中文索引）仓储实现（可配合 `sqlc` 生成强类型查询代码；未来若需切 Postgres 仅替换本层）；
     - `internal/http`：薄 HTTP 传输层（基于贴近 `net/http` 标准库的轻量路由如 Chi / Huma，并导出 **OpenAPI 3.1** 契约；未来换 Gin/Echo/标准库仅动本层）；
     - `internal/worker`：进程内轻量异步队列与定时调度（封面抓取转码、AI 摘要富化、WebDAV 定时备份、TG Bot 长轮询），无需 Redis 和独立 worker 容器；
@@ -280,7 +280,7 @@ MarkHub 不在内部造重型 AI 规划台，而是为 **Claude Code / Codex / O
 | A02 | 同一来源连续导入两次（或中途中断重试） | 第二次新增条目为 0，无重复记录，已有个人标题/文件夹/`note` 不被覆盖 | M1 |
 | A03 | 删除某 GitHub 条目并清空回收站，再执行 GitHub 查漏补缺 | 墓碑生效，条目不复活；可在导入设置里查看并解除墓碑 | M1 |
 | A04 | URL 自动识别与去重 | `BV` / `b23.tv` → `bilibili + video`；`space.bilibili.com/...` → `bilibili + account`；GitHub 仓库按 `node_id`，Issue 作为独立 `link` 条目；重复收藏分 P 提示已收藏并可记入 `note` | M1 |
-| A05 | 双语标签搜索与零压力创建 | 搜中文 `软路由` 或别名 `openwrt` 命中 `tech/soft-router`；输入不存在的新词回车创建 `draft`，正式标签数不变；侧栏显示草稿计数提醒 | M1 |
+| A05 | 标签别名搜索与零压力创建 | 搜别名 `软路由` 或 `openwrt` 命中 `tech/soft-router` 并以弱化括号展示命中别名；输入不存在的新词回车创建 `draft`，正式标签数不变；侧栏显示草稿计数提醒 | M1 |
 | A06 | 外部 Agent 提交结构 YAML 变更计划 | `read-only` Token 拒绝写操作；`read-write` Token 生成 `PendingPlan`，终端与 `/plans/:id` 显示树对比与搬迁样本；接口无法触发硬删除或覆盖 `note` | M1 |
 | A07 | 应用重构计划后一键回滚快照 | 应用前自动保存结构快照；重构后即便修改了某条目 `note`，一键恢复快照可将文件夹/标签/归属完整回滚且保留新写的 `note` | M1 |
 | A08 | 导出 JSON 恢复 + WebDAV 自动备份 | 导出 JSON 在空库完整恢复后逐项一致；WebDAV 定时任务按配置上传压缩包到坚果云并自动按保留份数清理旧包（不含缩略图） | M1 |

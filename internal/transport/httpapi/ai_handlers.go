@@ -51,9 +51,8 @@ type AIFolderSuggestionDTO struct {
 }
 
 type AITagSuggestionDTO struct {
-	ID     string `json:"id"`
-	NameEN string `json:"name_en"`
-	NameZH string `json:"name_zh,omitempty"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type AIRecommendOutput struct {
@@ -207,9 +206,8 @@ func (s *Server) registerAIRoutes() {
 		out.Body.Tags = make([]AITagSuggestionDTO, 0, len(res.Tags))
 		for _, t := range res.Tags {
 			out.Body.Tags = append(out.Body.Tags, AITagSuggestionDTO{
-				ID:     t.ID,
-				NameEN: t.NameEN,
-				NameZH: t.NameZH,
+				ID:   t.ID,
+				Name: t.Name,
 			})
 		}
 		return out, nil

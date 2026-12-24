@@ -604,10 +604,10 @@ func (a *AI) Recommend(ctx context.Context, principal domain.Principal, req doma
 		return domain.AIRecommendResult{}, err
 	}
 	type candidateTag struct {
-		ID          string `json:"id"`
-		NameEN      string `json:"name_en"`
-		NameZH      string `json:"name_zh,omitempty"`
-		Description string `json:"description,omitempty"`
+		ID          string   `json:"id"`
+		Name        string   `json:"name"`
+		Aliases     []string `json:"aliases,omitempty"`
+		Description string   `json:"description,omitempty"`
 	}
 	allowedFormalTags := make(map[string]domain.AITagSuggestion)
 	promptTags := make([]candidateTag, 0, min(len(tags), maxRecommendFormalTags))
@@ -617,15 +617,24 @@ func (a *AI) Recommend(ctx context.Context, principal domain.Principal, req doma
 			continue
 		}
 		allowedFormalTags[t.ID] = domain.AITagSuggestion{
-			ID:     t.ID,
-			NameEN: t.NameEN,
-			NameZH: t.NameZH,
+			ID:   t.ID,
+			Name: t.Name,
 		}
 		if len(promptTags) < maxRecommendFormalTags {
+			var aliasHints []string
+			if len(t.Aliases) > 0 {
+				capAliases := min(len(t.Aliases), 6)
+				aliasHints = make([]string, 0, capAliases)
+				for _, a := range t.Aliases[:capAliases] {
+					if trimmed := truncateRunes(strings.TrimSpace(a), 40); trimmed != "" {
+						aliasHints = append(aliasHints, trimmed)
+					}
+				}
+			}
 			promptTags = append(promptTags, candidateTag{
 				ID:          t.ID,
-				NameEN:      t.NameEN,
-				NameZH:      t.NameZH,
+				Name:        t.Name,
+				Aliases:     aliasHints,
 				Description: truncateRunes(strings.TrimSpace(t.Description), 80),
 			})
 		}

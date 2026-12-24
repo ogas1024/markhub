@@ -75,7 +75,7 @@ func TestSmartListsHTTPCRUDPreviewAndAuthMatrix(t *testing.T) {
 	admin := domain.Principal{Actor: "ogas", Method: domain.AuthMethodSession}
 
 	fTech, _ := lib.CreateFolder(ctx, admin, core.CreateFolderInput{Name: "技术"})
-	tRouter, _ := lib.CreateTag(ctx, admin, core.CreateTagInput{NameEN: "tech/soft-router", NameZH: "软路由", Status: domain.TagStatusFormal})
+	tRouter, _ := lib.CreateTag(ctx, admin, core.CreateTagInput{Name: "tech/soft-router", Aliases: []string{"软路由"}, Status: domain.TagStatusFormal})
 	itVid, err := lib.CreateItem(ctx, admin, core.CreateItemInput{
 		URL:      "https://www.bilibili.com/video/BV1httpTest01",
 		Title:    "B站软路由实操",

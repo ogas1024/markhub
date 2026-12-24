@@ -300,7 +300,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Export current Folders, bilingual Tags, and active Item assignments as structure.yaml */
+        /** Export current Folders, Tags, and active Item assignments as structure.yaml */
         get: operations["exportStructure"];
         put?: never;
         post?: never;
@@ -942,10 +942,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List or search bilingual Tags (matching name_en, name_zh, and aliases) with Draft Tag reminder stats */
+        /** List or search Tags (matching primary name and aliases) with Draft Tag reminder stats */
         get: operations["listTags"];
         put?: never;
-        /** Create a bilingual Formal or Draft Tag (max depth 2) */
+        /** Create a Formal or Draft Tag (max depth 2) */
         post: operations["createTag"];
         delete?: never;
         options?: never;
@@ -967,7 +967,7 @@ export interface paths {
         delete: operations["deleteTag"];
         options?: never;
         head?: never;
-        /** Update a Tag's bilingual names, aliases, parent, status, or description */
+        /** Update a Tag's primary name, aliases (full, incremental, or promote_alias swap), parent, status, or description */
         patch: operations["updateTag"];
         trace?: never;
     };
@@ -1241,8 +1241,7 @@ export interface components {
         };
         AITagSuggestionDTO: {
             id: string;
-            name_en: string;
-            name_zh?: string;
+            name: string;
         };
         AITestConnectionInputBody: {
             /**
@@ -1327,7 +1326,7 @@ export interface components {
             item_ids: string[] | null;
             /** @description Remove Tags from matched Items. */
             remove_tags?: string[] | null;
-            /** @description Replace Tags on matched Items (IDs, name_en, name_zh, or aliases). Mutually exclusive with add_tags/remove_tags. */
+            /** @description Replace Tags on matched Items (IDs, primary names, or aliases). Mutually exclusive with add_tags/remove_tags. */
             set_tags?: string[];
         };
         BatchUpdateItemsOutputBody: {
@@ -1504,7 +1503,7 @@ export interface components {
             /** Format: date-time */
             source_created_at?: string;
             tag_ids?: string[] | null;
-            /** @description Bilingual tag names or aliases; unknown names zero-friction create Draft Tags. */
+            /** @description Tag names or aliases; unknown names zero-friction create Draft Tags. */
             tag_names?: string[] | null;
             thumbnail_source_url?: string;
             title?: string;
@@ -1565,8 +1564,7 @@ export interface components {
             readonly $schema?: string;
             aliases?: string[] | null;
             description?: string;
-            name_en?: string;
-            name_zh?: string;
+            name: string;
             parent_id?: string;
             /** @enum {string} */
             status?: "formal" | "draft";
@@ -1762,7 +1760,10 @@ export interface components {
             created_at: string;
             description?: string;
             id: string;
-            name_en: string;
+            name?: string;
+            /** @description Deprecated pre-v0.4 field accepted on restore. */
+            name_en?: string;
+            /** @description Deprecated pre-v0.4 field folded into aliases on restore. */
             name_zh?: string;
             parent_id?: string;
             /** @enum {string} */
@@ -2880,12 +2881,10 @@ export interface components {
             details?: string[] | null;
             id: string;
             into_id?: string;
-            into_name_en?: string;
-            name_en: string;
-            name_zh?: string;
+            into_name?: string;
+            name: string;
             new_status?: string;
-            old_name_en?: string;
-            old_name_zh?: string;
+            old_name?: string;
             old_status?: string;
         };
         TagDTO: {
@@ -2902,9 +2901,10 @@ export interface components {
             id: string;
             /** Format: int64 */
             item_count?: number;
-            matched_by?: string;
-            name_en: string;
-            name_zh: string;
+            matched_aliases?: string[] | null;
+            /** @enum {string} */
+            matched_by?: "name" | "alias";
+            name: string;
             parent_id?: string;
             /** @enum {string} */
             status: "formal" | "draft";
@@ -3016,8 +3016,6 @@ export interface components {
             /** @enum {string} */
             language: "system" | "zh-CN" | "en";
             /** @enum {string} */
-            tag_display: "en" | "zh";
-            /** @enum {string} */
             theme: "system" | "light" | "dark";
         };
         UpdateAIProviderDTO: {
@@ -3125,11 +3123,19 @@ export interface components {
              * @example https://example.com/UpdateTagInputBody.json
              */
             readonly $schema?: string;
+            /** @description Incrementally add aliases (each 1..128 characters). */
+            add_aliases?: string[] | null;
+            /** @description Full alias list replacement preserving order; mutually exclusive with add_aliases/remove_aliases. */
             aliases?: string[];
             description?: string;
-            name_en?: string;
-            name_zh?: string;
+            /** @description When true and name changes, preserves the previous primary name at aliases[0] (default false). */
+            keep_old_name_as_alias?: boolean;
+            name?: string;
             parent_id?: string | null;
+            /** @description Atomically promote an existing alias to primary name and move the previous primary name to aliases[0]. */
+            promote_alias?: string;
+            /** @description Incrementally remove aliases (case-insensitive). */
+            remove_aliases?: string[] | null;
             /** @enum {string} */
             status?: "formal" | "draft";
         };
@@ -3148,8 +3154,6 @@ export interface components {
         UpdateUIPrefsDTO: {
             /** @enum {string} */
             language?: "system" | "zh-CN" | "en";
-            /** @enum {string} */
-            tag_display?: "en" | "zh";
             /** @enum {string} */
             theme?: "system" | "light" | "dark";
         };
@@ -5415,7 +5419,7 @@ export interface operations {
     listTags: {
         parameters: {
             query?: {
-                /** @description Bilingual search across name_en, name_zh, and aliases */
+                /** @description Search across primary tag name and aliases */
                 q?: string;
                 /** @description Optional filter by tag status */
                 status?: "formal" | "draft";

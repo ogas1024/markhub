@@ -101,7 +101,7 @@ func TestS2aHTTPAuthMatrixAndA04A05EndToEnd(t *testing.T) {
 	if rec := doJSON(t, h, http.MethodPost, "/api/v1/folders", map[string]any{"name": "Denied"}, roHeader, nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("RO POST /folders: got %d, want 403", rec.Code)
 	}
-	if rec := doJSON(t, h, http.MethodPost, "/api/v1/tags", map[string]any{"name_en": "denied"}, roHeader, nil); rec.Code != http.StatusForbidden {
+	if rec := doJSON(t, h, http.MethodPost, "/api/v1/tags", map[string]any{"name": "denied"}, roHeader, nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("RO POST /tags: got %d, want 403", rec.Code)
 	}
 	if rec := doJSON(t, h, http.MethodPost, "/api/v1/items", map[string]any{"url": "https://example.com"}, roHeader, nil); rec.Code != http.StatusForbidden {
@@ -125,9 +125,8 @@ func TestS2aHTTPAuthMatrixAndA04A05EndToEnd(t *testing.T) {
 
 	// 4. A05 over HTTP: create formal bilingual tag, search ZH & alias, zero-friction draft tag on item save.
 	tagRec := doJSON(t, h, http.MethodPost, "/api/v1/tags", map[string]any{
-		"name_en": "tech/soft-router",
-		"name_zh": "软路由",
-		"aliases": []string{"openwrt", "旁路由"},
+		"name":    "tech/soft-router",
+		"aliases": []string{"软路由", "openwrt", "旁路由"},
 		"status":  "formal",
 	}, rwHeader, nil)
 	if tagRec.Code != http.StatusCreated {
@@ -289,5 +288,133 @@ func TestS2aHTTPAuthMatrixAndA04A05EndToEnd(t *testing.T) {
 	tombDel := doJSON(t, h, http.MethodDelete, "/api/v1/tombstones/"+tomb.ID, nil, rwHeader, nil)
 	if tombDel.Code != http.StatusOK {
 		t.Fatalf("DELETE /tombstones: code=%d body=%s", tombDel.Code, tombDel.Body.String())
+	}
+}
+
+func TestTagPatchPromoteAliasValidationAndConflictsHTTP(t *testing.T) {
+	t.Parallel()
+
+	h, _, roHeader, rwHeader := setupLibraryTestServer(t, nil)
+
+	// Create two tags.
+	t1Rec := doJSON(t, h, http.MethodPost, "/api/v1/tags", map[string]any{
+		"name":    "tech/soft-router",
+		"aliases": []string{"软路由", "openwrt", "旁路由"},
+		"status":  "formal",
+	}, rwHeader, nil)
+	if t1Rec.Code != http.StatusCreated {
+		t.Fatalf("POST /tags t1: %d %s", t1Rec.Code, t1Rec.Body.String())
+	}
+	var t1 struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(t1Rec.Body.Bytes(), &t1)
+
+	t2Rec := doJSON(t, h, http.MethodPost, "/api/v1/tags", map[string]any{
+		"name":    "lang/go",
+		"aliases": []string{"golang"},
+		"status":  "formal",
+	}, rwHeader, nil)
+	if t2Rec.Code != http.StatusCreated {
+		t.Fatalf("POST /tags t2: %d %s", t2Rec.Code, t2Rec.Body.String())
+	}
+	var t2 struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(t2Rec.Body.Bytes(), &t2)
+
+	// GET /tags?q=... returns matched_by and matched_aliases.
+	aliasSearch := doJSON(t, h, http.MethodGet, "/api/v1/tags?q=openwrt", nil, roHeader, nil)
+	if aliasSearch.Code != http.StatusOK {
+		t.Fatalf("GET /tags?q=openwrt: %d %s", aliasSearch.Code, aliasSearch.Body.String())
+	}
+	var aliasList struct {
+		Tags []httpapi.TagDTO `json:"tags"`
+	}
+	if err := json.Unmarshal(aliasSearch.Body.Bytes(), &aliasList); err != nil {
+		t.Fatalf("unmarshal aliasList: %v", err)
+	}
+	if len(aliasList.Tags) != 1 || aliasList.Tags[0].MatchedBy != "alias" || len(aliasList.Tags[0].MatchedAliases) != 1 || aliasList.Tags[0].MatchedAliases[0] != "openwrt" {
+		t.Fatalf("unexpected alias search response: %+v", aliasList.Tags)
+	}
+
+	nameSearch := doJSON(t, h, http.MethodGet, "/api/v1/tags?q=soft-router", nil, roHeader, nil)
+	var nameList struct {
+		Tags []httpapi.TagDTO `json:"tags"`
+	}
+	_ = json.Unmarshal(nameSearch.Body.Bytes(), &nameList)
+	if len(nameList.Tags) != 1 || nameList.Tags[0].MatchedBy != "name" || len(nameList.Tags[0].MatchedAliases) != 0 {
+		t.Fatalf("unexpected primary search response: %+v", nameList.Tags)
+	}
+
+	// PATCH promote_alias swaps primary & moves old primary to aliases[0].
+	promRec := doJSON(t, h, http.MethodPatch, "/api/v1/tags/"+t1.ID, map[string]any{
+		"promote_alias": "软路由",
+	}, rwHeader, nil)
+	if promRec.Code != http.StatusOK {
+		t.Fatalf("PATCH promote_alias: %d %s", promRec.Code, promRec.Body.String())
+	}
+	var promoted httpapi.TagDTO
+	_ = json.Unmarshal(promRec.Body.Bytes(), &promoted)
+	if promoted.Name != "软路由" || len(promoted.Aliases) != 3 || promoted.Aliases[0] != "tech/soft-router" {
+		t.Fatalf("unexpected promoted DTO: %+v", promoted)
+	}
+
+	// PATCH add_aliases + remove_aliases + case-only name update.
+	incRec := doJSON(t, h, http.MethodPatch, "/api/v1/tags/"+t2.ID, map[string]any{
+		"name":           "Lang/Go",
+		"add_aliases":    []string{"Go语言"},
+		"remove_aliases": []string{"GOLANG"},
+	}, rwHeader, nil)
+	if incRec.Code != http.StatusOK {
+		t.Fatalf("PATCH incremental: %d %s", incRec.Code, incRec.Body.String())
+	}
+	var incDTO httpapi.TagDTO
+	_ = json.Unmarshal(incRec.Body.Bytes(), &incDTO)
+	if incDTO.Name != "Lang/Go" || len(incDTO.Aliases) != 1 || incDTO.Aliases[0] != "Go语言" {
+		t.Fatalf("unexpected incremental DTO: %+v", incDTO)
+	}
+
+	// PATCH name with keep_old_name_as_alias=true.
+	renameRec := doJSON(t, h, http.MethodPatch, "/api/v1/tags/"+t2.ID, map[string]any{
+		"name":                   "go",
+		"keep_old_name_as_alias": true,
+	}, rwHeader, nil)
+	if renameRec.Code != http.StatusOK {
+		t.Fatalf("PATCH keep_old_name_as_alias: %d %s", renameRec.Code, renameRec.Body.String())
+	}
+	var renamedDTO httpapi.TagDTO
+	_ = json.Unmarshal(renameRec.Body.Bytes(), &renamedDTO)
+	if renamedDTO.Name != "go" || len(renamedDTO.Aliases) != 2 || renamedDTO.Aliases[0] != "Lang/Go" {
+		t.Fatalf("unexpected renamed DTO: %+v", renamedDTO)
+	}
+
+	// Validation: 129-char alias -> 422; aliases + add_aliases -> 422.
+	tooLongRec := doJSON(t, h, http.MethodPatch, "/api/v1/tags/"+t2.ID, map[string]any{
+		"add_aliases": []string{strings.Repeat("x", 129)},
+	}, rwHeader, nil)
+	if tooLongRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("129-char alias: got %d, want 422 body=%s", tooLongRec.Code, tooLongRec.Body.String())
+	}
+	mutexRec := doJSON(t, h, http.MethodPatch, "/api/v1/tags/"+t2.ID, map[string]any{
+		"aliases":     []string{"a"},
+		"add_aliases": []string{"b"},
+	}, rwHeader, nil)
+	if mutexRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("aliases + add_aliases: got %d, want 422 body=%s", mutexRec.Code, mutexRec.Body.String())
+	}
+
+	// 409 Conflict naming colliding tag for both name and alias collisions.
+	conflictName := doJSON(t, h, http.MethodPatch, "/api/v1/tags/"+t2.ID, map[string]any{
+		"name": "openwrt",
+	}, rwHeader, nil)
+	if conflictName.Code != http.StatusConflict || !strings.Contains(conflictName.Body.String(), "软路由") {
+		t.Fatalf("name vs alias conflict: got %d body=%s", conflictName.Code, conflictName.Body.String())
+	}
+	conflictAlias := doJSON(t, h, http.MethodPatch, "/api/v1/tags/"+t2.ID, map[string]any{
+		"add_aliases": []string{"软路由"},
+	}, rwHeader, nil)
+	if conflictAlias.Code != http.StatusConflict || !strings.Contains(conflictAlias.Body.String(), "软路由") {
+		t.Fatalf("alias vs name conflict: got %d body=%s", conflictAlias.Code, conflictAlias.Body.String())
 	}
 }
