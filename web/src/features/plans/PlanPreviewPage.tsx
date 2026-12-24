@@ -82,7 +82,7 @@ export function PlanPreviewPage({
 
   return (
     <div className="flex h-full flex-1 flex-col overflow-hidden">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-white px-6 py-3.5 dark:border-zinc-800 dark:bg-zinc-950">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 py-3 sm:px-6 sm:py-3.5 dark:border-zinc-800 dark:bg-zinc-950">
         <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
@@ -139,7 +139,7 @@ export function PlanPreviewPage({
         )}
       </header>
 
-      <div className="flex-1 overflow-y-auto px-6 py-5">
+      <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
         <div className="mx-auto max-w-5xl space-y-5">
           {planQuery.isPending && (
             <div className="py-16 text-center text-xs text-zinc-400">正在加载变更计划详情…</div>

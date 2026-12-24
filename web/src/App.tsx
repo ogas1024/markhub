@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Menu, X } from "lucide-react";
+import { Compass, Menu, Plus, Search, X } from "lucide-react";
 import { api } from "./api/client";
 import { CommandPalette } from "./components/CommandPalette";
 import { FolderDialog, type FolderDialogState } from "./components/FolderDialogs";
@@ -12,10 +12,13 @@ import { PlanPreviewPage } from "./features/plans/PlanPreviewPage";
 import { PlansListPage } from "./features/plans/PlansListPage";
 import { SettingsPage } from "./features/settings/SettingsPage";
 import { SnapshotsPage } from "./features/snapshots/SnapshotsPage";
+import { StartPage } from "./features/start/StartPage";
 import { Sidebar, type WorkbenchScope } from "./features/workbench/Sidebar";
 import { WorkbenchPage } from "./features/workbench/WorkbenchPage";
 import { flattenFolderTree, flattenSmartListTree } from "./lib/format";
-import { useRouter } from "./lib/router";
+import { parseRoute, useRouter } from "./lib/router";
+import { parseShareTarget } from "./lib/shareTarget";
+import { clearStartPageCache } from "./lib/startPageCache";
 import { useThemePreference } from "./lib/theme";
 import type { FolderDTO, ItemDTO, Me, SmartListDTO, ThemePref } from "./lib/types";
 
@@ -29,7 +32,7 @@ function AuthenticatedShell({
   onPasswordChanged: () => void;
 }) {
   const qc = useQueryClient();
-  const { route, navigate } = useRouter();
+  const { route, search, navigate } = useRouter();
   const [scope, setScope] = useState<WorkbenchScope>({ type: "inbox" });
   const [searchQueryText, setSearchQueryText] = useState("");
   const [selectedItem, setSelectedItem] = useState<ItemDTO | null>(null);
@@ -39,12 +42,20 @@ function AuthenticatedShell({
   const [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null);
   const [smartListDialog, setSmartListDialog] = useState<SmartListDialogState | null>(null);
 
+  const isStartPage = route.page === "start";
+  const isShareRoute = route.page === "share";
+
+  const sharePayload = useMemo(
+    () => (isShareRoute ? parseShareTarget(search) : null),
+    [isShareRoute, search],
+  );
+
   useEffect(() => {
-    document.title = "MarkHub";
+    document.title = isStartPage ? "MarkHub · Start" : "MarkHub";
     return () => {
       document.title = "Sign in";
     };
-  }, []);
+  }, [isStartPage]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -117,7 +128,10 @@ function AuthenticatedShell({
     mutationFn: async () => {
       await api.POST("/api/v1/auth/logout");
     },
-    onSuccess: onLogout,
+    onSuccess: () => {
+      clearStartPageCache();
+      onLogout();
+    },
   });
 
   const deleteFolderMutation = useMutation({
@@ -151,6 +165,7 @@ function AuthenticatedShell({
       }
       void qc.invalidateQueries({ queryKey: ["smartlists"] });
       void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
+      void qc.invalidateQueries({ queryKey: ["start-page-view"] });
     },
   });
 
@@ -204,6 +219,22 @@ function AuthenticatedShell({
     }
   };
 
+  const showQuickSave = quickSaveOpen || isShareRoute;
+  const closeQuickSave = () => {
+    setQuickSaveOpen(false);
+    if (isShareRoute) {
+      navigate("/", true);
+    }
+  };
+
+  const shareBannerNotice = isShareRoute
+    ? sharePayload?.missingUrl
+      ? "未在系统分享内容中检测到有效链接，请手动粘贴 URL（MarkHub 仅收藏带链接的条目）。"
+      : sharePayload?.hasParams
+        ? "已从系统分享自动填充链接与附带说明，确认后即可保存。"
+        : undefined
+    : undefined;
+
   const sidebarNode = (
     <Sidebar
       me={me}
@@ -245,116 +276,190 @@ function AuthenticatedShell({
   );
 
   return (
-    <div className="flex h-screen w-screen overflow-hidden bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
-      <div className="hidden h-full md:flex">{sidebarNode}</div>
+    <div className="flex h-dvh w-screen overflow-hidden bg-zinc-50 text-zinc-900 dark:bg-zinc-950 dark:text-zinc-100">
+      {isStartPage ? (
+        <main className="flex min-h-0 flex-1 overflow-hidden">
+          <StartPage
+            smartLists={smartLists}
+            tagDisplay={tagDisplay}
+            theme={theme}
+            onCycleTheme={handleCycleTheme}
+            onNavigate={navigate}
+            onOpenQuickSave={() => setQuickSaveOpen(true)}
+            onOpenCommandPalette={() => setCmdkOpen(true)}
+            onOpenSearchInWorkbench={(q) => {
+              setScope({ type: "all" });
+              setSearchQueryText(q);
+              setSelectedItem(null);
+              navigate("/");
+            }}
+            onOpenSmartListInWorkbench={(smartListId) => {
+              setScope({ type: "smartlist", smartListId });
+              setSelectedItem(null);
+              navigate("/");
+            }}
+            onSelectItemInWorkbench={(item) => {
+              setScope(
+                item.folder_id
+                  ? { type: "folder", folderId: item.folder_id }
+                  : { type: "all" },
+              );
+              setSelectedItem(item);
+              navigate("/");
+            }}
+          />
+        </main>
+      ) : (
+        <>
+          <div className="hidden h-full md:flex">{sidebarNode}</div>
 
-      {mobileMenuOpen && (
-        <div
-          className="fixed inset-0 z-40 flex bg-zinc-950/40 md:hidden"
-          onClick={() => setMobileMenuOpen(false)}
-        >
-          <div className="relative h-full" onClick={(e) => e.stopPropagation()}>
-            {sidebarNode}
-            <button
-              type="button"
-              aria-label="关闭侧栏"
+          {mobileMenuOpen && (
+            <div
+              className="fixed inset-0 z-40 flex bg-zinc-950/45 backdrop-blur-[1px] md:hidden"
               onClick={() => setMobileMenuOpen(false)}
-              className="absolute top-2.5 right-[-40px] rounded-lg bg-white p-1.5 text-zinc-700 shadow dark:bg-zinc-900 dark:text-zinc-200"
             >
-              <X className="h-4 w-4" />
-            </button>
+              <div
+                className="relative flex h-full max-w-[85vw]"
+                onClick={(e) => e.stopPropagation()}
+              >
+                {sidebarNode}
+                <button
+                  type="button"
+                  aria-label="关闭侧栏"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="mt-2.5 ml-2 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-zinc-700 shadow dark:bg-zinc-900 dark:text-zinc-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+            <div className="safe-top flex h-11 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 bg-white px-2.5 md:hidden dark:border-zinc-800 dark:bg-zinc-950">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="打开导航菜单"
+                  onClick={() => setMobileMenuOpen(true)}
+                  className="rounded-md p-1.5 text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
+                >
+                  <Menu className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate("/")}
+                  className="truncate text-xs font-semibold tracking-tight"
+                >
+                  MarkHub
+                </button>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  aria-label="前往启动页"
+                  title="启动页 (/start)"
+                  onClick={() => navigate("/start")}
+                  className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+                >
+                  <Compass className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="快速保存链接"
+                  title="保存新链接"
+                  onClick={() => setQuickSaveOpen(true)}
+                  className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+                >
+                  <Plus className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="打开命令面板"
+                  onClick={() => setCmdkOpen(true)}
+                  className="inline-flex items-center gap-1 rounded border border-zinc-200 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500 dark:border-zinc-700 dark:text-zinc-400"
+                >
+                  <Search className="h-3 w-3" />
+                  <span>⌘K</span>
+                </button>
+              </div>
+            </div>
+
+            <main className="flex min-h-0 flex-1 overflow-hidden">
+              {(route.page === "workbench" || route.page === "share") && (
+                <WorkbenchPage
+                  scope={scope}
+                  onSelectScope={(next) => {
+                    setScope(next);
+                    setSelectedItem(null);
+                  }}
+                  searchQueryText={searchQueryText}
+                  onSearchQueryTextChange={setSearchQueryText}
+                  onOpenCommandPalette={() => setCmdkOpen(true)}
+                  onOpenQuickSave={() => setQuickSaveOpen(true)}
+                  selectedItem={selectedItem}
+                  onSelectItem={setSelectedItem}
+                  folders={folders}
+                  folderTree={folderTree}
+                  smartLists={smartLists}
+                  tags={tags}
+                  draftStats={tagsQuery.data?.stats}
+                  tagDisplay={tagDisplay}
+                  aiConfigured={aiConfigured}
+                  onEditSmartList={(smartList) => setSmartListDialog({ mode: "edit", smartList })}
+                  onCreateChildSmartList={(parentId) =>
+                    setSmartListDialog({ mode: "create", parentId })
+                  }
+                  onSaveAsSmartList={(initial) =>
+                    setSmartListDialog({
+                      mode: "create",
+                      initialName: initial.initialName,
+                      initialAst: initial.initialAst,
+                      initialViewMode: initial.initialViewMode,
+                    })
+                  }
+                />
+              )}
+
+              {route.page === "plans" && <PlansListPage onNavigate={navigate} />}
+
+              {route.page === "plan_detail" && (
+                <PlanPreviewPage planId={route.planId} onNavigate={navigate} />
+              )}
+
+              {route.page === "snapshots" && (
+                <SnapshotsPage initialSnapshotId={route.snapshotId} onNavigate={navigate} />
+              )}
+
+              {route.page === "imports" && <ImportsPage folderTree={folderTree} />}
+
+              {route.page === "settings" && (
+                <SettingsPage
+                  me={me}
+                  initialTab={route.tab}
+                  settings={settingsQuery.data}
+                  onThemeChange={setTheme}
+                  onPasswordChanged={onPasswordChanged}
+                />
+              )}
+            </main>
           </div>
-        </div>
+        </>
       )}
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <div className="flex h-11 shrink-0 items-center justify-between border-b border-zinc-200 bg-white px-3 md:hidden dark:border-zinc-800 dark:bg-zinc-950">
-          <button
-            type="button"
-            aria-label="打开导航菜单"
-            onClick={() => setMobileMenuOpen(true)}
-            className="rounded-md p-1.5 text-zinc-600 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
-          >
-            <Menu className="h-4 w-4" />
-          </button>
-          <span className="text-xs font-semibold">MarkHub</span>
-          <button
-            type="button"
-            onClick={() => setCmdkOpen(true)}
-            className="rounded border border-zinc-200 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500 dark:border-zinc-700"
-          >
-            ⌘K
-          </button>
-        </div>
-
-        <main className="flex min-h-0 flex-1 overflow-hidden">
-          {route.page === "workbench" && (
-            <WorkbenchPage
-              scope={scope}
-              onSelectScope={(next) => {
-                setScope(next);
-                setSelectedItem(null);
-              }}
-              searchQueryText={searchQueryText}
-              onSearchQueryTextChange={setSearchQueryText}
-              onOpenCommandPalette={() => setCmdkOpen(true)}
-              onOpenQuickSave={() => setQuickSaveOpen(true)}
-              selectedItem={selectedItem}
-              onSelectItem={setSelectedItem}
-              folders={folders}
-              folderTree={folderTree}
-              smartLists={smartLists}
-              tags={tags}
-              draftStats={tagsQuery.data?.stats}
-              tagDisplay={tagDisplay}
-              aiConfigured={aiConfigured}
-              onEditSmartList={(smartList) => setSmartListDialog({ mode: "edit", smartList })}
-              onCreateChildSmartList={(parentId) =>
-                setSmartListDialog({ mode: "create", parentId })
-              }
-              onSaveAsSmartList={(initial) =>
-                setSmartListDialog({
-                  mode: "create",
-                  initialName: initial.initialName,
-                  initialAst: initial.initialAst,
-                  initialViewMode: initial.initialViewMode,
-                })
-              }
-            />
-          )}
-
-          {route.page === "plans" && <PlansListPage onNavigate={navigate} />}
-
-          {route.page === "plan_detail" && (
-            <PlanPreviewPage planId={route.planId} onNavigate={navigate} />
-          )}
-
-          {route.page === "snapshots" && (
-            <SnapshotsPage initialSnapshotId={route.snapshotId} onNavigate={navigate} />
-          )}
-
-          {route.page === "imports" && <ImportsPage folderTree={folderTree} />}
-
-          {route.page === "settings" && (
-            <SettingsPage
-              me={me}
-              initialTab={route.tab}
-              settings={settingsQuery.data}
-              onThemeChange={setTheme}
-              onPasswordChanged={onPasswordChanged}
-            />
-          )}
-        </main>
-      </div>
-
-      {quickSaveOpen && (
+      {showQuickSave && (
         <QuickSaveModal
+          key={isShareRoute ? `share:${search}` : "manual"}
           defaultFolderId={scope.type === "folder" ? scope.folderId : undefined}
+          initialUrl={sharePayload?.url}
+          initialTitle={sharePayload?.title}
+          initialNote={sharePayload?.note}
+          bannerNotice={shareBannerNotice}
           folderOptions={folderOptions}
           allTags={tags}
           tagDisplay={tagDisplay}
           aiRecommendEnabled={aiRecommendEnabled}
-          onClose={() => setQuickSaveOpen(false)}
+          onClose={closeQuickSave}
           onSaved={(saved) => {
             setSelectedItem(saved);
           }}
@@ -436,16 +541,20 @@ export function App() {
 
   if (meQuery.isPending) {
     return (
-      <div className="flex min-h-screen items-center justify-center text-xs text-zinc-400">
+      <div className="flex min-h-dvh items-center justify-center text-xs text-zinc-400">
         Loading…
       </div>
     );
   }
 
   if (!meQuery.data) {
+    const isPendingShare = parseRoute(window.location.pathname).page === "share";
+    const effectiveNotice =
+      loginNotice ||
+      (isPendingShare ? "登录后将继续保存通过系统分享传入的链接。" : "");
     return (
       <LoginView
-        notice={loginNotice}
+        notice={effectiveNotice}
         onSuccess={(me) => {
           setLoginNotice("");
           qc.setQueryData(["me"], me);
@@ -458,10 +567,12 @@ export function App() {
     <AuthenticatedShell
       me={meQuery.data}
       onLogout={() => {
+        clearStartPageCache();
         qc.setQueryData(["me"], null);
         qc.clear();
       }}
       onPasswordChanged={() => {
+        clearStartPageCache();
         setLoginNotice("密码已更新，请使用新密码重新登录。");
         qc.setQueryData(["me"], null);
         qc.clear();

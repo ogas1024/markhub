@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 
 export type AppRoute =
   | { page: "workbench" }
+  | { page: "start" }
+  | { page: "share" }
   | { page: "plans" }
   | { page: "plan_detail"; planId: string }
   | { page: "snapshots"; snapshotId?: string }
@@ -10,6 +12,12 @@ export type AppRoute =
 
 export function parseRoute(pathname: string): AppRoute {
   const clean = pathname.replace(/\/+$/, "") || "/";
+  if (clean === "/start") {
+    return { page: "start" };
+  }
+  if (clean === "/share") {
+    return { page: "share" };
+  }
   if (clean === "/plans") {
     return { page: "plans" };
   }
@@ -40,11 +48,17 @@ export function parseRoute(pathname: string): AppRoute {
 }
 
 export function useRouter() {
-  const [pathname, setPathname] = useState<string>(() => window.location.pathname || "/");
+  const [locationState, setLocationState] = useState<{ pathname: string; search: string }>(() => ({
+    pathname: window.location.pathname || "/",
+    search: window.location.search || "",
+  }));
 
   useEffect(() => {
     const onPop = () => {
-      setPathname(window.location.pathname || "/");
+      setLocationState({
+        pathname: window.location.pathname || "/",
+        search: window.location.search || "",
+      });
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -52,18 +66,24 @@ export function useRouter() {
 
   const navigate = useCallback((to: string, replace = false) => {
     const target = to.startsWith("/") ? to : `/${to}`;
-    if (window.location.pathname === target) return;
+    const qIdx = target.indexOf("?");
+    const nextPathname = qIdx >= 0 ? target.slice(0, qIdx) || "/" : target;
+    const nextSearch = qIdx >= 0 ? target.slice(qIdx) : "";
+    if (window.location.pathname === nextPathname && window.location.search === nextSearch) {
+      return;
+    }
     if (replace) {
       window.history.replaceState({}, "", target);
     } else {
       window.history.pushState({}, "", target);
     }
-    setPathname(target);
+    setLocationState({ pathname: nextPathname, search: nextSearch });
   }, []);
 
   return {
-    pathname,
-    route: parseRoute(pathname),
+    pathname: locationState.pathname,
+    search: locationState.search,
+    route: parseRoute(locationState.pathname),
     navigate,
   };
 }

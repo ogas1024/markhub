@@ -62,6 +62,10 @@ markhub apply pln_01J...
 markhub snapshots list
 markhub snapshots diff snp_01J...
 markhub snapshots restore snp_01J...
+
+# 5. 读取或调整 /start 轻量启动页 JSON 预设与自定义 CSS
+markhub start-page get -o start.json
+markhub start-page set start.json
 ```
 
 ### 方式 2：远程 Streamable HTTP MCP（`/mcp`）
@@ -117,6 +121,11 @@ pnpm --dir extension run build:chrome  # 可选：生成 Chrome MV3 目标 exten
 ```
 
 在 Zen / Firefox 中打开 `about:debugging#/runtime/this-firefox` 加载 `extension/dist/firefox/manifest.json`（或从 GitHub Releases 下载 `.xpi`），在扩展设置页填写 MarkHub 地址与 `read_write` API Token 即可使用。
+
+## 轻量启动页（`/start`）与移动端 PWA
+
+- **不劫持 Zen 新标签页（D23）**：访问 `/start` 并固定为 Zen Essential / Pinned Tab 即可一点直达；内置顶部全局搜索框、置顶快捷链接分组、固定 SmartList 列表 3 个极简模块，支持工作/学习多套预设、作用域隔离自定义 CSS、前端 `localStorage` 秒开缓存，并可通过 REST API 或 `markhub start-page get|set` 交由外部 Agent 调整布局。
+- **移动端响应式与 PWA 系统分享**：支持添加到主屏幕（Manifest + 仅缓存静态壳层的安全 Service Worker），并通过 Web Share Target（`/share`）直接接收系统分享菜单传入的链接与附带说明文字自动预填保存弹窗。
 
 ## 生产部署（Docker Compose + Caddy）
 

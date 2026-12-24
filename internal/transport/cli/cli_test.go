@@ -58,8 +58,10 @@ func setupCLITestEnv(t *testing.T) *cliTestEnv {
 
 	lib := core.NewLibrary(st, core.LibraryOptions{})
 	structSvc := core.NewStructure(st, core.StructureOptions{})
+	startPageSvc := core.NewStartPage(st, core.StartPageOptions{SmartLists: lib})
 	srv := httpapi.NewServer(auth, lib, httpapi.Config{
 		Structure: structSvc,
+		StartPage: startPageSvc,
 	})
 	ts := httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
@@ -452,5 +454,23 @@ items:
 	tagQueryOut, _, err := runCLI(t, env.server.URL, env.roToken, "", "tags", "list", "-q", "raw-router")
 	if err != nil || !strings.Contains(tagQueryOut, "raw-router") || strings.Contains(tagQueryOut, "bili-temp") {
 		t.Fatalf("tags list -q: err=%v out=%s", err, tagQueryOut)
+	}
+
+	// 11. /start page config get/set via remote CLI (RO read ok, RO write rejected, RW write persists).
+	spDefault, _, err := runCLI(t, env.server.URL, env.roToken, "", "start-page", "get")
+	if err != nil || !strings.Contains(spDefault, `"default_preset_id": "work"`) {
+		t.Fatalf("start-page get: err=%v out=%s", err, spDefault)
+	}
+	spUpdateJSON := `{"schema_version":1,"default_preset_id":"focus","presets":[{"id":"focus","name":"Focus","modules":{"search":{"enabled":true,"autofocus":true},"quick_links":{"enabled":true,"columns":2,"groups":[]},"smartlists":{"enabled":true,"columns":2,"sections":[]}},"custom_css":".mh-start-page { --mh-start-max-width: 900px; }"}]}`
+	if _, _, err := runCLI(t, env.server.URL, env.roToken, spUpdateJSON, "start-page", "set", "-"); !cli.IsStatus(err, http.StatusForbidden) {
+		t.Fatalf("expected 403 for RO start-page set, got %v", err)
+	}
+	spSetOut, _, err := runCLI(t, env.server.URL, env.rwToken, spUpdateJSON, "start-page", "set", "-")
+	if err != nil || !strings.Contains(spSetOut, "default=focus") {
+		t.Fatalf("RW start-page set: err=%v out=%s", err, spSetOut)
+	}
+	spAfter, _, err := runCLI(t, env.server.URL, env.roToken, "", "start-page", "get")
+	if err != nil || !strings.Contains(spAfter, `"default_preset_id": "focus"`) || !strings.Contains(spAfter, "900px") {
+		t.Fatalf("start-page get after set: err=%v out=%s", err, spAfter)
 	}
 }

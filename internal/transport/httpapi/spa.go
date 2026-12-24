@@ -12,7 +12,11 @@ import (
 var embeddedWebFS embed.FS
 
 func newSPAHandler() http.Handler {
-	sub, err := fs.Sub(embeddedWebFS, "webdist")
+	return newSPAHandlerFromFS(embeddedWebFS, "webdist")
+}
+
+func newSPAHandlerFromFS(root fs.FS, subDir string) http.Handler {
+	sub, err := fs.Sub(root, subDir)
 	if err != nil {
 		return http.NotFoundHandler()
 	}
@@ -27,6 +31,7 @@ func newSPAHandler() http.Handler {
 		clean := strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/")
 		if clean != "" {
 			if info, err := fs.Stat(sub, clean); err == nil && !info.IsDir() {
+				applyStaticAssetHeaders(w, clean)
 				fileServer.ServeHTTP(w, r)
 				return
 			}
@@ -44,4 +49,19 @@ func newSPAHandler() http.Handler {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(indexBytes)
 	})
+}
+
+func applyStaticAssetHeaders(w http.ResponseWriter, cleanPath string) {
+	switch {
+	case cleanPath == "manifest.webmanifest":
+		w.Header().Set("Content-Type", "application/manifest+json; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+	case cleanPath == "sw.js":
+		w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+	case strings.HasPrefix(cleanPath, "assets/"):
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	case strings.HasPrefix(cleanPath, "icons/"):
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+	}
 }

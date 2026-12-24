@@ -433,7 +433,7 @@ export function WorkbenchPage({
   return (
     <div className="flex h-full min-w-0 flex-1 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-b border-zinc-200 bg-white px-5 py-2.5 dark:border-zinc-800 dark:bg-zinc-950">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-200 bg-white px-3 py-2.5 sm:px-5 dark:border-zinc-800 dark:bg-zinc-950">
           <div className="flex min-w-0 items-center gap-2">
             <h1 className="truncate text-sm font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
               {heading}
@@ -445,9 +445,9 @@ export function WorkbenchPage({
             )}
           </div>
 
-          <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
             {!isDraftView && (
-              <div className="relative flex min-w-48 max-w-xs flex-1 items-center">
+              <div className="relative flex w-full min-w-0 flex-1 items-center sm:min-w-48 sm:max-w-xs">
                 <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-400" />
                 <input
                   type="search"
@@ -496,7 +496,7 @@ export function WorkbenchPage({
         </header>
 
         {!isDraftView && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-zinc-50/50 px-5 py-2 text-xs dark:border-zinc-800/80 dark:bg-zinc-950/60">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-zinc-50/50 px-3 py-2 text-xs sm:px-5 dark:border-zinc-800/80 dark:bg-zinc-950/60">
             <div className="flex flex-wrap items-center gap-2">
               {!isSmartList && (
                 <>
@@ -635,7 +635,7 @@ export function WorkbenchPage({
         )}
 
         {isSmartList && resolvedSmartList && (
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-200/70 bg-white px-5 py-1.5 text-[11px] text-zinc-500 dark:border-zinc-800/70 dark:bg-zinc-950 dark:text-zinc-400">
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-200/70 bg-white px-3 py-1.5 text-[11px] text-zinc-500 sm:px-5 dark:border-zinc-800/70 dark:bg-zinc-950 dark:text-zinc-400">
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               {parentSmartList && (
                 <button
@@ -665,7 +665,7 @@ export function WorkbenchPage({
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto px-5 py-4">
+        <div className="flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4">
           {actionError && (
             <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
               {actionError}
@@ -713,7 +713,7 @@ export function WorkbenchPage({
                     value={batchAddTag}
                     onChange={(e) => setBatchAddTag(e.target.value)}
                     placeholder="批量追加标签名（可选）"
-                    className="w-44 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs outline-none dark:border-zinc-700 dark:bg-zinc-950"
+                    className="w-full rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs outline-none sm:w-44 dark:border-zinc-700 dark:bg-zinc-950"
                   />
                   <button
                     type="button"
@@ -796,17 +796,24 @@ export function WorkbenchPage({
       </div>
 
       {selectedItem && (
-        <ItemDetailDrawer
-          key={selectedItem.id}
-          item={selectedItem}
-          folderOptions={folderOptions}
-          allTags={tags}
-          tagDisplay={tagDisplay}
-          aiConfigured={aiConfigured}
-          onClose={() => onSelectItem(null)}
-          onUpdated={(updated) => onSelectItem(updated)}
-          onRemoved={() => onSelectItem(null)}
-        />
+        <div
+          className="fixed inset-0 z-40 flex justify-end bg-zinc-950/40 backdrop-blur-[1px] lg:static lg:inset-auto lg:z-auto lg:bg-transparent lg:backdrop-blur-none"
+          onClick={() => onSelectItem(null)}
+        >
+          <div className="h-full w-full max-w-full sm:max-w-[440px] lg:w-auto" onClick={(e) => e.stopPropagation()}>
+            <ItemDetailDrawer
+              key={selectedItem.id}
+              item={selectedItem}
+              folderOptions={folderOptions}
+              allTags={tags}
+              tagDisplay={tagDisplay}
+              aiConfigured={aiConfigured}
+              onClose={() => onSelectItem(null)}
+              onUpdated={(updated) => onSelectItem(updated)}
+              onRemoved={() => onSelectItem(null)}
+            />
+          </div>
+        </div>
       )}
     </div>
   );
