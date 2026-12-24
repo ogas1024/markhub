@@ -376,7 +376,7 @@ export function ItemViews({
           <div
             key={item.id}
             onClick={() => onSelectItem(item)}
-            className={`group flex cursor-pointer items-start gap-3 px-4 py-3 transition ${
+            className={`group flex cursor-pointer items-start gap-2.5 px-3 py-2.5 transition sm:gap-3 sm:px-4 sm:py-3 ${
               active
                 ? "bg-zinc-100/90 dark:bg-zinc-800/70"
                 : "hover:bg-zinc-50 dark:hover:bg-zinc-800/35"
@@ -394,7 +394,7 @@ export function ItemViews({
               </div>
             )}
 
-            <ItemThumb item={item} className="mt-0.5 h-10 w-14 shrink-0 rounded-md border border-zinc-200/70 dark:border-zinc-800" />
+            <ItemThumb item={item} className="mt-0.5 h-9 w-12 shrink-0 rounded-md border border-zinc-200/70 sm:h-10 sm:w-14 dark:border-zinc-800" />
 
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-2">

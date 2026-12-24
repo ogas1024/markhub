@@ -117,7 +117,7 @@ export function SnapshotsPage({
 
   return (
     <div className="flex h-full flex-1 flex-col overflow-hidden">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-white px-6 py-3.5 dark:border-zinc-800 dark:bg-zinc-950">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 py-3 sm:px-6 sm:py-3.5 dark:border-zinc-800 dark:bg-zinc-950">
         <div>
           <div className="flex items-center gap-2">
             <History className="h-4 w-4 text-zinc-500" />
@@ -143,7 +143,7 @@ export function SnapshotsPage({
       {showCreate && (
         <form
           onSubmit={handleCreateManual}
-          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-6 py-3 dark:border-zinc-800 dark:bg-zinc-900"
+          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-zinc-200 bg-zinc-50 px-4 py-3 sm:px-6 dark:border-zinc-800 dark:bg-zinc-900"
         >
           <input
             type="text"
@@ -151,7 +151,7 @@ export function SnapshotsPage({
             value={manualLabel}
             onChange={(e) => setManualLabel(e.target.value)}
             placeholder="快照备注（例如：重构技术目录前备份）"
-            className="min-w-64 flex-1 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800 dark:bg-zinc-950"
+            className="w-full min-w-0 flex-1 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-zinc-500 sm:min-w-64 dark:border-zinc-800 dark:bg-zinc-950"
           />
           <button
             type="button"
@@ -170,8 +170,8 @@ export function SnapshotsPage({
         </form>
       )}
 
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <div className="w-80 shrink-0 overflow-y-auto border-r border-zinc-200 bg-zinc-50/50 p-3 dark:border-zinc-800 dark:bg-zinc-950/60">
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden lg:flex-row">
+        <div className="max-h-56 shrink-0 overflow-y-auto border-b border-zinc-200 bg-zinc-50/50 p-3 lg:max-h-none lg:w-80 lg:border-r lg:border-b-0 dark:border-zinc-800 dark:bg-zinc-950/60">
           {listQuery.isPending ? (
             <p className="py-12 text-center text-xs text-zinc-400">正在加载时间线…</p>
           ) : snapshots.length === 0 ? (
@@ -223,7 +223,7 @@ export function SnapshotsPage({
           )}
         </div>
 
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           <div className="mx-auto max-w-4xl space-y-5">
             {errorMsg && (
               <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">

@@ -124,6 +124,7 @@ type FullExportDTO struct {
 	SmartLists         []ExportSmartListDTO         `json:"smartlists,omitempty"`
 	StructureSnapshots []ExportStructureSnapshotDTO `json:"structure_snapshots,omitempty"`
 	Tombstones         []ExportTombstoneDTO         `json:"tombstones,omitempty"`
+	StartPage          *StartPageConfigDTO          `json:"start_page,omitempty"`
 }
 
 type RestoreFullInput struct {
@@ -142,6 +143,7 @@ type RestoreReportDTO struct {
 	TombstonesRestored   int   `json:"tombstones_restored"`
 	SearchIndexed        int64 `json:"search_indexed"`
 	GuideRestored        bool  `json:"guide_restored"`
+	StartPageRestored    bool  `json:"start_page_restored"`
 }
 
 type RestoreFullOutput struct {
@@ -369,6 +371,7 @@ func (s *Server) registerBackupRoutes() {
 				TombstonesRestored:   report.TombstonesRestored,
 				SearchIndexed:        report.SearchIndexed,
 				GuideRestored:        report.GuideRestored,
+				StartPageRestored:    report.StartPageRestored,
 			},
 		}, nil
 	})
@@ -678,6 +681,11 @@ func fromFullExportDTO(in FullExportDTO) domain.FullExport {
 			DeletedAt:     tb.DeletedAt,
 		})
 	}
+	var startPage *domain.StartPageConfig
+	if in.StartPage != nil {
+		sp := fromStartPageConfigDTO(*in.StartPage)
+		startPage = &sp
+	}
 	return domain.FullExport{
 		SchemaVersion:    in.SchemaVersion,
 		ExportedAt:       in.ExportedAt,
@@ -692,5 +700,6 @@ func fromFullExportDTO(in FullExportDTO) domain.FullExport {
 		SmartLists:         smartlists,
 		StructureSnapshots: snapshots,
 		Tombstones:         tombstones,
+		StartPage:          startPage,
 	}
 }

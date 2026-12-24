@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -30,6 +30,10 @@ import { TagInput, type SelectedTagChip } from "./TagInput";
 
 export function QuickSaveModal({
   defaultFolderId,
+  initialUrl,
+  initialTitle,
+  initialNote,
+  bannerNotice,
   folderOptions,
   allTags,
   tagDisplay,
@@ -39,6 +43,10 @@ export function QuickSaveModal({
   onOpenExisting,
 }: {
   defaultFolderId?: string;
+  initialUrl?: string;
+  initialTitle?: string;
+  initialNote?: string;
+  bannerNotice?: string;
   folderOptions: FlatFolderOption[];
   allTags: TagDTO[];
   tagDisplay: TagDisplayMode;
@@ -48,17 +56,18 @@ export function QuickSaveModal({
   onOpenExisting?: (item: ItemDTO) => void;
 }) {
   const qc = useQueryClient();
-  const [url, setUrl] = useState("");
-  const [title, setTitle] = useState("");
+  const [url, setUrl] = useState(initialUrl ?? "");
+  const [title, setTitle] = useState(initialTitle ?? "");
   const [folderId, setFolderId] = useState(defaultFolderId ?? "");
   const [selectedTags, setSelectedTags] = useState<SelectedTagChip[]>([]);
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(initialNote ?? "");
   const [checkResult, setCheckResult] = useState<CheckURLOutput | null>(null);
   const [aiSuggestion, setAiSuggestion] = useState<AIRecommendOutput | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
   const [feedback, setFeedback] = useState("");
   const lastRecommendedKeyRef = useRef("");
   const recommendSeqRef = useRef(0);
+  const initCheckedRef = useRef(false);
 
   const selectedFolderOption = useMemo(
     () => folderOptions.find((f) => f.id === folderId),
@@ -212,6 +221,30 @@ export function QuickSaveModal({
     requestAIRecommendation(clean, title, folderId);
   };
 
+  useEffect(() => {
+    if (initCheckedRef.current) return;
+    initCheckedRef.current = true;
+    const clean = (initialUrl ?? "").trim();
+    if (clean && (clean.startsWith("http://") || clean.startsWith("https://"))) {
+      checkMutation.mutate(clean);
+      if (aiRecommendEnabled) {
+        const targetFolder = folderOptions.find((f) => f.id === (defaultFolderId ?? ""));
+        if (!targetFolder?.isPrivate) {
+          const cleanTitle = (initialTitle ?? "").trim();
+          lastRecommendedKeyRef.current = `${clean}|${cleanTitle}`;
+          const seq = ++recommendSeqRef.current;
+          recommendMutation.mutate({
+            seq,
+            url: clean,
+            title: cleanTitle,
+            folderId: defaultFolderId ?? "",
+          });
+        }
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const toggleSuggestedTag = (suggestion: AITagSuggestionDTO) => {
     const exists = selectedTags.some((t) => t.id === suggestion.id);
     if (exists) {
@@ -268,14 +301,14 @@ export function QuickSaveModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-3 sm:p-4 backdrop-blur-[1px]"
       onClick={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label="保存新链接"
-        className="w-full max-w-lg rounded-xl border border-zinc-200 bg-white p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
+        className="max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-xl border border-zinc-200 bg-white p-4 sm:p-5 shadow-xl dark:border-zinc-800 dark:bg-zinc-900"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between">
@@ -292,6 +325,12 @@ export function QuickSaveModal({
             <X className="h-4 w-4" />
           </button>
         </div>
+
+        {bannerNotice && (
+          <div className="mb-3 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
+            {bannerNotice}
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>

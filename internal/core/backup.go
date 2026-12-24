@@ -1079,6 +1079,14 @@ func validateAndOrderFullExport(exp domain.FullExport, now time.Time) (domain.Fu
 	if err != nil {
 		return domain.FullExport{}, err
 	}
+	var validatedStartPage *domain.StartPageConfig
+	if exp.StartPage != nil {
+		normSP, err := ValidateAndNormalizeStartPageConfig(*exp.StartPage)
+		if err != nil {
+			return domain.FullExport{}, fmt.Errorf("%w: start_page: %w", domain.ErrInvalidInput, err)
+		}
+		validatedStartPage = &normSP
+	}
 
 	exp.Folders = orderedFolders
 	exp.Tags = orderedTags
@@ -1086,6 +1094,7 @@ func validateAndOrderFullExport(exp domain.FullExport, now time.Time) (domain.Fu
 	exp.Items = validatedItems
 	exp.Tombstones = validatedTombstones
 	exp.StructureSnapshots = validatedSnapshots
+	exp.StartPage = validatedStartPage
 	return exp, nil
 }
 

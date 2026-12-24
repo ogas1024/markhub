@@ -52,6 +52,18 @@ export type SmartListTreeNodeDTO = components["schemas"]["SmartListTreeNodeDTO"]
 export type ListSmartListsOutput = components["schemas"]["ListSmartListsOutputBody"];
 export type ListSmartListItemsOutput = components["schemas"]["ListSmartListItemsOutputBody"];
 export type PreviewSmartListOutput = components["schemas"]["PreviewSmartListOutputBody"];
+export type StartSearchModuleDTO = components["schemas"]["StartSearchModuleDTO"];
+export type StartQuickLinkDTO = components["schemas"]["StartQuickLinkDTO"];
+export type StartLinkGroupDTO = components["schemas"]["StartLinkGroupDTO"];
+export type StartQuickLinksModuleDTO = components["schemas"]["StartQuickLinksModuleDTO"];
+export type StartSmartListSectionDTO = components["schemas"]["StartSmartListSectionDTO"];
+export type StartSmartListsModuleDTO = components["schemas"]["StartSmartListsModuleDTO"];
+export type StartPageModulesDTO = components["schemas"]["StartPageModulesDTO"];
+export type StartPagePresetDTO = components["schemas"]["StartPagePresetDTO"];
+export type StartPageConfigDTO = components["schemas"]["StartPageConfigDTO"];
+export type StartPageSmartListSectionDataDTO =
+  components["schemas"]["StartPageSmartListSectionDataDTO"];
+export type StartPageViewOutput = components["schemas"]["StartPageViewOutputBody"];
 
 export type ItemKind = ItemDTO["kind"];
 export type TagDisplayMode = UIPrefsDTO["tag_display"];

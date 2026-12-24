@@ -18,6 +18,7 @@ type FullExport struct {
 	SmartLists         []ExportSmartList         `json:"smartlists"`
 	StructureSnapshots []ExportStructureSnapshot `json:"structure_snapshots"`
 	Tombstones         []ExportTombstone         `json:"tombstones"`
+	StartPage          *StartPageConfig          `json:"start_page,omitempty"`
 }
 
 // GuideExport carries the personal Markdown Guide and its last update time.
@@ -129,6 +130,7 @@ type RestoreReport struct {
 	TombstonesRestored   int
 	SearchIndexed        int64
 	GuideRestored        bool
+	StartPageRestored    bool
 }
 
 // BackupTrigger identifies whether a WebDAV backup was triggered manually or by schedule.

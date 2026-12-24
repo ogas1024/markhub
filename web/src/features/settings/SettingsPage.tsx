@@ -1720,7 +1720,7 @@ export function SettingsPage({
 
   return (
     <div className="flex h-full flex-1 flex-col overflow-hidden">
-      <header className="shrink-0 border-b border-zinc-200 bg-white px-6 py-3.5 dark:border-zinc-800 dark:bg-zinc-950">
+      <header className="shrink-0 border-b border-zinc-200 bg-white px-4 py-3 sm:px-6 sm:py-3.5 dark:border-zinc-800 dark:bg-zinc-950">
         <div className="flex items-center gap-2">
           <Settings className="h-4 w-4 text-zinc-500" />
           <h1 className="text-sm font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
@@ -1732,7 +1732,7 @@ export function SettingsPage({
         </p>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-6 py-5">
+      <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
         <div className="mx-auto flex max-w-5xl flex-col gap-5 lg:flex-row">
           <nav className="flex shrink-0 flex-row gap-1 overflow-x-auto lg:w-48 lg:flex-col">
             {tabs.map(({ id, label, icon: Icon }) => (

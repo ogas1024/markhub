@@ -210,7 +210,7 @@ export function ItemDetailDrawer({
     <aside
       aria-label="条目详情"
       onKeyDown={handleShortcutSave}
-      className="flex h-full w-full flex-col border-l border-zinc-200 bg-white lg:w-[420px] lg:shrink-0 dark:border-zinc-800 dark:bg-zinc-900"
+      className="safe-bottom flex h-full w-full flex-col border-l border-zinc-200 bg-white lg:w-[420px] lg:shrink-0 dark:border-zinc-800 dark:bg-zinc-900"
     >
       <div className="flex h-13 shrink-0 items-center justify-between border-b border-zinc-200 px-4 dark:border-zinc-800">
         <div className="flex items-center gap-1.5 text-xs">

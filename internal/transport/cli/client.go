@@ -131,6 +131,13 @@ type GuideResponse struct {
 	UpdatedAt *time.Time `json:"updated_at,omitempty"`
 }
 
+type StartPageConfigResponse struct {
+	SchemaVersion   int               `json:"schema_version"`
+	DefaultPresetID string            `json:"default_preset_id"`
+	Presets         []json.RawMessage `json:"presets"`
+	UpdatedAt       *time.Time        `json:"updated_at,omitempty"`
+}
+
 type DigestQuery struct {
 	FolderID          string
 	IncludeSubfolders *bool
@@ -573,6 +580,18 @@ func (c *Client) CreatePlan(ctx context.Context, yamlText, title string) (Pendin
 	}
 	var out PendingPlan
 	err := c.doJSON(ctx, http.MethodPost, "/api/v1/plans", nil, body, &out)
+	return out, err
+}
+
+func (c *Client) GetStartPage(ctx context.Context) (StartPageConfigResponse, error) {
+	var out StartPageConfigResponse
+	err := c.doJSON(ctx, http.MethodGet, "/api/v1/start-page", nil, nil, &out)
+	return out, err
+}
+
+func (c *Client) UpdateStartPage(ctx context.Context, rawConfig json.RawMessage) (StartPageConfigResponse, error) {
+	var out StartPageConfigResponse
+	err := c.doJSON(ctx, http.MethodPut, "/api/v1/start-page", nil, rawConfig, &out)
 	return out, err
 }
 

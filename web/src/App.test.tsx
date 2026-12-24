@@ -913,6 +913,73 @@ function createMockFetch(overrides?: Record<string, (req: RecordedCall) => Respo
         );
       case "GET /api/v1/guide":
         return jsonResponse({ markdown: "# Guide\n- 保持目录简洁" });
+      case "GET /api/v1/start-page/view": {
+        const presetParam = urlObj.searchParams.get("preset") || "work";
+        const workPreset = {
+          id: "work",
+          name: "日常工作",
+          description: "高频入口与核心视图",
+          custom_css: ".mh-start-page { --mh-start-max-width: 1020px; }",
+          modules: {
+            search: { enabled: true, placeholder: "启动页快速检索…", autofocus: true },
+            quick_links: {
+              enabled: true,
+              columns: 3,
+              groups: [
+                {
+                  id: "tools",
+                  title: "高频工具",
+                  links: [
+                    { title: "GitHub", url: "https://github.com", subtitle: "代码托管" },
+                    { title: "待审计划", url: "/plans", subtitle: "Agent 结构变更" },
+                  ],
+                },
+              ],
+            },
+            smartlists: {
+              enabled: true,
+              columns: 2,
+              sections: [{ smartlist_id: "smt_01JROUTER_VID", limit: 6 }],
+            },
+          },
+        };
+        const studyPreset = {
+          id: "study",
+          name: "学习研究",
+          description: "专注教程与视频笔记",
+          custom_css: ".mh-start-page { --mh-start-max-width: 880px; }",
+          modules: {
+            search: { enabled: true, placeholder: "搜索学习资料…", autofocus: false },
+            quick_links: { enabled: false, columns: 2, groups: [] },
+            smartlists: {
+              enabled: true,
+              columns: 1,
+              sections: [{ smartlist_id: "smt_01JROUTER_VID", title: "精看软路由", limit: 4 }],
+            },
+          },
+        };
+        const activePreset = presetParam === "study" ? studyPreset : workPreset;
+        return jsonResponse({
+          config: {
+            schema_version: 1,
+            default_preset_id: "work",
+            presets: [workPreset, studyPreset],
+          },
+          active_preset: activePreset,
+          smartlist_sections: [
+            {
+              smartlist_id: "smt_01JROUTER_VID",
+              title: presetParam === "study" ? "精看软路由" : "B站软路由视频",
+              limit: presetParam === "study" ? 4 : 6,
+              missing: false,
+              items: [sampleItems[0]],
+              total: 1,
+            },
+          ],
+        });
+      }
+      case "PUT /api/v1/start-page":
+        return jsonResponse(parsedBody ?? {});
       default:
         return jsonResponse({ title: "Not Found", status: 404 }, 404);
     }
@@ -1414,5 +1481,123 @@ describe("MarkHub Web UI (S5b)", () => {
 
     expect(await screen.findByText("轻量级 OpenWrt 软路由配置与旁路由辅助工具")).toBeInTheDocument();
     expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/ai/items/itm_01JREPO/enrich")).toBe(true);
+  });
+
+  it("M3-1: renders /start 3-module page, switches presets, isolates custom CSS, and edits config", async () => {
+    window.localStorage.clear();
+    const { calls } = createMockFetch();
+
+    renderApp("/start");
+
+    // Module 1 (search), Module 2 (quick links), Module 3 (pinned SmartList)
+    expect(await screen.findByLabelText("启动页全局检索")).toBeInTheDocument();
+    expect(screen.getByText("高频工具")).toBeInTheDocument();
+    expect(screen.getByText("GitHub")).toBeInTheDocument();
+    expect(screen.getByText("B站软路由视频")).toBeInTheDocument();
+    expect(screen.getByText("家庭软路由 OpenWrt 实操教程")).toBeInTheDocument();
+
+    // Scoped custom CSS is mounted on /start and cached in localStorage for instant reopen.
+    const styleEl = document.querySelector('style[data-markhub-start-css="true"]');
+    expect(styleEl?.textContent).toContain("--mh-start-max-width: 1020px");
+    expect(window.localStorage.getItem("mh_start_view_v1:work")).toContain("高频工具");
+
+    // Switch to study preset.
+    fireEvent.click(screen.getByRole("tab", { name: "学习研究" }));
+    expect(await screen.findByText("精看软路由")).toBeInTheDocument();
+    await waitFor(() => {
+      const updatedStyle = document.querySelector('style[data-markhub-start-css="true"]');
+      expect(updatedStyle?.textContent).toContain("--mh-start-max-width: 880px");
+    });
+
+    // Open editor modal, switch to custom CSS tab, update CSS, and persist via PUT /api/v1/start-page.
+    fireEvent.click(screen.getByRole("button", { name: "自定义" }));
+    expect(await screen.findByRole("dialog", { name: "自定义启动页配置" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "自定义 CSS" }));
+    const cssBox = screen.getByLabelText("启动页自定义 CSS");
+    fireEvent.change(cssBox, {
+      target: { value: ".mh-start-page { --mh-start-max-width: 920px; }" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存启动页配置" }));
+
+    await waitFor(() => {
+      const putCall = calls.find((c) => c.method === "PUT" && c.url === "/api/v1/start-page");
+      expect(putCall).toBeDefined();
+      expect(JSON.stringify(putCall?.body)).toContain("920px");
+    });
+
+    // Leaving /start unmounts custom CSS completely so it never leaks into workbench.
+    fireEvent.click(screen.getByRole("button", { name: "工作台" }));
+    expect(await screen.findByText("v42")).toBeInTheDocument();
+    expect(document.querySelector('style[data-markhub-start-css="true"]')).toBeNull();
+  });
+
+  it("M3-1: handles PWA Web Share Target (/share) both after login and when authenticated", async () => {
+    let authed = false;
+    const { calls } = createMockFetch({
+      "GET /api/v1/auth/me": () =>
+        authed
+          ? jsonResponse({ actor: "ogas", auth_method: "session", scope: "admin", totp_enabled: false })
+          : jsonResponse({ title: "Unauthorized", status: 401 }, 401),
+      "POST /api/v1/auth/login": () => {
+        authed = true;
+        return jsonResponse({ actor: "ogas", auth_method: "session", scope: "admin", totp_enabled: false });
+      },
+      "POST /api/v1/items/check-url": () =>
+        jsonResponse({
+          normalized_url: "https://b23.tv/abc1234",
+          canonical_key: "bilibili:video:BV1xx411c7mD",
+          platform: "bilibili",
+          kind: "video",
+          exists: false,
+          tombstoned: false,
+        }),
+      "POST /api/v1/items": () =>
+        jsonResponse(
+          {
+            duplicate: false,
+            item: {
+              id: "itm_01JSHARE",
+              url: "https://b23.tv/abc1234",
+              canonical_key: "bilibili:video:BV1xx411c7mD",
+              platform: "bilibili",
+              kind: "video",
+              title: "分享来的软路由视频",
+              original_title: "分享来的软路由视频",
+              note: "手机上看一半",
+              meta: {},
+              capture_channel: "web",
+              created_at: "2026-12-24T12:00:00Z",
+              updated_at: "2026-12-24T12:00:00Z",
+              tags: [],
+            },
+          },
+          201,
+        ),
+    });
+
+    // 1. Unauthenticated user lands on /share?title=...&text=... -> sees continuation notice, logs in, and QuickSave opens pre-filled.
+    renderApp(
+      "/share?title=%E5%88%86%E4%BA%AB%E6%9D%A5%E7%9A%84%E8%BD%AF%E8%B7%AF%E7%94%B1%E8%A7%86%E9%A2%91&text=%E6%89%8B%E6%9C%BA%E4%B8%8A%E7%9C%8B%E4%B8%80%E5%8D%8A%20https%3A%2F%2Fb23.tv%2Fabc1234",
+    );
+    expect(await screen.findByText(/登录后将继续保存通过系统分享传入的链接/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("用户名"), { target: { value: "ogas" } });
+    fireEvent.change(screen.getByLabelText("密码"), { target: { value: "secret1234" } });
+    fireEvent.click(screen.getByRole("button", { name: "继续" }));
+
+    const dialog = await screen.findByRole("dialog", { name: "保存新链接" });
+    expect(within(dialog).getByLabelText("URL")).toHaveValue("https://b23.tv/abc1234");
+    expect(within(dialog).getByLabelText("标题（可选）")).toHaveValue("分享来的软路由视频");
+    expect(within(dialog).getByLabelText("个人笔记（Markdown）")).toHaveValue("手机上看一半");
+
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/items/check-url")).toBe(true);
+    });
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "保存条目" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/items")).toBe(true);
+      expect(window.location.pathname).toBe("/");
+    });
   });
 });

@@ -43,7 +43,7 @@ func NewRunner(r Runner) *Runner {
 // RemoteCommands returns the set of top-level subcommands handled by Runner.
 func IsRemoteCommand(cmd string) bool {
 	switch cmd {
-	case "digest", "export-structure", "guide", "plan", "apply", "snapshots", "snapshot", "tags", "search", "item", "items", "whoami":
+	case "digest", "export-structure", "guide", "start-page", "plan", "apply", "snapshots", "snapshot", "tags", "search", "item", "items", "whoami":
 		return true
 	default:
 		return false
@@ -103,6 +103,8 @@ func (r *Runner) Run(ctx context.Context, args []string) error {
 		return r.runExportStructure(ctx, defaults, subArgs)
 	case "guide":
 		return r.runGuide(ctx, defaults, subArgs)
+	case "start-page":
+		return r.runStartPage(ctx, defaults, subArgs)
 	case "plan":
 		return r.runPlan(ctx, defaults, subArgs)
 	case "apply":
@@ -130,6 +132,8 @@ func (r *Runner) PrintUsage() {
   markhub export-structure [--include-items=true|false] [-o FILE]
   markhub guide get [-o FILE] [--json]
   markhub guide set [FILE|-] [--file FILE] [--markdown TEXT] [--json]
+  markhub start-page get [-o FILE]
+  markhub start-page set [FILE|-] [--file FILE] [--json]
   markhub plan apply <file.yaml|-> [--title TITLE] [--json]
   markhub plan list [--status pending|applied|discarded] [--json]
   markhub plan show <plan_id> [--json]
@@ -283,6 +287,79 @@ func (r *Runner) runGuide(ctx context.Context, defaults connFlags, args []string
 
 	default:
 		return fmt.Errorf("unknown guide subcommand %q (expected: get, set)", args[0])
+	}
+}
+
+func (r *Runner) runStartPage(ctx context.Context, defaults connFlags, args []string) error {
+	if len(args) == 0 {
+		return errors.New("usage: markhub start-page <get|set> [flags]")
+	}
+	switch args[0] {
+	case "get":
+		fs := r.newFlagSet("start-page get")
+		cf := r.bindConnFlags(fs, defaults)
+		outPath := fs.String("out", "", "Write start page JSON to file instead of stdout")
+		fs.StringVar(outPath, "o", "", "Alias for --out")
+		if err := parseFlexibleFlags(fs, args[1:]); err != nil {
+			return err
+		}
+		client, err := r.newClient(cf)
+		if err != nil {
+			return err
+		}
+		cfg, err := client.GetStartPage(ctx)
+		if err != nil {
+			return err
+		}
+		raw, err := json.MarshalIndent(cfg, "", "  ")
+		if err != nil {
+			return err
+		}
+		raw = append(raw, '\n')
+		return r.writeBytesOutput(*outPath, raw)
+
+	case "set":
+		fs := r.newFlagSet("start-page set")
+		cf := r.bindConnFlags(fs, defaults)
+		filePath := fs.String("file", "", "Read start page JSON from file path (or '-' for stdin)")
+		fs.StringVar(filePath, "f", "", "Alias for --file")
+		asJSON := fs.Bool("json", false, "Output updated start page JSON")
+		if err := parseFlexibleFlags(fs, args[1:]); err != nil {
+			return err
+		}
+		var rawText string
+		var err error
+		switch {
+		case *filePath != "":
+			rawText, err = r.readTextSource(*filePath)
+		case fs.NArg() > 0:
+			rawText, err = r.readTextSource(fs.Arg(0))
+		default:
+			rawText, err = r.readTextSource("-")
+		}
+		if err != nil {
+			return err
+		}
+		var payload json.RawMessage
+		if err := json.Unmarshal([]byte(rawText), &payload); err != nil {
+			return fmt.Errorf("invalid start page JSON: %w", err)
+		}
+		client, err := r.newClient(cf)
+		if err != nil {
+			return err
+		}
+		updated, err := client.UpdateStartPage(ctx, payload)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return r.writeJSON(updated)
+		}
+		_, err = fmt.Fprintf(r.Out, "Start page updated (%d presets, default=%s)\n", len(updated.Presets), updated.DefaultPresetID)
+		return err
+
+	default:
+		return fmt.Errorf("unknown start-page subcommand %q (expected: get, set)", args[0])
 	}
 }
 

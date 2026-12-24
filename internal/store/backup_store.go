@@ -229,6 +229,23 @@ func (s *Store) ExportFullData(ctx context.Context) (domain.FullExport, error) {
 		tombstones = append(tombstones, domain.ExportTombstone(tb))
 	}
 
+	var startPage *domain.StartPageConfig
+	if spRow, err := q.GetAppSetting(ctx, domain.StartPageSettingKey); err == nil {
+		if strings.TrimSpace(spRow.ValueJson) != "" {
+			var sp domain.StartPageConfig
+			if decErr := json.Unmarshal([]byte(spRow.ValueJson), &sp); decErr != nil {
+				return domain.FullExport{}, fmt.Errorf("decode start_page_config for export: %w", decErr)
+			}
+			if ts, parseErr := parseTime(spRow.UpdatedAt); parseErr == nil && !ts.IsZero() {
+				utc := ts.UTC()
+				sp.UpdatedAt = &utc
+			}
+			startPage = &sp
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return domain.FullExport{}, fmt.Errorf("read start_page_config: %w", err)
+	}
+
 	return domain.FullExport{
 		SchemaVersion:      domain.FullExportSchemaVersion,
 		StructureVersion:   structVer,
@@ -239,6 +256,7 @@ func (s *Store) ExportFullData(ctx context.Context) (domain.FullExport, error) {
 		SmartLists:         smartlists,
 		StructureSnapshots: snapshots,
 		Tombstones:         tombstones,
+		StartPage:          startPage,
 	}, nil
 }
 
@@ -420,6 +438,28 @@ func (s *Store) RestoreFullData(ctx context.Context, exp domain.FullExport, now 
 			guideRestored = true
 		}
 
+		startPageRestored := false
+		if exp.StartPage != nil {
+			storedSP := *exp.StartPage
+			spTS := now
+			if storedSP.UpdatedAt != nil && !storedSP.UpdatedAt.IsZero() {
+				spTS = storedSP.UpdatedAt.UTC()
+			}
+			storedSP.UpdatedAt = nil
+			spRaw, err := json.Marshal(storedSP)
+			if err != nil {
+				return fmt.Errorf("encode restored start_page_config: %w", err)
+			}
+			if err := q.UpsertAppSetting(ctx, sqlcgen.UpsertAppSettingParams{
+				Key:       domain.StartPageSettingKey,
+				ValueJson: string(spRaw),
+				UpdatedAt: formatTime(spTS),
+			}); err != nil {
+				return fmt.Errorf("restore start_page_config: %w", err)
+			}
+			startPageRestored = true
+		}
+
 		// 8. Rebuild materialized items_search and FTS5 trigram index inside the restore transaction.
 		if err := q.DeleteAllItemSearch(ctx); err != nil {
 			return fmt.Errorf("clear items_search before restore rebuild: %w", err)
@@ -447,6 +487,7 @@ func (s *Store) RestoreFullData(ctx context.Context, exp domain.FullExport, now 
 			TombstonesRestored:   len(exp.Tombstones),
 			SearchIndexed:        indexed,
 			GuideRestored:        guideRestored,
+			StartPageRestored:    startPageRestored,
 		}
 		return nil
 	})

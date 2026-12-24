@@ -282,7 +282,7 @@ export function ImportsPage({ folderTree }: { folderTree: FolderTreeNodeDTO[] })
 
   return (
     <div className="flex h-full flex-1 flex-col overflow-hidden">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-white px-6 py-3.5 dark:border-zinc-800 dark:bg-zinc-950">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 py-3 sm:px-6 sm:py-3.5 dark:border-zinc-800 dark:bg-zinc-950">
         <div>
           <div className="flex items-center gap-2">
             <Download className="h-4 w-4 text-zinc-500" />

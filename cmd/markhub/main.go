@@ -166,6 +166,9 @@ func runServe(args []string) error {
 		Bilibili:         bilibili.New(),
 	})
 	structSvc := core.NewStructure(st, core.StructureOptions{})
+	startPageSvc := core.NewStartPage(st, core.StartPageOptions{
+		SmartLists: lib,
+	})
 	backupSvc := core.NewBackup(st, core.BackupOptions{
 		Cipher:    box,
 		WebDAV:    webdav.New(webdav.Options{HTTP: webdavHTTP}),
@@ -224,6 +227,7 @@ func runServe(args []string) error {
 		Structure:    structSvc,
 		Backup:       backupSvc,
 		AI:           aiSvc,
+		StartPage:    startPageSvc,
 		MCPHandler:   mcpHandler,
 	})
 

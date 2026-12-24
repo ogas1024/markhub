@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronRight,
+  Compass,
   Download,
   Folder,
   FolderPlus,
@@ -49,7 +50,7 @@ export type WorkbenchScope =
 
 interface SidebarProps {
   me: Me;
-  activePage: "workbench" | "plans" | "plan_detail" | "snapshots" | "imports" | "settings";
+  activePage: "workbench" | "start" | "share" | "plans" | "plan_detail" | "snapshots" | "imports" | "settings";
   scope: WorkbenchScope;
   onSelectScope: (scope: WorkbenchScope) => void;
   onNavigate: (to: string) => void;
@@ -635,6 +636,22 @@ export function Sidebar({
         )}
 
         <div className="space-y-0.5 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+          <button
+            type="button"
+            onClick={() => onNavigate("/start")}
+            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition ${
+              activePage === "start"
+                ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
+                : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <Compass className="h-3.5 w-3.5 text-zinc-400" />
+              启动页
+            </span>
+            <span className="font-mono text-[10px] text-zinc-400">/start</span>
+          </button>
+
           <button
             type="button"
             onClick={() => onNavigate("/plans")}

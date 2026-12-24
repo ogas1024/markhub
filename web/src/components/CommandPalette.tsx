@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
+  Compass,
   Download,
   GitPullRequest,
   History,
@@ -75,6 +76,16 @@ export function CommandPalette({
       },
     },
     {
+      id: "start",
+      label: "轻量启动页",
+      hint: "/start",
+      icon: Compass,
+      run: () => {
+        onClose();
+        onNavigate("/start");
+      },
+    },
+    {
       id: "inbox",
       label: "前往主工作台",
       hint: "/",
@@ -128,7 +139,7 @@ export function CommandPalette({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-zinc-950/40 px-4 pt-[12vh] backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-zinc-950/40 px-3 pt-[6vh] sm:px-4 sm:pt-[12vh] backdrop-blur-[1px]"
       onClick={onClose}
     >
       <div

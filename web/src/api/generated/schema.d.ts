@@ -849,6 +849,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/start-page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read /start lightweight start-page JSON + optional custom CSS presets */
+        get: operations["getStartPageConfig"];
+        /** Update /start multi-preset JSON + optional custom CSS configuration (Web session or read_write token) */
+        put: operations["updateStartPageConfig"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/start-page/view": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Fetch /start configuration, resolved active preset, and live pinned SmartList items in one round-trip */
+        get: operations["getStartPageView"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tags": {
         parameters: {
             query?: never;
@@ -1725,6 +1760,7 @@ export interface components {
             /** Format: int64 */
             schema_version: number;
             smartlists?: components["schemas"]["ExportSmartListDTO"][] | null;
+            start_page?: components["schemas"]["StartPageConfigDTO"];
             structure_snapshots?: components["schemas"]["ExportStructureSnapshotDTO"][] | null;
             /** Format: int64 */
             structure_version?: number;
@@ -2338,6 +2374,7 @@ export interface components {
             smartlists_restored: number;
             /** Format: int64 */
             snapshots_restored: number;
+            start_page_restored: boolean;
             /** Format: int64 */
             structure_version: number;
             /** Format: int64 */
@@ -2546,6 +2583,90 @@ export interface components {
             structure_version: number;
             /** @enum {string} */
             trigger: "plan_apply" | "manual" | "pre_rollback";
+        };
+        StartLinkGroupDTO: {
+            id?: string;
+            links: components["schemas"]["StartQuickLinkDTO"][] | null;
+            title: string;
+        };
+        StartPageConfigDTO: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/StartPageConfigDTO.json
+             */
+            readonly $schema?: string;
+            default_preset_id?: string;
+            presets: components["schemas"]["StartPagePresetDTO"][] | null;
+            /** Format: int64 */
+            schema_version?: number;
+            /** Format: date-time */
+            updated_at?: string;
+        };
+        StartPageModulesDTO: {
+            quick_links: components["schemas"]["StartQuickLinksModuleDTO"];
+            search: components["schemas"]["StartSearchModuleDTO"];
+            smartlists: components["schemas"]["StartSmartListsModuleDTO"];
+        };
+        StartPagePresetDTO: {
+            /** @description Optional custom CSS scoped to /start (disallows @import, </style, javascript:, expression()). */
+            custom_css?: string;
+            description?: string;
+            id: string;
+            modules: components["schemas"]["StartPageModulesDTO"];
+            name: string;
+        };
+        StartPageSmartListSectionDataDTO: {
+            items: components["schemas"]["ItemDTO"][] | null;
+            /** Format: int64 */
+            limit: number;
+            missing: boolean;
+            smartlist?: components["schemas"]["SmartListDTO"];
+            smartlist_id: string;
+            title: string;
+            /** Format: int64 */
+            total: number;
+        };
+        StartPageViewOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/StartPageViewOutputBody.json
+             */
+            readonly $schema?: string;
+            active_preset: components["schemas"]["StartPagePresetDTO"];
+            config: components["schemas"]["StartPageConfigDTO"];
+            smartlist_sections: components["schemas"]["StartPageSmartListSectionDataDTO"][] | null;
+        };
+        StartQuickLinkDTO: {
+            icon?: string;
+            subtitle?: string;
+            title: string;
+            /** @description Safe http://, https://, or relative /path URL. */
+            url: string;
+        };
+        StartQuickLinksModuleDTO: {
+            /** Format: int64 */
+            columns?: number;
+            enabled: boolean;
+            groups: components["schemas"]["StartLinkGroupDTO"][] | null;
+        };
+        StartSearchModuleDTO: {
+            autofocus: boolean;
+            enabled: boolean;
+            placeholder?: string;
+        };
+        StartSmartListSectionDTO: {
+            /** Format: int64 */
+            limit?: number;
+            smartlist_id: string;
+            title?: string;
+        };
+        StartSmartListsModuleDTO: {
+            /** Format: int64 */
+            columns?: number;
+            enabled: boolean;
+            sections: components["schemas"]["StartSmartListSectionDTO"][] | null;
         };
         TOTPDisableInputBody: {
             /**
@@ -4827,6 +4948,100 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RestoreSnapshotOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getStartPageConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartPageConfigDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    updateStartPageConfig: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartPageConfigDTO"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartPageConfigDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    getStartPageView: {
+        parameters: {
+            query?: {
+                /** @description Optional preset ID (defaults to default_preset_id when omitted or unknown). */
+                preset?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartPageViewOutputBody"];
                 };
             };
             /** @description Error */
