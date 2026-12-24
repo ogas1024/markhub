@@ -1,17 +1,17 @@
 # MarkHub 分会话开发编排计划（M1–M3）
 
-> 本文档将 MarkHub 的开发拆分为**「单会话可高质量闭环、上下文明晰、1 Issue = 1 分支 = 1 PR」**的独立任务单元。
-> 配合仓库内临时 Skill [.agents/skills/next-slice/SKILL.md](../.agents/skills/next-slice/SKILL.md) 使用：新开会话只需说 **「继续」**（默认执行下方 `#1 首要任务`）或 **「做 S4a / 做 #4」**；每个切片完成时同步重排下方待办队列。待进入零碎修 Bug / 维护期后可直接移除该临时 Skill。
+> 本文档将 MarkHub 的多阶段里程碑或大型重构拆分为**「单会话可高质量闭环、上下文明晰、1 Issue = 1 分支 = 1 PR」**的独立任务单元。
+> 配合仓库内 Skill [.agents/skills/run-plan/SKILL.md](../.agents/skills/run-plan/SKILL.md) 使用：当下方队列存在未完成切片时，新开会话只需说 **「按计划继续」**（默认执行 `#1 首要任务`）或 **「做 <切片ID>」**；日常离散 Bug、UI 打磨与小功能维护走 `feedback` + `iterate`（基于 GitHub Issues）。
 
 ---
 
 ## 0. 当前状态与待办队列（实时维护）
 
-> **M1–M3 全部规划切片已收官**：`M3-2`（Telegram Bot 出站代理长轮询 + YouTube / X / 论坛导入 + 扩展页内纯 DOM 采集）已完成，M3 已具备发布 **`v0.3.0`** Tag 的全部交付能力，临时 `next-slice` Skill（`.agents/skills/next-slice/`）可按需退役，后续进入日常使用打磨或按需开启远期 P3 能力。
+> **M1–M3 全部规划切片已收官并发布 `v0.3.0`**：当前进入日常自用打磨与持续演化期（由 `feedback` + `iterate` Skill 驱动 GitHub Issues 迭代）。若未来开启远期 P3 或大型跨会话架构重构，可在此重填切片队列并重新启用 `run-plan` Skill。
 
 ### 首要任务（默认执行）
 
-- 暂无（M1–M3 全部规划切片已收官；可按需打 `v0.3.0` Tag 触发 GHCR + Releases + `.xpi` 发布，或移除临时 `.agents/skills/next-slice/` Skill）。
+- 暂无（M1–M3 已收官并发布 `v0.3.0`；日常维护请通过 `feedback` 讨论建单、`iterate` 自动编排交付）。
 
 ### 其他已解锁（可指定执行或并行）
 
@@ -87,7 +87,7 @@ flowchart LR
 
 ## 2. M1 切片规格清单
 
-> 切片执行规程统一由 [.agents/skills/next-slice/SKILL.md](../.agents/skills/next-slice/SKILL.md) 承载，此处仅保留各切片的交付范围与验收边界。
+> 切片执行规程统一由 [.agents/skills/run-plan/SKILL.md](../.agents/skills/run-plan/SKILL.md) 承载，此处仅保留各切片的交付范围与验收边界。
 
 ---
 
@@ -198,7 +198,7 @@ flowchart LR
 
 ---
 
-## 4. 执行规程与退役说明
+## 4. 执行规程与日常维护分工
 
-- 切片执行与收尾闭环统一遵循 [AGENTS.md](../AGENTS.md) 与临时 Skill [.agents/skills/next-slice/SKILL.md](../.agents/skills/next-slice/SKILL.md)（每次合并切片时同步刷新本文档 `§0` 待办队列，将下一最高优先级未阻塞切片置顶为 `#1 首要任务`）。
-- 待阶段性切片开发结束、进入离散修 Bug / 零碎功能维护期后，直接删除 `.agents/skills/next-slice/` 目录即可。
+- 多阶段里程碑或大型重构的切片执行遵循 [AGENTS.md](../AGENTS.md) 与 [.agents/skills/run-plan/SKILL.md](../.agents/skills/run-plan/SKILL.md)（每次合并切片时同步刷新本文档 `§0` 待办队列，将下一最高优先级未阻塞切片置顶为 `#1 首要任务`）。
+- 日常使用期的 Bug、UI 打磨、小功能与重构讨论则由 [.agents/skills/feedback/SKILL.md](../.agents/skills/feedback/SKILL.md) 沉淀到 GitHub Issues，并由 [.agents/skills/iterate/SKILL.md](../.agents/skills/iterate/SKILL.md) 自主排优装箱交付。

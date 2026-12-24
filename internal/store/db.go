@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -59,7 +61,7 @@ func Open(ctx context.Context, dbPath string) (*Store, error) {
 		return nil, fmt.Errorf("configure sqlite write pool: %w", err)
 	}
 
-	if err := runMigrations(ctx, writeDB); err != nil {
+	if err := runMigrations(ctx, writeDB, dbPath); err != nil {
 		_ = writeDB.Close()
 		return nil, fmt.Errorf("run migrations: %w", err)
 	}
@@ -161,21 +163,110 @@ func applyPragmas(ctx context.Context, db *sql.DB, readOnly bool) error {
 	return nil
 }
 
-func runMigrations(ctx context.Context, db *sql.DB) error {
+const (
+	preMigrateBackupDir    = "pre-migrate-backups"
+	preMigrateBackupPrefix = "markhub-pre-migrate-"
+	preMigrateBackupKeep   = 5
+)
+
+func isFileBackedDB(dbPath string) bool {
+	return dbPath != "" && dbPath != ":memory:" && !strings.HasPrefix(dbPath, "file:")
+}
+
+func runMigrations(ctx context.Context, db *sql.DB, dbPath string) error {
 	subFS, err := fs.Sub(migrationsFS, "migrations")
 	if err != nil {
 		return fmt.Errorf("sub migrations fs: %w", err)
 	}
-	provider, err := goose.NewProvider(goose.DialectSQLite3, db, subFS,
+	return runMigrationsFS(ctx, db, dbPath, subFS)
+}
+
+func runMigrationsFS(ctx context.Context, db *sql.DB, dbPath string, fsys fs.FS) error {
+	provider, err := goose.NewProvider(goose.DialectSQLite3, db, fsys,
 		goose.WithVerbose(false),
 	)
 	if err != nil {
 		return fmt.Errorf("create goose provider: %w", err)
 	}
+
+	pending, err := provider.HasPending(ctx)
+	if err != nil {
+		return fmt.Errorf("check pending migrations: %w", err)
+	}
+	if !pending {
+		return nil
+	}
+
+	if isFileBackedDB(dbPath) {
+		curVer, err := provider.GetDBVersion(ctx)
+		if err != nil {
+			return fmt.Errorf("get db migration version: %w", err)
+		}
+		if curVer > 0 {
+			backupPath, err := backupBeforeMigration(ctx, db, dbPath, curVer)
+			if err != nil {
+				return fmt.Errorf("pre-migration backup: %w", err)
+			}
+			slog.Info("created pre-migration sqlite backup", "path", backupPath, "from_version", curVer)
+		}
+	}
+
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("apply migrations: %w", err)
 	}
 	return nil
+}
+
+func backupBeforeMigration(ctx context.Context, db *sql.DB, dbPath string, curVer int64) (string, error) {
+	backupDir := filepath.Join(filepath.Dir(dbPath), preMigrateBackupDir)
+	if err := os.MkdirAll(backupDir, 0o750); err != nil {
+		return "", fmt.Errorf("create backup dir: %w", err)
+	}
+	stamp := time.Now().UTC().Format("20060102-150405.000000Z")
+	base := fmt.Sprintf("%s%s-v%d", preMigrateBackupPrefix, stamp, curVer)
+	destPath := filepath.Join(backupDir, base+".db")
+	for i := 1; ; i++ {
+		if _, err := os.Stat(destPath); errors.Is(err, os.ErrNotExist) {
+			break
+		}
+		destPath = filepath.Join(backupDir, fmt.Sprintf("%s-%02d.db", base, i))
+	}
+
+	if _, err := db.ExecContext(ctx, "VACUUM INTO ?", destPath); err != nil {
+		return "", fmt.Errorf("vacuum into %s: %w", destPath, err)
+	}
+	if err := os.Chmod(destPath, 0o600); err != nil {
+		return "", fmt.Errorf("chmod backup %s: %w", destPath, err)
+	}
+	prunePreMigrateBackups(backupDir, preMigrateBackupKeep)
+	return destPath, nil
+}
+
+func prunePreMigrateBackups(backupDir string, keep int) {
+	if keep <= 0 {
+		return
+	}
+	entries, err := os.ReadDir(backupDir)
+	if err != nil {
+		return
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if strings.HasPrefix(name, preMigrateBackupPrefix) && strings.HasSuffix(name, ".db") {
+			names = append(names, name)
+		}
+	}
+	if len(names) <= keep {
+		return
+	}
+	slices.Sort(names)
+	for _, oldName := range names[:len(names)-keep] {
+		_ = os.Remove(filepath.Join(backupDir, oldName))
+	}
 }
 
 func (s *Store) ensureBaselineSettings(ctx context.Context) error {

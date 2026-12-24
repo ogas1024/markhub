@@ -14,11 +14,13 @@
 - **Public-repo security**: Never commit personal data, cookies, tokens, or `.env` files. Encrypt DB-stored third-party secrets with `MARKHUB_SECRET_KEY` (AES-256-GCM) and exclude sessions/tokens/secrets from plain JSON exports. Keep Cookie-gated platform extraction strictly client-side.
 - **Agent safety redlines**: Keep hard-delete (`purge`), credential/2FA/token administration, and full-DB restore restricted to Web Session auth. Keep `structure.yaml` and batch Agent endpoints structurally incapable of overwriting personal `note` fields or hard-deleting items.
 - **Contract sync**: Treat `sqlc` queries, Go Huma OpenAPI structs, and `shared/url-rules.json` as single sources of truth. After modifying any of them, regenerate with `mise run gen` and verify everything passes with `mise run check`.
+- **Schema evolution**: Use forward-only SQL migrations (`internal/store/migrations/`) for routine changes (`store.Open` automatically snapshots `markhub.db` to `pre-migrate-backups/` via `VACUUM INTO` before applying pending migrations). For radical data-model overhauls, migrate via a unit-tested logical transformer over versioned `export.json` rather than brittle multi-table rebuild DDL; keep irreplaceable user data strictly separated from rebuildable derived fields (`platform`/`kind`/FTS/thumbnails/AI summaries).
 - **Toolchain**: Use `mise` (`mise.toml`) for all local and CI commands.
 
 ## Workflow
 
-- For planned roadmap slices, follow [.agents/skills/next-slice/SKILL.md](./.agents/skills/next-slice/SKILL.md) (temporary milestone-phase runner: picks the `#1` primary task in `docs/plan.md` by default, executes the slice end-to-end, and re-ranks `docs/plan.md`).
-- Handle all Git and GitHub operations (`git`, `gh`, PR creation, CI verification, squash-merge, local `main` sync) autonomously; never ask the user to click GitHub UI buttons.
-- Work on a dedicated branch, open a PR referencing the slice Issue (`Closes #N`), wait for all CI checks to pass, then squash-merge and sync local `main` so the repo is clean for the next session.
-- Update [GLOSSARY.md](./GLOSSARY.md) inline whenever a domain term is added or sharpened.
+- **Feedback & issue grooming**: Follow [.agents/skills/feedback/SKILL.md](./.agents/skills/feedback/SKILL.md) when the user shares bugs, UI polish, feature ideas, or refactor thoughts — inspect code, challenge assumptions critically, deduplicate against open issues, and file clean GitHub Issues without editing code.
+- **Iterative delivery**: Follow [.agents/skills/iterate/SKILL.md](./.agents/skills/iterate/SKILL.md) for day-to-day improvement rounds — autonomously rank open issues, pack one cohesive session-sized batch, ship via PR + CI + squash-merge, and tag a release when runtime code changes (hold tags only when manual VPS prep is required).
+- **Multi-slice plans**: Follow [.agents/skills/run-plan/SKILL.md](./.agents/skills/run-plan/SKILL.md) when `docs/plan.md` holds an active multi-session milestone or refactor DAG.
+- Handle all Git and GitHub operations (`git`, `gh`, PR creation, CI verification, squash-merge, release tagging, local `main` sync) autonomously; never ask the user to click GitHub UI buttons.
+- Sync [GLOSSARY.md](./GLOSSARY.md), [docs/requirements.md](./docs/requirements.md), and [docs/architecture.md](./docs/architecture.md) in the same PR whenever domain terms, user-facing behavior, or design assumptions change so repo docs never drift from reality.

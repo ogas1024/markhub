@@ -135,4 +135,13 @@ pnpm --dir extension run build:chrome  # 可选：生成 Chrome MV3 目标 exten
 docker compose pull && docker compose up -d
 ```
 
+若希望 VPS 在新版本发布后自动拉取更新（仅在镜像 Digest 变化时重启，内置 `/healthz` 健康校验与失败自动回滚，并配合服务内置的 `pre-migrate-backups/` 迁移前 SQLite 自动冷备），可将 [deploy/update.sh](./deploy/update.sh) 放到你的 Compose 目录并启用 [deploy/markhub-update.service](./deploy/markhub-update.service) 与 [deploy/markhub-update.timer](./deploy/markhub-update.timer)：
+
+```bash
+chmod +x /opt/markhub/update.sh
+sudo cp deploy/markhub-update.service deploy/markhub-update.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now markhub-update.timer
+```
+
 完整配置示例见 [docs/architecture.md](./docs/architecture.md#72-单服务-docker-composeyml-与-caddy-示例)。

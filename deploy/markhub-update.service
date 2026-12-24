@@ -1,0 +1,14 @@
+[Unit]
+Description=Pull and safely update MarkHub Docker container
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Adjust paths/env to match your VPS deployment directory (e.g., /opt/markhub).
+Environment=MARKHUB_DEPLOY_DIR=/opt/markhub
+Environment=MARKHUB_HEALTH_URL=http://127.0.0.1:8080/healthz
+# Optional: if Docker pulls need an outbound proxy, configure Docker daemon proxy
+# or uncomment below for curl/script env:
+# Environment=HTTPS_PROXY=http://127.0.0.1:7890
+ExecStart=/opt/markhub/update.sh
