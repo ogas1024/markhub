@@ -41,7 +41,7 @@ MarkHub 支持在你的本机（Mac / Linux）通过 **API Token** 安全操控�
 配置环境变量后即可在终端或任意支持 Shell 的 Agent 中直接操作：
 
 ```bash
-export MARKHUB_URL="https://markhub.ogas.host"
+export MARKHUB_URL="https://markhub.example.com"
 export MARKHUB_TOKEN="mh_your_api_token"
 
 # 1. 验证连接与 Token 权限、阅读整理规则与草稿标签积压
@@ -77,7 +77,7 @@ markhub start-page set start.json
   "mcpServers": {
     "markhub": {
       "type": "http",
-      "url": "https://markhub.ogas.host/mcp",
+      "url": "https://markhub.example.com/mcp",
       "headers": {
         "Authorization": "Bearer mh_your_api_token"
       }
@@ -97,7 +97,7 @@ markhub start-page set start.json
       "command": "markhub",
       "args": ["mcp", "--stdio"],
       "env": {
-        "MARKHUB_URL": "https://markhub.ogas.host",
+        "MARKHUB_URL": "https://markhub.example.com",
         "MARKHUB_TOKEN": "mh_your_api_token"
       }
     }

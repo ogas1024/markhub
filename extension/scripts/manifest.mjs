@@ -65,7 +65,7 @@ export function buildManifest(target, version) {
       },
       browser_specific_settings: {
         gecko: {
-          id: "markhub@ogas.host",
+          id: "markhub@ogas1024.github.io",
           strict_min_version: "121.0",
         },
       },

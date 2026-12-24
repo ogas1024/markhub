@@ -127,7 +127,7 @@ describe("Bilibili one-click client-side sync (F-EXT-4 & A11)", () => {
         return jsonResponse({ code: -404, message: "unexpected bili path" }, 404);
       }
 
-      if (url.startsWith("https://markhub.ogas.host/")) {
+      if (url.startsWith("https://markhub.example.com/")) {
         markhubRequests.push({ url, init });
         if (url.endsWith("/api/v1/imports/bilibili")) {
           return jsonResponse(
@@ -191,7 +191,7 @@ describe("Bilibili one-click client-side sync (F-EXT-4 & A11)", () => {
     };
 
     const apiClient = new MarkHubApiClient({
-      serverUrl: "https://markhub.ogas.host",
+      serverUrl: "https://markhub.example.com",
       apiToken: "mh_rw_token",
       fetchImpl: mockFetch,
     });
@@ -334,7 +334,7 @@ describe("Bilibili one-click client-side sync (F-EXT-4 & A11)", () => {
     };
 
     const apiClient = new MarkHubApiClient({
-      serverUrl: "https://markhub.ogas.host",
+      serverUrl: "https://markhub.example.com",
       apiToken: "mh_rw_token",
       fetchImpl: mockFetch,
     });
@@ -368,7 +368,7 @@ describe("Bilibili one-click client-side sync (F-EXT-4 & A11)", () => {
       jsonResponse({ code: 0, data: { isLogin: false } });
 
     const apiClient = new MarkHubApiClient({
-      serverUrl: "https://markhub.ogas.host",
+      serverUrl: "https://markhub.example.com",
       apiToken: "mh_rw_token",
       fetchImpl: mockFetch,
     });
@@ -401,7 +401,7 @@ describe("Bilibili one-click client-side sync (F-EXT-4 & A11)", () => {
     };
 
     const apiClient = new MarkHubApiClient({
-      serverUrl: "https://markhub.ogas.host",
+      serverUrl: "https://markhub.example.com",
       apiToken: "mh_rw_token",
       fetchImpl: mockFetch,
     });

@@ -174,7 +174,7 @@ export function SettingsPanel({
             className="mh-input mh-mono"
             value={serverUrl}
             onChange={(e) => setServerUrl(e.target.value)}
-            placeholder="https://markhub.ogas.host"
+            placeholder="https://markhub.example.com"
           />
         </div>
 

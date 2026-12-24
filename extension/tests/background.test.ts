@@ -151,7 +151,7 @@ describe("BackgroundController zero-telemetry browsing & lifecycle (A11 & A10)",
     const saveRes = await controller.saveSettings(
       {
         ...DEFAULT_SETTINGS,
-        serverUrl: "https://markhub.ogas.host",
+        serverUrl: "https://markhub.example.com",
         apiToken: "mh_rw_token",
       },
       true,
@@ -312,7 +312,7 @@ describe("BackgroundController zero-telemetry browsing & lifecycle (A11 & A10)",
     });
 
     await controller.saveSettings(
-      { ...DEFAULT_SETTINGS, serverUrl: "https://markhub.ogas.host", apiToken: "mh_rw" },
+      { ...DEFAULT_SETTINGS, serverUrl: "https://markhub.example.com", apiToken: "mh_rw" },
       false,
     );
 

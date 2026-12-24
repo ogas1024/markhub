@@ -11,7 +11,7 @@ services:
       TZ: Asia/Shanghai
       MARKHUB_DATA_DIR: /data
       MARKHUB_LISTEN: ":8080"
-      MARKHUB_PUBLIC_URL: "${MARKHUB_PUBLIC_URL:-https://markhub.ogas.host}"
+      MARKHUB_PUBLIC_URL: "${MARKHUB_PUBLIC_URL:-}"
       MARKHUB_TRUST_PROXY: "true"
       MARKHUB_SECRET_KEY: "${MARKHUB_SECRET_KEY:?set a 64-char hex key via openssl rand -hex 32}"
       MARKHUB_INIT_USER: "${MARKHUB_INIT_USER:-}"

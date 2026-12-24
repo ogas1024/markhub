@@ -225,7 +225,7 @@ func TestS5aHTTPAuthMatrixExportRestoreAndWebDAVEndToEndA08(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
-	mockDAV := newHTTPMockDAV("ogas@jianguoyun.com", "jy-app-pass-42")
+	mockDAV := newHTTPMockDAV("user@example.com", "jy-app-pass-42")
 	davSrv := httptest.NewServer(mockDAV)
 	defer davSrv.Close()
 
@@ -321,7 +321,7 @@ func TestS5aHTTPAuthMatrixExportRestoreAndWebDAVEndToEndA08(t *testing.T) {
 		"webdav": map[string]any{
 			"enabled":         true,
 			"url":             davSrv.URL + "/dav/",
-			"username":        "ogas@jianguoyun.com",
+			"username":        "user@example.com",
 			"password":        "jy-app-pass-42",
 			"remote_path":     "/MarkHub/backups",
 			"cron":            "0 4 * * *",

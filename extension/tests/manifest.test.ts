@@ -27,7 +27,7 @@ describe("WebExtension manifest security & cross-browser invariants (A11)", () =
 
   it("targets Zen / Firefox MV3 with gecko ID and background scripts, and Chrome with service_worker", () => {
     const ff = buildManifest("firefox", "0.1.0") as ManifestShape;
-    expect(ff.browser_specific_settings?.gecko?.id).toBe("markhub@ogas.host");
+    expect(ff.browser_specific_settings?.gecko?.id).toBe("markhub@ogas1024.github.io");
     expect(ff.background.scripts).toEqual(["background.js"]);
     expect(ff.content_scripts[0]?.matches).toEqual(CONTENT_SCRIPT_MATCHES);
 
