@@ -14,9 +14,10 @@ changelog:
     - title: Security
       labels:
         - security
-    - title: Bug Fixes
+    - title: Bug Fixes & Polish
       labels:
         - bug
+        - polish
     - title: CI & Dependencies
       labels:
         - ci

@@ -703,10 +703,12 @@ markhub.example.com {
 - **Secret Scanning + Push Protection**：强拦截任何意外提交的 `MARKHUB_SECRET_KEY`、GitHub PAT、Raindrop Token、坚果云密码或 B 站 Cookie。
 - **Dependabot（`.github/dependabot.yml`）**：按周自动检查 `gomod`、`npm`（`web/` 与 M2 `extension/`）、`docker` 基础镜像及 `github-actions` 的安全/版本更新，自动提 PR 经 CI 验证后合并，彻底消除长期自托管的依赖腐烂。
 
-### 9.4 VPS 更新衔接（基于公开 GHCR）
+### 9.4 VPS 更新衔接与迁移保护（基于公开 GHCR）
 
 `docker-compose.yml` 生产态直接指向公开 GHCR 镜像（`image: ghcr.io/ogas1024/markhub:latest` 或锁定具体版本 Tag），**VPS 无需拉源码、无需在 VPS 本地编译、无需配置镜像仓库凭据**：
-- 升级时在 VPS 上仅需执行 `docker compose pull && docker compose up -d`；
+- 手动升级仅需执行 `docker compose pull && docker compose up -d`；
+- 自动跟进最新版可使用仓库内置的 [deploy/update.sh](../deploy/update.sh) 配合 `deploy/markhub-update.{service,timer}`（每 10 分钟拉取检查 Digest，仅在更新时重启，校验 `/healthz` 失败时自动回退至旧镜像）；
+- 数据库迁移保护：`store.Open` 检测到已初始化库存在待执行 SQL 迁移时，会先通过 `VACUUM INTO` 自动生成 `/data/pre-migrate-backups/markhub-pre-migrate-*.db` 冷备（滚动保留最近 5 份）；需要人工准备 `.env` 或执行 `export.json` 逻辑重构迁移的版本，合入 `main` 后暂缓打 Tag，待 VPS 就绪再发正式版；
 - 保持「VPS 主动拉取」模式，不把 VPS SSH 私钥放进 GitHub Secrets，也不对公网 Runner 暴露 SSH。
 
 ---
