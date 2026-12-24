@@ -57,6 +57,27 @@ jobs:
       - name: Build
         run: pnpm --dir web run build
 
+  extension:
+    name: Extension (Typecheck, Lint, URL Rules, Test & XPI)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jdx/mise-action@v5
+      - name: Install extension dependencies
+        run: pnpm --dir extension install --frozen-lockfile
+      - name: Typecheck
+        run: pnpm --dir extension run typecheck
+      - name: Lint
+        run: pnpm --dir extension run lint
+      - name: Test shared URL rules (Extension TypeScript)
+        run: pnpm --dir extension run test:url-rules
+      - name: Test
+        run: pnpm --dir extension run test
+      - name: Build Firefox & Chrome targets and package XPI
+        run: |
+          pnpm --dir extension run build
+          pnpm --dir extension run package:xpi
+
   docker:
     name: Docker Build Smoke Test
     runs-on: ubuntu-latest

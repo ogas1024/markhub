@@ -560,7 +560,8 @@ export function ImportsPage({ folderTree }: { folderTree: FolderTreeNodeDTO[] })
                     Cookie 永不上服务器
                   </p>
                   <p className="mt-0.5">
-                    请上传 BiliShelf 导出的 JSON，或在本机浏览器使用仓库内{" "}
+                    推荐使用 MarkHub Zen / Firefox 浏览器扩展内置的「B 站同步」功能一键采集推送（复用本机登录态与家用 IP），
+                    或上传 BiliShelf 导出的 JSON / 使用仓库内{" "}
                     <code className="font-mono">scripts/export-bilibili.js</code>{" "}
                     导出的收藏夹与关注 UP 主（<code className="font-mono">kind=account</code>）JSON 文件。
                   </p>

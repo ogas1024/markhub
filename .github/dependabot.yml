@@ -12,6 +12,12 @@ updates:
       interval: weekly
     labels: [dependencies, ci]
 
+  - package-ecosystem: npm
+    directory: /extension
+    schedule:
+      interval: weekly
+    labels: [dependencies, ci]
+
   - package-ecosystem: docker
     directory: /
     schedule:
