@@ -473,3 +473,210 @@ items:
 		t.Fatalf("start-page get after set: err=%v out=%s", err, spAfter)
 	}
 }
+
+func TestCLITagsCRUDAndAliasWorkflow(t *testing.T) {
+	t.Parallel()
+	env := setupCLITestEnv(t)
+
+	// 1. RO token cannot mutate tags.
+	if _, _, err := runCLI(t, env.server.URL, env.roToken, "", "tags", "create", "--name", "tech", "--status", "formal"); !cli.IsStatus(err, http.StatusForbidden) {
+		t.Fatalf("RO tags create: got %v, want 403", err)
+	}
+	if _, _, err := runCLI(t, env.server.URL, env.roToken, "", "tags", "update", env.tagID, "--status", "formal"); !cli.IsStatus(err, http.StatusForbidden) {
+		t.Fatalf("RO tags update: got %v, want 403", err)
+	}
+	if _, _, err := runCLI(t, env.server.URL, env.roToken, "", "tags", "merge", "bili-temp", "--into", env.tagID); !cli.IsStatus(err, http.StatusForbidden) {
+		t.Fatalf("RO tags merge: got %v, want 403", err)
+	}
+	if _, _, err := runCLI(t, env.server.URL, env.roToken, "", "tags", "delete", env.tagID); !cli.IsStatus(err, http.StatusForbidden) {
+		t.Fatalf("RO tags delete: got %v, want 403", err)
+	}
+
+	// 2. Create parent + child formal tags with repeatable --alias, --parent, --description, and --json.
+	parentJSON, _, err := runCLI(t, env.server.URL, env.rwToken, "", "tags", "create",
+		"--name", "tech",
+		"--status", "formal",
+		"--description", "Technology umbrella",
+		"--json",
+	)
+	if err != nil {
+		t.Fatalf("tags create parent: %v", err)
+	}
+	var parentTag cli.Tag
+	if err := json.Unmarshal([]byte(parentJSON), &parentTag); err != nil || parentTag.ID == "" || parentTag.Name != "tech" || parentTag.Status != "formal" {
+		t.Fatalf("unexpected parent tag JSON: err=%v out=%s", err, parentJSON)
+	}
+
+	childOut, _, err := runCLI(t, env.server.URL, env.rwToken, "", "tags", "create",
+		"--name", "tech/soft-router",
+		"--alias", "软路由",
+		"--alias", "openwrt",
+		"--status", "formal",
+		"--parent", "tech",
+		"--description", "Home gateway and proxy routers",
+	)
+	if err != nil {
+		t.Fatalf("tags create child: %v", err)
+	}
+	if !strings.Contains(childOut, "Created Tag: tag_") ||
+		!strings.Contains(childOut, "tech/soft-router [formal]") ||
+		!strings.Contains(childOut, "Parent:  "+parentTag.ID) ||
+		!strings.Contains(childOut, "Aliases: 软路由, openwrt") {
+		t.Fatalf("unexpected create output:\n%s", childOut)
+	}
+
+	// 3. List with -q matching alias shows primary (matched_alias) and highlights matched alias.
+	listAliasOut, _, err := runCLI(t, env.server.URL, env.roToken, "", "tags", "list", "--formal", "-q", "软路由")
+	if err != nil {
+		t.Fatalf("tags list -q 软路由: %v", err)
+	}
+	if !strings.Contains(listAliasOut, "tech/soft-router (软路由)") || !strings.Contains(listAliasOut, "<<软路由>>") {
+		t.Fatalf("expected matched alias annotation and highlight, got:\n%s", listAliasOut)
+	}
+
+	// 4. Incremental --add-alias & --remove-alias by tag name, plus 409 conflict on colliding alias.
+	updateAddJSON, _, err := runCLI(t, env.server.URL, env.rwToken, "", "tags", "update", "tech/soft-router",
+		"--add-alias", "旁路由",
+		"--add-alias", "homelab-gw",
+		"--remove-alias", "openwrt",
+		"--json",
+	)
+	if err != nil {
+		t.Fatalf("tags update add/remove alias: %v", err)
+	}
+	var updatedTag cli.Tag
+	if err := json.Unmarshal([]byte(updateAddJSON), &updatedTag); err != nil {
+		t.Fatalf("decode updatedTag: %v", err)
+	}
+	if strings.Join(updatedTag.Aliases, ",") != "软路由,旁路由,homelab-gw" {
+		t.Fatalf("unexpected aliases after add/remove: %v", updatedTag.Aliases)
+	}
+
+	// Conflict 409 when another tag tries to claim an existing alias.
+	if _, _, err := runCLI(t, env.server.URL, env.rwToken, "", "tags", "update", "raw-router", "--add-alias", "软路由"); !cli.IsStatus(err, http.StatusConflict) || !strings.Contains(err.Error(), "tech/soft-router") {
+		t.Fatalf("expected 409 naming colliding tag, got: %v", err)
+	}
+
+	// 5. Full --aliases replacement preserving order.
+	reorderJSON, _, err := runCLI(t, env.server.URL, env.rwToken, "", "tags", "update", updatedTag.ID,
+		"--aliases", "旁路由, 软路由, openwrt",
+		"--json",
+	)
+	if err != nil {
+		t.Fatalf("tags update --aliases: %v", err)
+	}
+	if err := json.Unmarshal([]byte(reorderJSON), &updatedTag); err != nil {
+		t.Fatalf("decode reordered tag: %v", err)
+	}
+	if strings.Join(updatedTag.Aliases, ",") != "旁路由,软路由,openwrt" {
+		t.Fatalf("expected exact alias order preserved, got: %v", updatedTag.Aliases)
+	}
+
+	// 6. Atomic 1-click --promote-alias swap: alias <-> primary name, old primary moves to aliases[0].
+	promoteJSON, _, err := runCLI(t, env.server.URL, env.rwToken, "", "tags", "update", "tech/soft-router",
+		"--promote-alias", "软路由",
+		"--json",
+	)
+	if err != nil {
+		t.Fatalf("tags update --promote-alias: %v", err)
+	}
+	if err := json.Unmarshal([]byte(promoteJSON), &updatedTag); err != nil {
+		t.Fatalf("decode promoted tag: %v", err)
+	}
+	if updatedTag.Name != "软路由" || strings.Join(updatedTag.Aliases, ",") != "tech/soft-router,旁路由,openwrt" {
+		t.Fatalf("unexpected promote-alias result: name=%q aliases=%v", updatedTag.Name, updatedTag.Aliases)
+	}
+
+	// 7. Rename without --keep-old-name (default: does NOT add old name to aliases).
+	renameNoKeepJSON, _, err := runCLI(t, env.server.URL, env.rwToken, "", "tags", "update", updatedTag.ID,
+		"--name", "软路由网关",
+		"--json",
+	)
+	if err != nil {
+		t.Fatalf("tags update --name (no keep): %v", err)
+	}
+	if err := json.Unmarshal([]byte(renameNoKeepJSON), &updatedTag); err != nil {
+		t.Fatalf("decode renameNoKeep: %v", err)
+	}
+	if updatedTag.Name != "软路由网关" || strings.Join(updatedTag.Aliases, ",") != "tech/soft-router,旁路由,openwrt" {
+		t.Fatalf("expected old name NOT added as alias by default, got name=%q aliases=%v", updatedTag.Name, updatedTag.Aliases)
+	}
+
+	// 8. Rename WITH --keep-old-name (preserves old primary name at aliases[0]) + --clear-parent + --description.
+	renameKeepJSON, _, err := runCLI(t, env.server.URL, env.rwToken, "", "tags", "update", "软路由网关",
+		"--name", "tech/router",
+		"--keep-old-name",
+		"--clear-parent",
+		"--description", "Updated router desc",
+		"--json",
+	)
+	if err != nil {
+		t.Fatalf("tags update --name --keep-old-name --clear-parent: %v", err)
+	}
+	var renamedKeep cli.Tag
+	if err := json.Unmarshal([]byte(renameKeepJSON), &renamedKeep); err != nil {
+		t.Fatalf("decode renameKeep: %v", err)
+	}
+	updatedTag = renamedKeep
+	if updatedTag.Name != "tech/router" || updatedTag.ParentID != nil || updatedTag.Description != "Updated router desc" {
+		t.Fatalf("unexpected updatedTag fields: %+v", updatedTag)
+	}
+	if len(updatedTag.Aliases) == 0 || updatedTag.Aliases[0] != "软路由网关" {
+		t.Fatalf("expected old primary at aliases[0], got %v", updatedTag.Aliases)
+	}
+
+	// 9. Merge draft tag raw-router into tech/router (default --add-as-alias=true).
+	mergeOut, _, err := runCLI(t, env.server.URL, env.rwToken, "", "tags", "merge", "raw-router", "--into", "tech/router")
+	if err != nil {
+		t.Fatalf("tags merge default add-as-alias: %v", err)
+	}
+	if !strings.Contains(mergeOut, "Merged into Tag: "+updatedTag.ID) || !strings.Contains(mergeOut, "raw-router") {
+		t.Fatalf("unexpected merge output:\n%s", mergeOut)
+	}
+
+	// 10. Merge bili-temp into tech/router with --add-as-alias=false.
+	mergeNoAliasJSON, _, err := runCLI(t, env.server.URL, env.rwToken, "", "tags", "merge", "bili-temp", "--into", updatedTag.ID, "--add-as-alias=false", "--json")
+	if err != nil {
+		t.Fatalf("tags merge --add-as-alias=false: %v", err)
+	}
+	var mergedNoAlias cli.Tag
+	if err := json.Unmarshal([]byte(mergeNoAliasJSON), &mergedNoAlias); err != nil {
+		t.Fatalf("decode mergedNoAlias: %v", err)
+	}
+	for _, a := range mergedNoAlias.Aliases {
+		if a == "bili-temp" {
+			t.Fatalf("did not expect bili-temp in aliases when --add-as-alias=false, got %v", mergedNoAlias.Aliases)
+		}
+	}
+
+	// 11. Clear aliases via --aliases "" and delete tag by name.
+	clearAliasJSON, _, err := runCLI(t, env.server.URL, env.rwToken, "", "tags", "update", "tech/router", "--aliases", "", "--json")
+	if err != nil {
+		t.Fatalf("tags update --aliases '': %v", err)
+	}
+	var cleared cli.Tag
+	if err := json.Unmarshal([]byte(clearAliasJSON), &cleared); err != nil || len(cleared.Aliases) != 0 {
+		t.Fatalf("expected empty aliases after --aliases '', err=%v aliases=%v", err, cleared.Aliases)
+	}
+
+	delOut, _, err := runCLI(t, env.server.URL, env.rwToken, "", "tags", "delete", "tech")
+	if err != nil {
+		t.Fatalf("tags delete by name: %v", err)
+	}
+	if !strings.Contains(delOut, "Deleted Tag: "+parentTag.ID) {
+		t.Fatalf("unexpected delete output:\n%s", delOut)
+	}
+
+	delJSON, _, err := runCLI(t, env.server.URL, env.rwToken, "", "tags", "delete", updatedTag.ID, "--json")
+	if err != nil {
+		t.Fatalf("tags delete --json: %v", err)
+	}
+	if !strings.Contains(delJSON, `"ok": true`) || !strings.Contains(delJSON, updatedTag.ID) {
+		t.Fatalf("unexpected delete --json output:\n%s", delJSON)
+	}
+
+	// Deleting missing tag returns error.
+	if _, _, err := runCLI(t, env.server.URL, env.rwToken, "", "tags", "delete", "nonexistent-tag"); err == nil {
+		t.Fatal("expected error deleting nonexistent tag")
+	}
+}

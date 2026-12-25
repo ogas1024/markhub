@@ -592,7 +592,7 @@ REST 路由由 **Chi + Huma v2** 自动生成 `openapi/openapi.json`（OpenAPI 3
 | | `POST /items/check-url`、`GET /items/canonical-keys` | URL 规范化与判重预检；M2 扩展本地哈希同步（含轻量 `has_thumbnail` 布尔标记以支持本地零上报缺图判断） |
 | | `GET /thumbnails/{item_id}`、`POST /items/{id}/thumbnail/refresh`、`PUT /items/{id}/thumbnail` | 鉴权返回本地 WebP 封面（带 `ETag`，前端带 `?v=updated_at` 破缓存）；按需异步拉取/轻量探测网页 `<head>`（`og:image`→`twitter:image`→`apple-touch-icon`→高分 `<link rel="icon">`→`/favicon.ico`，默认 `force=false` 已有封面不覆盖以守护 D21）；直传原始图片字节转码替换（Web Session 与读写 Token 均可用，区分 `meta.thumbnail_kind=cover\|icon`） |
 | **文件夹** | `GET /folders`、`POST /folders`、`PATCH /folders/{id}`、`DELETE /folders/{id}`、`POST /folders/{id}/merge`、`POST /folders/reorder` | 树查询（含计数）、CRUD、合并与事务级原子移动/同级排序（含环路/重名校验，单次递增 `structure_version`） |
-| **标签与别名** | `GET /tags`、`POST /tags`、`PATCH /tags/{id}`、`DELETE /tags/{id}`、`POST /tags/{id}/merge` | `GET /tags?q=...` 返回 `matched_by`（`name\|alias`）与 `matched_aliases`；`PATCH` 支持改名（`keep_old_name_as_alias`）、全量/增量（`add_aliases`/`remove_aliases`）别名编辑、原子 `promote_alias`、大小写就地调整与 `409` 冲突提示；支持合并与 SmartList ID 级联 |
+| **标签与别名** | `GET /tags`、`POST /tags`、`PATCH /tags/{id}`、`DELETE /tags/{id}`、`POST /tags/{id}/merge` | `GET /tags?q=...` 返回 `matched_by`（`name\|alias`）与 `matched_aliases`；`PATCH` 支持改名（`keep_old_name_as_alias`）、全量/增量（`add_aliases`/`remove_aliases`）别名编辑、原子 `promote_alias`、大小写就地调整与 `409` 冲突提示；支持合并与 SmartList ID 级联；CLI 侧通过 `markhub tags list\|create\|update\|merge\|delete` 复用同一套 REST 契约 |
 | **Agent 重构** | `GET / PUT /guide` | 读写个人整理规则 Markdown |
 | | `GET /export/digest`、`GET /export/structure` | 导出 NDJSON 全库紧凑摘要与当前 `structure.yaml` |
 | | `POST /plans`、`GET /plans`、`GET /plans/{id}`、`POST /plans/{id}/apply`、`POST /plans/{id}/discard` | 提交 YAML 生成 Dry-run 计划、查看 `/plans/:id` 预览数据、原子应用（自动快照）或放弃 |
@@ -670,7 +670,7 @@ markhub.example.com {
 - **视觉气质**：克制、高信息密度、精致耐看（对标 Linear / Raycast / Craft）——中性低饱和度灰阶基底（支持跟随系统的浅色 / 深色模式）、清晰的中文 + 等宽数字排版、克制的 1px 细边框与恰当留白、零浮夸渐变与花哨动效。
 - **M1 核心视图**：
   1. **极简登录页**（可选 TOTP 二步验证码输入）；
-  2. **主工作台**（左侧栏：简洁品牌区不裸露内部 `structure_version`，含 Inbox、带计数提醒的草稿标签、嵌套文件夹树、回收站、待审计划［仅对未过期活跃计划亮起提醒计数，已过期草稿弱化提示］；主区：支持列表/卡片/表格三种通用视图切换［常规视图偏好持久化至 `localStorage`，SmartList 保留各自默认布局］，各视图在标题下方直接突出展示规范化可点击 URL，通用表格分列展示条目/文件夹/标签/时间［回收站提供还原与彻底清除操作］，顶部 `⌘K` 搜索与命中字段高亮，右侧抽屉编辑标题/URL/标签/Markdown `note`）；
+  2. **主工作台**（左侧栏：简洁品牌区不裸露内部 `structure_version`，含 Inbox、带计数提醒的草稿标签、嵌套文件夹树、SmartList 视图树、正式标签快捷筛选与「标签管理」入口、回收站、待审计划［仅对未过期活跃计划亮起提醒计数，已过期草稿弱化提示］；主区：支持列表/卡片/表格三种通用视图切换［常规视图偏好持久化至 `localStorage`，SmartList 保留各自默认布局］，各视图在标题下方直接突出展示规范化可点击 URL，通用表格分列展示条目/文件夹/标签/时间［回收站提供还原与彻底清除操作］，顶部 `⌘K` 搜索与命中字段高亮，右侧抽屉编辑标题/URL/标签/Markdown `note`；内置统一标签与别名管理面板 `TagsPanel`，提供 `全部`/`正式`/`草稿` 分栏、主名与别名实时检索高亮、直接新建标签、内联别名芯片增改删与一键「设为主名」原子互换，以及草稿超期提醒与 Agent 指令复制）；
   3. **待审计划审阅页（`/plans` 与 `/plans/:id`）**：单活跃草稿直达体验——存在待审计划时点击侧栏直接进入差异审阅（意图、过期一键放弃横幅、审阅期实时变更提醒、左右文件夹树对比、标签升格/合并表、搬迁抽样明细、确认执行/放弃）；无待审计划时显示空态、导出/手动提交 `structure.yaml`（仅在提交表单、过期横幅及次要元信息中展示 `base_version`）与默认折叠的历史记录；
   4. **结构快照页**：历史快照时间线、与当前结构差异统计、一键恢复结构；
   5. **导入与设置页**：Raindrop / GitHub / B 站 JSON 导入面板（带实时进度与墓碑列表）、API Token 管理、2FA、出站代理、WebDAV 定时备份配置与一键全量导出/恢复。

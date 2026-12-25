@@ -45,10 +45,13 @@ MarkHub 支持在你的本机（Mac / Linux）通过 **API Token** 安全操控�
 export MARKHUB_URL="https://markhub.example.com"
 export MARKHUB_TOKEN="mh_your_api_token"
 
-# 1. 验证连接与 Token 权限、阅读整理规则与草稿标签积压
+# 1. 验证连接与 Token 权限、阅读整理规则与管理标签/别名
 markhub whoami
 markhub guide get
 markhub tags list --draft
+markhub tags create --name tech/soft-router --alias 软路由 --alias openwrt --status formal
+markhub tags update tech/soft-router --promote-alias 软路由
+markhub tags merge raw-router --into 软路由 --add-as-alias=true
 
 # 2. 导出紧凑 NDJSON 摘要或当前结构 YAML，或带高亮检索条目
 markhub digest --inbox > inbox.ndjson

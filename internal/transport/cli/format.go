@@ -253,10 +253,52 @@ func FormatTagList(res ListTagsResponse) string {
 		if t.MatchedBy == "alias" && len(t.MatchedAliases) > 0 {
 			nameCol = fmt.Sprintf("%s (%s)", t.Name, strings.Join(t.MatchedAliases, ", "))
 		}
+		aliasDisplay := formatAliasesWithMatches(t.Aliases, t.MatchedAliases)
 		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n",
-			t.ID, t.Status, nameCol, counts, strings.Join(t.Aliases, ", "))
+			t.ID, t.Status, nameCol, counts, aliasDisplay)
 	}
 	_ = tw.Flush()
+	return b.String()
+}
+
+func formatAliasesWithMatches(aliases, matched []string) string {
+	if len(aliases) == 0 {
+		return ""
+	}
+	if len(matched) == 0 {
+		return strings.Join(aliases, ", ")
+	}
+	matchedSet := make(map[string]struct{}, len(matched))
+	for _, m := range matched {
+		matchedSet[strings.ToLower(m)] = struct{}{}
+	}
+	parts := make([]string, 0, len(aliases))
+	for _, a := range aliases {
+		if _, ok := matchedSet[strings.ToLower(a)]; ok {
+			parts = append(parts, "<<"+a+">>")
+		} else {
+			parts = append(parts, a)
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// FormatTagMutation renders confirmation output after creating, updating, or merging a Tag.
+func FormatTagMutation(verb string, tag Tag) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s Tag: %s\n", verb, tag.ID)
+	fmt.Fprintf(&b, "Name:    %s [%s]\n", tag.Name, tag.Status)
+	if tag.ParentID != nil && *tag.ParentID != "" {
+		fmt.Fprintf(&b, "Parent:  %s\n", *tag.ParentID)
+	}
+	if len(tag.Aliases) > 0 {
+		fmt.Fprintf(&b, "Aliases: %s\n", strings.Join(tag.Aliases, ", "))
+	} else {
+		b.WriteString("Aliases: (none)\n")
+	}
+	if tag.Description != "" {
+		fmt.Fprintf(&b, "Desc:    %s\n", tag.Description)
+	}
 	return b.String()
 }
 
