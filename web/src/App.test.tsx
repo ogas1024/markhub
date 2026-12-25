@@ -2805,4 +2805,469 @@ describe("MarkHub Web UI (S5b)", () => {
       new_username: "ogas_new",
     });
   });
+
+  it("provides Raindrop-style Item context menus across List/Card/Table views, multi-select batch actions, Trash actions, and native right-click bypass (#61)", async () => {
+    const trashedItem = {
+      id: "itm_01JTRASH",
+      url: "https://example.com/trashed",
+      canonical_key: "url:https://example.com/trashed",
+      platform: "web",
+      kind: "link",
+      title: "回收站待处理条目",
+      original_title: "回收站待处理条目",
+      note: "",
+      meta: {},
+      capture_channel: "web",
+      deleted_at: "2026-12-23T08:00:00Z",
+      created_at: "2026-12-20T08:00:00Z",
+      updated_at: "2026-12-23T08:00:00Z",
+      tags: [],
+    };
+
+    const { mockFn, calls } = createMockFetch({
+      "GET /api/v1/items": (req) => {
+        if (req.url.includes("trash=true")) {
+          return jsonResponse({ items: [trashedItem], total: 1, limit: 50, offset: 0 });
+        }
+        return jsonResponse({
+          items: [
+            {
+              id: "itm_01JVIDEO",
+              url: "https://www.bilibili.com/video/BV1xx411c7mD",
+              canonical_key: "bilibili:video:BV1xx411c7mD",
+              platform: "bilibili",
+              kind: "video",
+              title: "家庭软路由 OpenWrt 实操教程",
+              original_title: "家庭软路由 OpenWrt 实操教程",
+              note: "重点看 **P2** 的旁路由配置",
+              folder_id: "fld_01JNET",
+              folder_name: "家庭网络",
+              thumbnail_path: "itm_01JVIDEO.webp",
+              meta: { uploader: "网络极客", duration: 605 },
+              capture_channel: "import",
+              created_at: "2026-12-20T08:00:00Z",
+              updated_at: "2026-12-20T08:00:00Z",
+              tags: [],
+            },
+            {
+              id: "itm_01JREPO",
+              url: "https://github.com/example/openwrt-tool",
+              canonical_key: "github:repo:example/openwrt-tool",
+              platform: "github",
+              kind: "repo",
+              title: "example/openwrt-tool",
+              original_title: "example/openwrt-tool",
+              note: "",
+              meta: { primary_language: "Go", stars: 1280 },
+              capture_channel: "import",
+              created_at: "2026-12-19T08:00:00Z",
+              updated_at: "2026-12-19T08:00:00Z",
+              tags: [],
+            },
+          ],
+          total: 2,
+          limit: 50,
+          offset: 0,
+        });
+      },
+      "PATCH /api/v1/items/itm_01JVIDEO": (req) =>
+        jsonResponse({
+          id: "itm_01JVIDEO",
+          url: "https://www.bilibili.com/video/BV1xx411c7mD",
+          canonical_key: "bilibili:video:BV1xx411c7mD",
+          platform: "bilibili",
+          kind: "video",
+          title: "家庭软路由 OpenWrt 实操教程",
+          original_title: "家庭软路由 OpenWrt 实操教程",
+          note: "重点看 **P2** 的旁路由配置",
+          folder_id: (req.body as { folder_id?: string | null })?.folder_id ?? undefined,
+          meta: {},
+          capture_channel: "import",
+          created_at: "2026-12-20T08:00:00Z",
+          updated_at: "2026-12-24T08:00:00Z",
+          tags: [],
+        }),
+      "POST /api/v1/items/itm_01JVIDEO/thumbnail/refresh": () =>
+        jsonResponse({ status: "queued", job_id: "job_thumb_1" }),
+      "DELETE /api/v1/items/itm_01JVIDEO": () => jsonResponse({ ok: true }),
+      "DELETE /api/v1/items/itm_01JREPO": () => jsonResponse({ ok: true }),
+      "POST /api/v1/items/batch": () =>
+        jsonResponse({
+          dry_run: false,
+          matched_count: 2,
+          updated_count: 2,
+          items_moved: 2,
+          items_retagged: 0,
+          structure_version: 43,
+          changes: [],
+        }),
+      "POST /api/v1/items/itm_01JTRASH/restore": () =>
+        jsonResponse({ ...trashedItem, deleted_at: undefined }),
+      "DELETE /api/v1/items/itm_01JTRASH/purge": () => jsonResponse({ ok: true }),
+    });
+    vi.stubGlobal("fetch", mockFn);
+
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+    const openSpy = vi.spyOn(window, "open").mockImplementation(() => null);
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    renderApp("/");
+    const listItemHeading = await screen.findByText("家庭软路由 OpenWrt 实操教程");
+
+    // 1. Shift + Right-Click preserves native menu
+    fireEvent.contextMenu(listItemHeading, { shiftKey: true, clientX: 120, clientY: 120 });
+    expect(screen.queryByRole("menu", { name: "条目操作菜单" })).not.toBeInTheDocument();
+
+    // 2. Right-click inside search input preserves native menu
+    const searchInput = screen.getByLabelText("检索书签元数据");
+    fireEvent.contextMenu(searchInput, { clientX: 100, clientY: 50 });
+    expect(screen.queryByRole("menu", { name: "条目操作菜单" })).not.toBeInTheDocument();
+
+    // 3. Right-click with selected text preserves native menu
+    const selSpy = vi.spyOn(window, "getSelection").mockReturnValue({
+      toString: () => "OpenWrt",
+    } as Selection);
+    fireEvent.contextMenu(listItemHeading, { clientX: 120, clientY: 120 });
+    expect(screen.queryByRole("menu", { name: "条目操作菜单" })).not.toBeInTheDocument();
+    selSpy.mockRestore();
+
+    // 4. List view item context menu: Copy URL + toast
+    fireEvent.contextMenu(listItemHeading, { clientX: 140, clientY: 160 });
+    const listMenu = await screen.findByRole("menu", { name: "条目操作菜单" });
+    expect(within(listMenu).getByRole("menuitem", { name: "在新标签页打开" })).toBeInTheDocument();
+    expect(within(listMenu).getByRole("menuitem", { name: "复制链接" })).toBeInTheDocument();
+    expect(within(listMenu).getByRole("menuitem", { name: "编辑详情" })).toBeInTheDocument();
+    expect(within(listMenu).getByRole("menuitem", { name: "移动到文件夹…" })).toBeInTheDocument();
+    expect(within(listMenu).getByRole("menuitem", { name: "刷新缩略图" })).toBeInTheDocument();
+    expect(within(listMenu).getByRole("menuitem", { name: "移入回收站" })).toBeInTheDocument();
+
+    fireEvent.click(within(listMenu).getByRole("menuitem", { name: "复制链接" }));
+    expect(writeText).toHaveBeenCalledWith("https://www.bilibili.com/video/BV1xx411c7mD");
+    expect(await screen.findByRole("status")).toHaveTextContent("已复制链接");
+
+    // 5. Open in new tab + Refresh thumbnail (force: true) + Move to Inbox via submenu
+    fireEvent.contextMenu(listItemHeading, { clientX: 140, clientY: 160 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "在新标签页打开" }));
+    expect(openSpy).toHaveBeenCalledWith(
+      "https://www.bilibili.com/video/BV1xx411c7mD",
+      "_blank",
+      "noopener,noreferrer",
+    );
+
+    fireEvent.contextMenu(listItemHeading, { clientX: 140, clientY: 160 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "刷新缩略图" }));
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.method === "POST" &&
+            c.url === "/api/v1/items/itm_01JVIDEO/thumbnail/refresh" &&
+            (c.body as { force?: boolean })?.force === true,
+        ),
+      ).toBe(true);
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("已加入缩略图刷新队列");
+
+    fireEvent.contextMenu(listItemHeading, { clientX: 140, clientY: 160 });
+    fireEvent.mouseEnter(screen.getByRole("menuitem", { name: "移动到文件夹…" }));
+    const moveSubmenu = await screen.findByRole("menu", { name: "移动到文件夹…" });
+    expect(within(moveSubmenu).getByRole("menuitem", { name: "收件箱 (Inbox)" })).toBeInTheDocument();
+    expect(within(moveSubmenu).getByRole("menuitem", { name: "技术 / 家庭网络" })).toBeInTheDocument();
+    fireEvent.click(within(moveSubmenu).getByRole("menuitem", { name: "收件箱 (Inbox)" }));
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.method === "PATCH" &&
+            c.url === "/api/v1/items/itm_01JVIDEO" &&
+            (c.body as { folder_id?: string | null })?.folder_id === null,
+        ),
+      ).toBe(true);
+    });
+
+    // Single-item "移入回收站"
+    fireEvent.contextMenu(listItemHeading, { clientX: 140, clientY: 160 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "移入回收站" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/v1/items/itm_01JVIDEO")).toBe(true);
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent("已移入回收站");
+
+    // 6. Card view item context menu -> 编辑详情 opens ItemDetailDrawer (and right-click inside textarea bypasses menu)
+    const switcher = screen.getByRole("group", { name: "切换展示视图" });
+    fireEvent.click(within(switcher).getByRole("button", { name: "卡片" }));
+    const cardTitle = await screen.findByText("家庭软路由 OpenWrt 实操教程");
+    fireEvent.contextMenu(cardTitle, { clientX: 200, clientY: 200 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "编辑详情" }));
+    const drawer = await screen.findByLabelText("条目详情");
+    const noteTextarea = within(drawer).getByLabelText(/个人笔记/);
+    fireEvent.contextMenu(noteTextarea, { clientX: 300, clientY: 300 });
+    expect(screen.queryByRole("menu", { name: "条目操作菜单" })).not.toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole("button", { name: "关闭详情抽屉" }));
+
+    // 7. Table view item context menu -> Multi-selection batch move & batch trash
+    fireEvent.click(within(switcher).getByRole("button", { name: "表格" }));
+    const check1 = await screen.findByLabelText("选择条目 家庭软路由 OpenWrt 实操教程");
+    const check2 = screen.getByLabelText("选择条目 example/openwrt-tool");
+    fireEvent.click(check1);
+    fireEvent.click(check2);
+
+    const tableRowText = screen.getByText("example/openwrt-tool");
+    fireEvent.contextMenu(tableRowText, { clientX: 240, clientY: 240 });
+    const batchMenu = await screen.findByRole("menu", { name: "条目操作菜单" });
+    expect(within(batchMenu).getByText("已选 2 项")).toBeInTheDocument();
+    expect(
+      within(batchMenu).getByRole("menuitem", { name: "移动已选 2 项到文件夹…" }),
+    ).toBeInTheDocument();
+    expect(
+      within(batchMenu).getByRole("menuitem", { name: "将已选 2 项移入回收站" }),
+    ).toBeInTheDocument();
+
+    fireEvent.mouseEnter(
+      within(batchMenu).getByRole("menuitem", { name: "移动已选 2 项到文件夹…" }),
+    );
+    const batchMoveSubmenu = await screen.findByRole("menu", { name: "移动已选 2 项到文件夹…" });
+    fireEvent.click(within(batchMoveSubmenu).getByRole("menuitem", { name: "技术 / 家庭网络" }));
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.method === "POST" &&
+            c.url === "/api/v1/items/batch" &&
+            (c.body as { folder_id?: string; item_ids?: string[] })?.folder_id === "fld_01JNET" &&
+            (c.body as { item_ids?: string[] })?.item_ids?.length === 2,
+        ),
+      ).toBe(true);
+    });
+
+    // Re-select both items and test batch move to trash
+    fireEvent.click(screen.getByLabelText("选择条目 家庭软路由 OpenWrt 实操教程"));
+    fireEvent.click(screen.getByLabelText("选择条目 example/openwrt-tool"));
+    fireEvent.contextMenu(screen.getByText("example/openwrt-tool"), { clientX: 240, clientY: 240 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "将已选 2 项移入回收站" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/v1/items/itm_01JVIDEO")).toBe(true);
+      expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/v1/items/itm_01JREPO")).toBe(true);
+    });
+
+    // 8. Trash scope context menu: Restore & Purge with confirmation
+    fireEvent.click(screen.getByRole("button", { name: /回收站/ }));
+    const trashRow = await screen.findByText("回收站待处理条目");
+    fireEvent.contextMenu(trashRow, { clientX: 180, clientY: 180 });
+    const trashMenu = await screen.findByRole("menu", { name: "条目操作菜单" });
+    expect(within(trashMenu).getByRole("menuitem", { name: "还原条目" })).toBeInTheDocument();
+    expect(within(trashMenu).getByRole("menuitem", { name: "彻底清除" })).toBeInTheDocument();
+    expect(within(trashMenu).queryByRole("menuitem", { name: "移入回收站" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(trashMenu).getByRole("menuitem", { name: "还原条目" }));
+    await waitFor(() => {
+      expect(
+        calls.some((c) => c.method === "POST" && c.url === "/api/v1/items/itm_01JTRASH/restore"),
+      ).toBe(true);
+    });
+
+    fireEvent.contextMenu(trashRow, { clientX: 180, clientY: 180 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "彻底清除" }));
+    expect(confirmSpy).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(
+        calls.some((c) => c.method === "DELETE" && c.url === "/api/v1/items/itm_01JTRASH/purge"),
+      ).toBe(true);
+    });
+  });
+
+  it("replaces cramped Sidebar hover icons with single ⋯ button and wires Folder & SmartList context menus (#61)", async () => {
+    let leafIsPrivate = false;
+    const { mockFn, calls } = createMockFetch({
+      "GET /api/v1/folders": () =>
+        jsonResponse({
+          structure_version: 42,
+          inbox_count: 5,
+          trash_count: 1,
+          folders: [
+            {
+              id: "fld_01JTECH",
+              name: "技术",
+              icon: "",
+              sort_order: 0,
+              is_private: false,
+              item_count: 0,
+              subtree_item_count: 3,
+              created_at: "2026-12-01T00:00:00Z",
+              updated_at: "2026-12-01T00:00:00Z",
+            },
+            {
+              id: "fld_01JNET",
+              parent_id: "fld_01JTECH",
+              name: "家庭网络",
+              icon: "",
+              sort_order: 0,
+              is_private: leafIsPrivate,
+              item_count: 3,
+              subtree_item_count: 3,
+              created_at: "2026-12-01T00:00:00Z",
+              updated_at: "2026-12-01T00:00:00Z",
+            },
+          ],
+          tree: [
+            {
+              id: "fld_01JTECH",
+              name: "技术",
+              icon: "",
+              sort_order: 0,
+              is_private: false,
+              item_count: 0,
+              subtree_item_count: 3,
+              created_at: "2026-12-01T00:00:00Z",
+              updated_at: "2026-12-01T00:00:00Z",
+              children: [
+                {
+                  id: "fld_01JNET",
+                  parent_id: "fld_01JTECH",
+                  name: "家庭网络",
+                  icon: "",
+                  sort_order: 0,
+                  is_private: leafIsPrivate,
+                  item_count: 3,
+                  subtree_item_count: 3,
+                  created_at: "2026-12-01T00:00:00Z",
+                  updated_at: "2026-12-01T00:00:00Z",
+                  children: [],
+                },
+              ],
+            },
+          ],
+        }),
+      "PATCH /api/v1/folders/fld_01JNET": (req) => {
+        leafIsPrivate = Boolean((req.body as { is_private?: boolean })?.is_private);
+        return jsonResponse({
+          id: "fld_01JNET",
+          parent_id: "fld_01JTECH",
+          name: "家庭网络",
+          icon: "",
+          sort_order: 0,
+          is_private: leafIsPrivate,
+          item_count: 3,
+          subtree_item_count: 3,
+          created_at: "2026-12-01T00:00:00Z",
+          updated_at: "2026-12-24T00:00:00Z",
+        });
+      },
+      "DELETE /api/v1/folders/fld_01JNET": () => jsonResponse({ ok: true }),
+      "DELETE /api/v1/smartlists/smt_01JBILI": () => jsonResponse({ ok: true }),
+    });
+    vi.stubGlobal("fetch", mockFn);
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
+
+    renderApp("/");
+    const sidebar = (await screen.findByText("技术")).closest("aside")!;
+    expect(sidebar).toBeInTheDocument();
+
+    // 1. Old cramped hover buttons are gone; only a single ⋯ menu button per Folder / SmartList row exists.
+    expect(within(sidebar).queryByLabelText("在 技术 下新建子文件夹")).not.toBeInTheDocument();
+    expect(within(sidebar).queryByLabelText("编辑文件夹 技术")).not.toBeInTheDocument();
+    expect(within(sidebar).queryByLabelText("合并文件夹 技术")).not.toBeInTheDocument();
+    expect(within(sidebar).queryByLabelText("删除文件夹 家庭网络")).not.toBeInTheDocument();
+    expect(within(sidebar).queryByLabelText("编辑视图 B站收藏")).not.toBeInTheDocument();
+
+    const parentFolderTrigger = within(sidebar).getByRole("button", { name: "文件夹操作 技术" });
+    const leafFolderTrigger = within(sidebar).getByRole("button", { name: "文件夹操作 家庭网络" });
+    const smartListTrigger = within(sidebar).getByRole("button", { name: "视图操作 B站收藏" });
+    expect(parentFolderTrigger).toHaveAttribute("aria-haspopup", "menu");
+    expect(leafFolderTrigger).toHaveAttribute("aria-haspopup", "menu");
+    expect(smartListTrigger).toHaveAttribute("aria-haspopup", "menu");
+
+    // 2. Clicking ⋯ on non-leaf folder opens Folder menu WITHOUT "删除文件夹"
+    fireEvent.click(parentFolderTrigger);
+    const parentMenu = await screen.findByRole("menu", { name: "文件夹操作菜单" });
+    expect(within(parentMenu).getByRole("menuitem", { name: "新建子文件夹" })).toBeInTheDocument();
+    expect(within(parentMenu).getByRole("menuitem", { name: "重命名 / 编辑" })).toBeInTheDocument();
+    expect(within(parentMenu).getByRole("menuitem", { name: "合并到其他文件夹" })).toBeInTheDocument();
+    expect(within(parentMenu).getByRole("menuitem", { name: "设为隐私文件夹" })).toBeInTheDocument();
+    expect(within(parentMenu).queryByRole("menuitem", { name: "删除文件夹" })).not.toBeInTheDocument();
+
+    // Clicking the same ⋯ trigger toggles menu closed
+    fireEvent.click(parentFolderTrigger);
+    expect(screen.queryByRole("menu", { name: "文件夹操作菜单" })).not.toBeInTheDocument();
+
+    // 3. Right-clicking leaf folder ("家庭网络") opens Folder menu WITH "删除文件夹" & toggles privacy
+    const leafFolderBtn = within(sidebar).getByRole("button", { name: "家庭网络" });
+    fireEvent.contextMenu(leafFolderBtn, { clientX: 80, clientY: 220 });
+    const leafMenu = await screen.findByRole("menu", { name: "文件夹操作菜单" });
+    expect(within(leafMenu).getByRole("menuitem", { name: "删除文件夹" })).toBeInTheDocument();
+
+    fireEvent.click(within(leafMenu).getByRole("menuitem", { name: "设为隐私文件夹" }));
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.method === "PATCH" &&
+            c.url === "/api/v1/folders/fld_01JNET" &&
+            (c.body as { is_private?: boolean })?.is_private === true,
+        ),
+      ).toBe(true);
+    });
+
+    // After refetch, folder is private so menu offers "取消隐私文件夹"
+    await waitFor(() => {
+      expect(within(sidebar).getByTitle("隐私文件夹")).toBeInTheDocument();
+    });
+    fireEvent.contextMenu(leafFolderBtn, { clientX: 80, clientY: 220 });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "取消隐私文件夹" }));
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.method === "PATCH" &&
+            c.url === "/api/v1/folders/fld_01JNET" &&
+            (c.body as { is_private?: boolean })?.is_private === false,
+        ),
+      ).toBe(true);
+    });
+
+    // Open merge dialog via context menu
+    fireEvent.contextMenu(leafFolderBtn, { clientX: 80, clientY: 220 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "合并到其他文件夹" }));
+    expect(await screen.findByText("合并文件夹 · 家庭网络")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "关闭弹窗" }));
+
+    // Delete leaf folder via context menu
+    fireEvent.contextMenu(leafFolderBtn, { clientX: 80, clientY: 220 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除文件夹" }));
+    expect(confirmSpy).toHaveBeenCalled();
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/v1/folders/fld_01JNET")).toBe(
+        true,
+      );
+    });
+
+    // 4. SmartList context menu via ⋯ button and right-click
+    fireEvent.click(smartListTrigger);
+    const slMenu = await screen.findByRole("menu", { name: "视图操作菜单" });
+    expect(within(slMenu).getByRole("menuitem", { name: "新建子视图" })).toBeInTheDocument();
+    expect(within(slMenu).getByRole("menuitem", { name: "编辑视图" })).toBeInTheDocument();
+    expect(within(slMenu).getByRole("menuitem", { name: "删除视图" })).toBeInTheDocument();
+
+    fireEvent.click(within(slMenu).getByRole("menuitem", { name: "编辑视图" }));
+    expect(await screen.findByRole("dialog", { name: /编辑 SmartList 视图/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "关闭视图编辑器" }));
+
+    // Shift + Right-Click on SmartList preserves native browser menu
+    const slRowBtn = within(sidebar).getByRole("button", { name: "B站收藏" });
+    fireEvent.contextMenu(slRowBtn, { shiftKey: true, clientX: 90, clientY: 320 });
+    expect(screen.queryByRole("menu", { name: "视图操作菜单" })).not.toBeInTheDocument();
+
+    // Right-click SmartList and delete
+    fireEvent.contextMenu(slRowBtn, { clientX: 90, clientY: 320 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "删除视图" }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "DELETE" && c.url === "/api/v1/smartlists/smt_01JBILI")).toBe(
+        true,
+      );
+    });
+  });
 });

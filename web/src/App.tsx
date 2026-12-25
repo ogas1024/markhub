@@ -159,6 +159,23 @@ function AuthenticatedShell({
     },
   });
 
+  const toggleFolderPrivateMutation = useMutation({
+    mutationFn: async (folder: FolderDTO) => {
+      const { data, error } = await api.PATCH("/api/v1/folders/{id}", {
+        params: { path: { id: folder.id } },
+        body: { is_private: !folder.is_private },
+      });
+      if (error || !data) throw error ?? new Error("更新文件夹隐私状态失败");
+      return data;
+    },
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ["folders"] });
+      void qc.invalidateQueries({ queryKey: ["items"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
+    },
+  });
+
   const deleteSmartListMutation = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await api.DELETE("/api/v1/smartlists/{id}", {
@@ -281,6 +298,7 @@ function AuthenticatedShell({
       onCreateFolder={(parentId) => setFolderDialog({ mode: "create", parentId })}
       onEditFolder={(folder) => setFolderDialog({ mode: "edit", folder })}
       onMergeFolder={(folder) => setFolderDialog({ mode: "merge", folder })}
+      onToggleFolderPrivate={(folder) => toggleFolderPrivateMutation.mutate(folder)}
       onDeleteFolder={handleDeleteFolder}
       onCreateSmartList={(parentId) => setSmartListDialog({ mode: "create", parentId })}
       onEditSmartList={(smartList) => setSmartListDialog({ mode: "edit", smartList })}

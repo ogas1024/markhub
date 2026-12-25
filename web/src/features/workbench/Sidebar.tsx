@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import {
   AlertTriangle,
   ChevronDown,
@@ -15,9 +15,11 @@ import {
   Layers,
   LayoutGrid,
   Lock,
+  LockOpen,
   LogOut,
   Monitor,
   Moon,
+  MoreHorizontal,
   Pencil,
   Plus,
   Settings,
@@ -27,6 +29,15 @@ import {
   Tag,
   Trash2,
 } from "lucide-react";
+import {
+  ContextMenu,
+  type ContextMenuEntry,
+} from "../../components/ContextMenu";
+import {
+  getButtonMenuAnchor,
+  shouldBypassContextMenu,
+  type ContextMenuAnchor,
+} from "../../lib/contextMenu";
 import type {
   DraftTagStatsDTO,
   FolderDTO,
@@ -68,6 +79,7 @@ interface SidebarProps {
   onCreateFolder: (parentId?: string) => void;
   onEditFolder: (folder: FolderDTO) => void;
   onMergeFolder: (folder: FolderDTO) => void;
+  onToggleFolderPrivate: (folder: FolderDTO) => void;
   onDeleteFolder: (folder: FolderDTO) => void;
   onCreateSmartList: (parentId?: string) => void;
   onEditSmartList: (smartList: SmartListDTO) => void;
@@ -77,35 +89,37 @@ interface SidebarProps {
 function FolderNodeRow({
   node,
   activeFolderId,
+  menuFolderId,
   collapsed,
   toggleCollapse,
   onSelect,
-  onCreateChild,
-  onEdit,
-  onMerge,
-  onDelete,
+  onContextMenu,
+  onOpenButtonMenu,
 }: {
   node: FolderTreeNodeDTO;
   activeFolderId?: string;
+  menuFolderId?: string;
   collapsed: Record<string, boolean>;
   toggleCollapse: (id: string) => void;
   onSelect: (id: string) => void;
-  onCreateChild: (parentId: string) => void;
-  onEdit: (folder: FolderDTO) => void;
-  onMerge: (folder: FolderDTO) => void;
-  onDelete: (folder: FolderDTO) => void;
+  onContextMenu: (node: FolderTreeNodeDTO, event: MouseEvent) => void;
+  onOpenButtonMenu: (node: FolderTreeNodeDTO, el: HTMLElement) => void;
 }) {
   const hasChildren = Boolean(node.children && node.children.length > 0);
   const isCollapsed = Boolean(collapsed[node.id]);
   const isActive = activeFolderId === node.id;
+  const isMenuOpen = menuFolderId === node.id;
 
   return (
     <li>
       <div
+        onContextMenu={(e) => onContextMenu(node, e)}
         className={`group flex items-center justify-between gap-1 rounded-lg py-1.5 pr-3 pl-1.5 text-xs transition ${
           isActive
             ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
-            : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
+            : isMenuOpen
+              ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100"
+              : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
         }`}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -145,60 +159,31 @@ function FolderNodeRow({
           </button>
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5">
-          <div className="hidden items-center gap-0.5 group-hover:flex">
-            <button
-              type="button"
-              title="新建子文件夹"
-              aria-label={`在 ${node.name} 下新建子文件夹`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onCreateChild(node.id);
-              }}
-              className="rounded p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
-            >
-              <FolderPlus className="h-3 w-3" />
-            </button>
-            <button
-              type="button"
-              title="重命名 / 编辑"
-              aria-label={`编辑文件夹 ${node.name}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onEdit(node);
-              }}
-              className="rounded p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
-            >
-              <Pencil className="h-3 w-3" />
-            </button>
-            <button
-              type="button"
-              title="合并到其他文件夹"
-              aria-label={`合并文件夹 ${node.name}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onMerge(node);
-              }}
-              className="rounded p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
-            >
-              <GitMerge className="h-3 w-3" />
-            </button>
-            {!hasChildren && (
-              <button
-                type="button"
-                title="删除文件夹（条目回到 Inbox）"
-                aria-label={`删除文件夹 ${node.name}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onDelete(node);
-                }}
-                className="rounded p-0.5 text-zinc-400 hover:bg-red-100 hover:text-red-600 dark:hover:bg-red-950/60 dark:hover:text-red-400"
-              >
-                <Trash2 className="h-3 w-3" />
-              </button>
-            )}
-          </div>
-          <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400 group-hover:hidden">
+        <div className="flex shrink-0 items-center">
+          <button
+            type="button"
+            data-context-menu-trigger={`folder:${node.id}`}
+            title="更多操作"
+            aria-label={`文件夹操作 ${node.name}`}
+            aria-haspopup="menu"
+            aria-expanded={isMenuOpen}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenButtonMenu(node, e.currentTarget);
+            }}
+            className={`-mr-1 items-center justify-center rounded p-0.5 text-zinc-400 transition hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-100 ${
+              isMenuOpen
+                ? "inline-flex bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100"
+                : "hidden group-hover:inline-flex group-focus-within:inline-flex"
+            }`}
+          >
+            <MoreHorizontal className="h-3.5 w-3.5" />
+          </button>
+          <span
+            className={`shrink-0 font-mono text-[11px] tabular-nums text-zinc-400 ${
+              isMenuOpen ? "hidden" : "group-hover:hidden group-focus-within:hidden"
+            }`}
+          >
             {node.subtree_item_count}
           </span>
         </div>
@@ -210,13 +195,12 @@ function FolderNodeRow({
               key={child.id}
               node={child}
               activeFolderId={activeFolderId}
+              menuFolderId={menuFolderId}
               collapsed={collapsed}
               toggleCollapse={toggleCollapse}
               onSelect={onSelect}
-              onCreateChild={onCreateChild}
-              onEdit={onEdit}
-              onMerge={onMerge}
-              onDelete={onDelete}
+              onContextMenu={onContextMenu}
+              onOpenButtonMenu={onOpenButtonMenu}
             />
           ))}
         </ul>
@@ -228,25 +212,26 @@ function FolderNodeRow({
 function SmartListNodeRow({
   node,
   activeSmartListId,
+  menuSmartListId,
   collapsed,
   toggleCollapse,
   onSelect,
-  onCreateChild,
-  onEdit,
-  onDelete,
+  onContextMenu,
+  onOpenButtonMenu,
 }: {
   node: SmartListTreeNodeDTO;
   activeSmartListId?: string;
+  menuSmartListId?: string;
   collapsed: Record<string, boolean>;
   toggleCollapse: (id: string) => void;
   onSelect: (id: string) => void;
-  onCreateChild: (parentId: string) => void;
-  onEdit: (smartList: SmartListDTO) => void;
-  onDelete: (smartList: SmartListDTO) => void;
+  onContextMenu: (node: SmartListTreeNodeDTO, event: MouseEvent) => void;
+  onOpenButtonMenu: (node: SmartListTreeNodeDTO, el: HTMLElement) => void;
 }) {
   const hasChildren = Boolean(node.children && node.children.length > 0);
   const isCollapsed = Boolean(collapsed[node.id]);
   const isActive = activeSmartListId === node.id;
+  const isMenuOpen = menuSmartListId === node.id;
   const hasBrokenRefs =
     (node.missing_folder_ids && node.missing_folder_ids.length > 0) ||
     (node.missing_tag_ids && node.missing_tag_ids.length > 0);
@@ -261,10 +246,13 @@ function SmartListNodeRow({
   return (
     <li>
       <div
+        onContextMenu={(e) => onContextMenu(node, e)}
         className={`group flex items-center justify-between gap-1 rounded-lg py-1.5 pr-3 pl-1.5 text-xs transition ${
           isActive
             ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
-            : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
+            : isMenuOpen
+              ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100"
+              : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
         }`}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1">
@@ -299,46 +287,31 @@ function SmartListNodeRow({
           </button>
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5">
-          <div className="hidden items-center gap-0.5 group-hover:flex">
-            <button
-              type="button"
-              title="新建子视图"
-              aria-label={`在 ${node.name} 下新建子视图`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onCreateChild(node.id);
-              }}
-              className="rounded p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
-            >
-              <Plus className="h-3 w-3" />
-            </button>
-            <button
-              type="button"
-              title="编辑视图"
-              aria-label={`编辑视图 ${node.name}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onEdit(node);
-              }}
-              className="rounded p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-100"
-            >
-              <Pencil className="h-3 w-3" />
-            </button>
-            <button
-              type="button"
-              title="删除视图（不影响条目）"
-              aria-label={`删除视图 ${node.name}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onDelete(node);
-              }}
-              className="rounded p-0.5 text-zinc-400 hover:bg-red-100 hover:text-red-600 dark:hover:bg-red-950/60 dark:hover:text-red-400"
-            >
-              <Trash2 className="h-3 w-3" />
-            </button>
-          </div>
-          <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400 group-hover:hidden">
+        <div className="flex shrink-0 items-center">
+          <button
+            type="button"
+            data-context-menu-trigger={`smartlist:${node.id}`}
+            title="更多操作"
+            aria-label={`视图操作 ${node.name}`}
+            aria-haspopup="menu"
+            aria-expanded={isMenuOpen}
+            onClick={(e) => {
+              e.stopPropagation();
+              onOpenButtonMenu(node, e.currentTarget);
+            }}
+            className={`-mr-1 items-center justify-center rounded p-0.5 text-zinc-400 transition hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-100 ${
+              isMenuOpen
+                ? "inline-flex bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100"
+                : "hidden group-hover:inline-flex group-focus-within:inline-flex"
+            }`}
+          >
+            <MoreHorizontal className="h-3.5 w-3.5" />
+          </button>
+          <span
+            className={`shrink-0 font-mono text-[11px] tabular-nums text-zinc-400 ${
+              isMenuOpen ? "hidden" : "group-hover:hidden group-focus-within:hidden"
+            }`}
+          >
             {node.item_count}
           </span>
         </div>
@@ -350,12 +323,12 @@ function SmartListNodeRow({
               key={child.id}
               node={child}
               activeSmartListId={activeSmartListId}
+              menuSmartListId={menuSmartListId}
               collapsed={collapsed}
               toggleCollapse={toggleCollapse}
               onSelect={onSelect}
-              onCreateChild={onCreateChild}
-              onEdit={onEdit}
-              onDelete={onDelete}
+              onContextMenu={onContextMenu}
+              onOpenButtonMenu={onOpenButtonMenu}
             />
           ))}
         </ul>
@@ -385,6 +358,7 @@ export function Sidebar({
   onCreateFolder,
   onEditFolder,
   onMergeFolder,
+  onToggleFolderPrivate,
   onDeleteFolder,
   onCreateSmartList,
   onEditSmartList,
@@ -393,6 +367,11 @@ export function Sidebar({
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const [collapsedSmartLists, setCollapsedSmartLists] = useState<Record<string, boolean>>({});
   const [tagsExpanded, setTagsExpanded] = useState(true);
+  const [sidebarMenu, setSidebarMenu] = useState<
+    | { kind: "folder"; folder: FolderTreeNodeDTO; anchor: ContextMenuAnchor }
+    | { kind: "smartlist"; smartList: SmartListTreeNodeDTO; anchor: ContextMenuAnchor }
+    | null
+  >(null);
 
   const toggleCollapse = (id: string) => {
     setCollapsedFolders((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -401,6 +380,133 @@ export function Sidebar({
   const toggleSmartListCollapse = (id: string) => {
     setCollapsedSmartLists((prev) => ({ ...prev, [id]: !prev[id] }));
   };
+
+  const handleFolderContextMenu = (node: FolderTreeNodeDTO, e: MouseEvent) => {
+    if (shouldBypassContextMenu(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setSidebarMenu({
+      kind: "folder",
+      folder: node,
+      anchor: { x: e.clientX, y: e.clientY },
+    });
+  };
+
+  const handleFolderButtonMenu = (node: FolderTreeNodeDTO, el: HTMLElement) => {
+    const triggerId = `folder:${node.id}`;
+    setSidebarMenu((prev) =>
+      prev?.kind === "folder" &&
+      prev.folder.id === node.id &&
+      prev.anchor.triggerId === triggerId
+        ? null
+        : {
+            kind: "folder",
+            folder: node,
+            anchor: getButtonMenuAnchor(el, triggerId),
+          },
+    );
+  };
+
+  const handleSmartListContextMenu = (node: SmartListTreeNodeDTO, e: MouseEvent) => {
+    if (shouldBypassContextMenu(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setSidebarMenu({
+      kind: "smartlist",
+      smartList: node,
+      anchor: { x: e.clientX, y: e.clientY },
+    });
+  };
+
+  const handleSmartListButtonMenu = (node: SmartListTreeNodeDTO, el: HTMLElement) => {
+    const triggerId = `smartlist:${node.id}`;
+    setSidebarMenu((prev) =>
+      prev?.kind === "smartlist" &&
+      prev.smartList.id === node.id &&
+      prev.anchor.triggerId === triggerId
+        ? null
+        : {
+            kind: "smartlist",
+            smartList: node,
+            anchor: getButtonMenuAnchor(el, triggerId),
+          },
+    );
+  };
+
+  const sidebarMenuEntries: ContextMenuEntry[] = (() => {
+    if (!sidebarMenu) return [];
+    if (sidebarMenu.kind === "folder") {
+      const folder = sidebarMenu.folder;
+      const isLeaf = !folder.children || folder.children.length === 0;
+      const entries: ContextMenuEntry[] = [
+        {
+          id: "folder-new-child",
+          label: "新建子文件夹",
+          icon: <FolderPlus className="h-3.5 w-3.5" />,
+          onSelect: () => onCreateFolder(folder.id),
+        },
+        {
+          id: "folder-edit",
+          label: "重命名 / 编辑",
+          icon: <Pencil className="h-3.5 w-3.5" />,
+          onSelect: () => onEditFolder(folder),
+        },
+        {
+          id: "folder-merge",
+          label: "合并到其他文件夹",
+          icon: <GitMerge className="h-3.5 w-3.5" />,
+          onSelect: () => onMergeFolder(folder),
+        },
+        {
+          id: "folder-privacy",
+          label: folder.is_private ? "取消隐私文件夹" : "设为隐私文件夹",
+          icon: folder.is_private ? (
+            <LockOpen className="h-3.5 w-3.5" />
+          ) : (
+            <Lock className="h-3.5 w-3.5" />
+          ),
+          onSelect: () => onToggleFolderPrivate(folder),
+        },
+      ];
+      if (isLeaf) {
+        entries.push(
+          { type: "separator", id: "sep-folder-delete" },
+          {
+            id: "folder-delete",
+            label: "删除文件夹",
+            icon: <Trash2 className="h-3.5 w-3.5" />,
+            danger: true,
+            onSelect: () => onDeleteFolder(folder),
+          },
+        );
+      }
+      return entries;
+    }
+
+    const smartList = sidebarMenu.smartList;
+    return [
+      {
+        id: "smartlist-new-child",
+        label: "新建子视图",
+        icon: <Plus className="h-3.5 w-3.5" />,
+        onSelect: () => onCreateSmartList(smartList.id),
+      },
+      {
+        id: "smartlist-edit",
+        label: "编辑视图",
+        icon: <Pencil className="h-3.5 w-3.5" />,
+        onSelect: () => onEditSmartList(smartList),
+      },
+      { type: "separator", id: "sep-smartlist-delete" },
+      {
+        id: "smartlist-delete",
+        label: "删除视图",
+        icon: <Trash2 className="h-3.5 w-3.5" />,
+        danger: true,
+        onSelect: () => onDeleteSmartList(smartList),
+      },
+    ];
+  })();
 
   const formalTags = tags.filter((t) => t.status === "formal").slice(0, 24);
   const draftCount = draftStats?.draft_count ?? tags.filter((t) => t.status === "draft").length;
@@ -536,13 +642,12 @@ export function Sidebar({
                   key={node.id}
                   node={node}
                   activeFolderId={activeFolderId}
+                  menuFolderId={sidebarMenu?.kind === "folder" ? sidebarMenu.folder.id : undefined}
                   collapsed={collapsedFolders}
                   toggleCollapse={toggleCollapse}
                   onSelect={(id) => selectWorkbench({ type: "folder", folderId: id })}
-                  onCreateChild={(parentId) => onCreateFolder(parentId)}
-                  onEdit={onEditFolder}
-                  onMerge={onMergeFolder}
-                  onDelete={onDeleteFolder}
+                  onContextMenu={handleFolderContextMenu}
+                  onOpenButtonMenu={handleFolderButtonMenu}
                 />
               ))}
             </ul>
@@ -571,12 +676,14 @@ export function Sidebar({
                   key={node.id}
                   node={node}
                   activeSmartListId={activeSmartListId}
+                  menuSmartListId={
+                    sidebarMenu?.kind === "smartlist" ? sidebarMenu.smartList.id : undefined
+                  }
                   collapsed={collapsedSmartLists}
                   toggleCollapse={toggleSmartListCollapse}
                   onSelect={(id) => selectWorkbench({ type: "smartlist", smartListId: id })}
-                  onCreateChild={(parentId) => onCreateSmartList(parentId)}
-                  onEdit={onEditSmartList}
-                  onDelete={onDeleteSmartList}
+                  onContextMenu={handleSmartListContextMenu}
+                  onOpenButtonMenu={handleSmartListButtonMenu}
                 />
               ))}
             </ul>
@@ -768,6 +875,12 @@ export function Sidebar({
           </button>
         </div>
       </div>
+      <ContextMenu
+        anchor={sidebarMenu?.anchor ?? null}
+        entries={sidebarMenuEntries}
+        onClose={() => setSidebarMenu(null)}
+        ariaLabel={sidebarMenu?.kind === "smartlist" ? "视图操作菜单" : "文件夹操作菜单"}
+      />
     </aside>
   );
 }

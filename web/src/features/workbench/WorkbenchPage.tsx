@@ -1,21 +1,40 @@
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Copy,
+  ExternalLink,
+  Folder,
+  FolderInput,
+  Inbox,
   LayoutGrid,
   List,
+  Lock,
   Pencil,
   Plus,
+  RefreshCw,
+  RotateCcw,
   Search,
   Sparkles,
   Table2,
+  Trash2,
   X,
 } from "lucide-react";
 import { api, extractErrorDetail } from "../../api/client";
 import {
+  ContextMenu,
+  type ContextMenuEntry,
+} from "../../components/ContextMenu";
+import {
+  shouldBypassContextMenu,
+  type ContextMenuAnchor,
+} from "../../lib/contextMenu";
+import {
   buildFolderPathMap,
   flattenFolderTree,
+  safeExternalHref,
 } from "../../lib/format";
+import { triggerMissingThumbnailRefresh } from "../../lib/thumbnail";
 import {
   readStoredViewMode,
   writeStoredViewMode,
@@ -39,6 +58,32 @@ import type { WorkbenchScope } from "./Sidebar";
 
 const PAGE_SIZE = 50;
 const EMPTY_ID_SET = new Set<string>();
+
+async function copyTextToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Fallback to execCommand below.
+  }
+  try {
+    const textarea = document.createElement("textarea");
+    textarea.value = text;
+    textarea.setAttribute("readonly", "");
+    textarea.style.position = "fixed";
+    textarea.style.opacity = "0";
+    textarea.style.pointerEvents = "none";
+    document.body.appendChild(textarea);
+    textarea.select();
+    const ok = document.execCommand("copy");
+    textarea.remove();
+    return ok;
+  } catch {
+    return false;
+  }
+}
 
 function getScopeKey(scope: WorkbenchScope): string {
   switch (scope.type) {
@@ -132,6 +177,31 @@ export function WorkbenchPage({
   const [batchFolderId, setBatchFolderId] = useState<string>("__unchanged__");
   const [batchAddTag, setBatchAddTag] = useState("");
   const [actionError, setActionError] = useState("");
+  const [toastMessage, setToastMessage] = useState("");
+  const toastTimerRef = useRef<number | null>(null);
+  const [itemContextMenu, setItemContextMenu] = useState<{
+    item: ItemDTO;
+    anchor: ContextMenuAnchor;
+  } | null>(null);
+
+  const showToast = useCallback((message: string) => {
+    setToastMessage(message);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage("");
+      toastTimerRef.current = null;
+    }, 2400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const isDraftView = scope.type === "draft_tags";
   const isTrash = scope.type === "trash";
@@ -271,19 +341,29 @@ export function WorkbenchPage({
     onError: (err) => setActionError(extractErrorDetail(err)),
   });
 
+  const invalidateLibrary = () => {
+    void qc.invalidateQueries({ queryKey: ["items"] });
+    void qc.invalidateQueries({ queryKey: ["folders"] });
+    void qc.invalidateQueries({ queryKey: ["tags"] });
+    void qc.invalidateQueries({ queryKey: ["smartlists"] });
+    void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
+  };
+
   const restoreMutation = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await api.POST("/api/v1/items/{id}/restore", {
         params: { path: { id } },
       });
       if (error) throw error;
+      return id;
     },
-    onSuccess: () => {
+    onSuccess: (id) => {
       setActionError("");
-      void qc.invalidateQueries({ queryKey: ["items"] });
-      void qc.invalidateQueries({ queryKey: ["folders"] });
-      void qc.invalidateQueries({ queryKey: ["smartlists"] });
-      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
+      if (selectedItem?.id === id) {
+        onSelectItem(null);
+      }
+      invalidateLibrary();
+      showToast("已还原条目");
     },
     onError: (err) => setActionError(extractErrorDetail(err)),
   });
@@ -294,14 +374,129 @@ export function WorkbenchPage({
         params: { path: { id } },
       });
       if (error) throw error;
+      return id;
     },
-    onSuccess: () => {
+    onSuccess: (id) => {
+      setActionError("");
+      if (selectedItem?.id === id) {
+        onSelectItem(null);
+      }
+      invalidateLibrary();
+      void qc.invalidateQueries({ queryKey: ["tombstones"] });
+      showToast("已彻底清除并写入墓碑");
+    },
+    onError: (err) => setActionError(extractErrorDetail(err)),
+  });
+
+  const moveSingleItemMutation = useMutation({
+    mutationFn: async ({
+      itemId,
+      folderId,
+      folderLabel,
+    }: {
+      itemId: string;
+      folderId: string | null;
+      folderLabel: string;
+    }) => {
+      const { data, error } = await api.PATCH("/api/v1/items/{id}", {
+        params: { path: { id: itemId } },
+        body: { folder_id: folderId },
+      });
+      if (error || !data) throw error ?? new Error("移动条目失败");
+      return { item: data, folderLabel };
+    },
+    onSuccess: ({ item: updated, folderLabel }) => {
+      setActionError("");
+      if (selectedItem?.id === updated.id) {
+        onSelectItem(updated);
+      }
+      invalidateLibrary();
+      showToast(`已移至「${folderLabel}」`);
+    },
+    onError: (err) => setActionError(extractErrorDetail(err)),
+  });
+
+  const moveBatchItemsMutation = useMutation({
+    mutationFn: async ({
+      ids,
+      folderId,
+      folderLabel,
+    }: {
+      ids: string[];
+      folderId: string | null;
+      folderLabel: string;
+    }) => {
+      const { error } = await api.POST("/api/v1/items/batch", {
+        body: {
+          item_ids: ids,
+          folder_id: folderId,
+        },
+      });
+      if (error) throw error;
+      return { ids, folderId, count: ids.length, folderLabel };
+    },
+    onSuccess: ({ ids, folderId, count, folderLabel }) => {
+      setActionError("");
+      setSelectedIds(new Set());
+      if (selectedItem && ids.includes(selectedItem.id)) {
+        const nextFolder = folderId ? folders.find((f) => f.id === folderId) : undefined;
+        onSelectItem({
+          ...selectedItem,
+          folder_id: folderId ?? undefined,
+          folder_name: nextFolder?.name,
+        });
+      }
+      invalidateLibrary();
+      showToast(`已将 ${count} 项移至「${folderLabel}」`);
+    },
+    onError: (err) => setActionError(extractErrorDetail(err)),
+  });
+
+  const refreshThumbnailMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const { data, error } = await api.POST("/api/v1/items/{id}/thumbnail/refresh", {
+        params: { path: { id } },
+        body: { force: true },
+      });
+      if (error || !data) throw error ?? new Error("刷新缩略图失败");
+      return data;
+    },
+    onSuccess: (res) => {
       setActionError("");
       void qc.invalidateQueries({ queryKey: ["items"] });
-      void qc.invalidateQueries({ queryKey: ["folders"] });
-      void qc.invalidateQueries({ queryKey: ["tombstones"] });
-      void qc.invalidateQueries({ queryKey: ["smartlists"] });
       void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
+      showToast(
+        res.status === "already_present"
+          ? "当前缩略图已存在"
+          : "已加入缩略图刷新队列",
+      );
+    },
+    onError: (err) => setActionError(extractErrorDetail(err)),
+  });
+
+  const softDeleteItemsMutation = useMutation({
+    mutationFn: async (ids: string[]) => {
+      for (const id of ids) {
+        const { error } = await api.DELETE("/api/v1/items/{id}", {
+          params: { path: { id } },
+        });
+        if (error) throw error;
+      }
+      return ids;
+    },
+    onSuccess: (ids) => {
+      setActionError("");
+      const deletedSet = new Set(ids);
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const id of deletedSet) next.delete(id);
+        return next;
+      });
+      if (selectedItem && deletedSet.has(selectedItem.id)) {
+        onSelectItem(null);
+      }
+      invalidateLibrary();
+      showToast(ids.length > 1 ? `已将 ${ids.length} 项移入回收站` : "已移入回收站");
     },
     onError: (err) => setActionError(extractErrorDetail(err)),
   });
@@ -432,6 +627,163 @@ export function WorkbenchPage({
       return next;
     });
   };
+
+  const handleItemContextMenu = (item: ItemDTO, e: MouseEvent) => {
+    if (shouldBypassContextMenu(e)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setItemContextMenu({
+      item,
+      anchor: { x: e.clientX, y: e.clientY },
+    });
+  };
+
+  const itemContextMenuEntries: ContextMenuEntry[] = (() => {
+    if (!itemContextMenu) return [];
+    const { item } = itemContextMenu;
+
+    if (isTrash) {
+      return [
+        {
+          id: "restore",
+          label: "还原条目",
+          icon: <RotateCcw className="h-3.5 w-3.5" />,
+          onSelect: () => restoreMutation.mutate(item.id),
+        },
+        { type: "separator", id: "sep-trash" },
+        {
+          id: "purge",
+          label: "彻底清除",
+          icon: <Trash2 className="h-3.5 w-3.5" />,
+          danger: true,
+          onSelect: () => {
+            if (window.confirm(`确认彻底清除「${item.title}」并写入墓碑？`)) {
+              purgeMutation.mutate(item.id);
+            }
+          },
+        },
+      ];
+    }
+
+    const isMultiSelected = selectedIds.size > 1 && selectedIds.has(item.id);
+    const buildMoveSubmenu = (
+      currentFolderId: string | null | undefined,
+      onPick: (targetFolderId: string | null, label: string) => void,
+    ): ContextMenuEntry[] => {
+      const submenu: ContextMenuEntry[] = [
+        {
+          id: "move-inbox",
+          label: "收件箱 (Inbox)",
+          icon: <Inbox className="h-3.5 w-3.5" />,
+          active: currentFolderId === null,
+          onSelect: () => onPick(null, "收件箱"),
+        },
+      ];
+      if (folderOptions.length > 0) {
+        submenu.push({ type: "separator", id: "sep-folders" });
+        for (const f of folderOptions) {
+          submenu.push({
+            id: `move-folder-${f.id}`,
+            label: f.path,
+            icon: f.isPrivate ? (
+              <Lock className="h-3.5 w-3.5" />
+            ) : (
+              <Folder className="h-3.5 w-3.5" />
+            ),
+            active: currentFolderId === f.id,
+            onSelect: () => onPick(f.id, f.path),
+          });
+        }
+      }
+      return submenu;
+    };
+
+    if (isMultiSelected) {
+      const batchIds = Array.from(selectedIds);
+      const count = batchIds.length;
+      return [
+        { type: "header", id: "batch-header", label: `已选 ${count} 项` },
+        {
+          id: "batch-move",
+          label: `移动已选 ${count} 项到文件夹…`,
+          icon: <FolderInput className="h-3.5 w-3.5" />,
+          children: buildMoveSubmenu(undefined, (folderId, folderLabel) => {
+            moveBatchItemsMutation.mutate({ ids: batchIds, folderId, folderLabel });
+          }),
+        },
+        { type: "separator", id: "sep-batch-trash" },
+        {
+          id: "batch-trash",
+          label: `将已选 ${count} 项移入回收站`,
+          icon: <Trash2 className="h-3.5 w-3.5" />,
+          danger: true,
+          onSelect: () => softDeleteItemsMutation.mutate(batchIds),
+        },
+        { type: "separator", id: "sep-batch-clear" },
+        {
+          id: "batch-clear",
+          label: "取消选择",
+          icon: <X className="h-3.5 w-3.5" />,
+          onSelect: () => setSelectedIds(new Set()),
+        },
+      ];
+    }
+
+    const href = safeExternalHref(item.url);
+
+    return [
+      {
+        id: "open-external",
+        label: "在新标签页打开",
+        icon: <ExternalLink className="h-3.5 w-3.5" />,
+        disabled: !href,
+        onSelect: () => {
+          if (!href) return;
+          triggerMissingThumbnailRefresh(item);
+          window.open(href, "_blank", "noopener,noreferrer");
+        },
+      },
+      {
+        id: "copy-url",
+        label: "复制链接",
+        icon: <Copy className="h-3.5 w-3.5" />,
+        onSelect: () => {
+          void copyTextToClipboard(item.url).then((ok) => {
+            showToast(ok ? "已复制链接" : "复制失败，请手动复制");
+          });
+        },
+      },
+      {
+        id: "edit-detail",
+        label: "编辑详情",
+        icon: <Pencil className="h-3.5 w-3.5" />,
+        onSelect: () => onSelectItem(item),
+      },
+      { type: "separator", id: "sep-organize" },
+      {
+        id: "move-folder",
+        label: "移动到文件夹…",
+        icon: <FolderInput className="h-3.5 w-3.5" />,
+        children: buildMoveSubmenu(item.folder_id ?? null, (folderId, folderLabel) => {
+          moveSingleItemMutation.mutate({ itemId: item.id, folderId, folderLabel });
+        }),
+      },
+      {
+        id: "refresh-thumbnail",
+        label: "刷新缩略图",
+        icon: <RefreshCw className="h-3.5 w-3.5" />,
+        onSelect: () => refreshThumbnailMutation.mutate(item.id),
+      },
+      { type: "separator", id: "sep-danger" },
+      {
+        id: "move-to-trash",
+        label: "移入回收站",
+        icon: <Trash2 className="h-3.5 w-3.5" />,
+        danger: true,
+        onSelect: () => softDeleteItemsMutation.mutate([item.id]),
+      },
+    ];
+  })();
 
   return (
     <div className="flex h-full min-w-0 flex-1 overflow-hidden">
@@ -727,9 +1079,11 @@ export function WorkbenchPage({
                   items={items}
                   viewMode={viewMode}
                   selectedItemId={selectedItem?.id}
+                  contextMenuItemId={itemContextMenu?.item.id}
                   selectedIds={selectedIds}
                   onToggleSelectId={toggleSelectId}
                   onSelectItem={onSelectItem}
+                  onItemContextMenu={handleItemContextMenu}
                   onClickTag={(tagId) => {
                     onSelectScope({ type: "tag", tagId });
                     setOffset(0);
@@ -791,6 +1145,23 @@ export function WorkbenchPage({
               onRemoved={() => onSelectItem(null)}
             />
           </div>
+        </div>
+      )}
+
+      <ContextMenu
+        anchor={itemContextMenu?.anchor ?? null}
+        entries={itemContextMenuEntries}
+        onClose={() => setItemContextMenu(null)}
+        ariaLabel="条目操作菜单"
+      />
+
+      {toastMessage && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white shadow-lg dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          {toastMessage}
         </div>
       )}
     </div>
