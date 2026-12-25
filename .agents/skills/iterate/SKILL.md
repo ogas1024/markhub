@@ -4,7 +4,7 @@ description: >-
   Autonomously rank open MarkHub GitHub Issues, pack one cohesive session-sized
   batch, and ship it end-to-end (worktree isolation, tests, doc sync, PR, CI,
   squash-merge, cleanup, and release tag). Use when the user asks what is queued
-  or starts an improvement round ("看看积压", "开工", "迭代", "修一批", "并行迭代 2 批").
+  or starts an improvement round ("看看积压", "开工", "迭代", "修一批").
 ---
 
 # MarkHub Iterative Batch Runner
@@ -37,7 +37,6 @@ Pick the highest-value cohesive batch of open GitHub Issues, implement and verif
 4. Follow the user's branch:
    - **Queue preview only** ("看看积压", "下一步打算做什么"): report in **Simplified Chinese** three groups — **进行中 (`in-progress`)** / **建议下一批** / **其余待办与阻塞项** — then stop.
    - **Unaligned design**: if the top issue still has unresolved design questions, pause and align in Simplified Chinese before claiming or editing code.
-   - **Single-session parallel mode** (user explicitly requests running 2 batches in parallel, e.g. "并行迭代 2 批"): pick 2 **unrelated / low-overlap** batches, claim all selected issues upfront, run them in parallel isolated workspaces (`Workspace: "branch"`/`"share"` or separate `.worktrees/<slug>` worktrees), merge both PRs sequentially (rebasing the second onto updated `origin/main`), clean up all worktrees/branches/`in-progress` labels, and cut **one** release tag after both land.
    - **Standard execute** ("开工", "迭代", "修一批", `/iterate`, honoring any user scope/budget hint): state the selected `#N` issues and batch rationale concisely in Simplified Chinese.
 5. **Claim selected issues on GitHub** (before editing code):
    - Add the `in-progress` label to each selected issue (`gh issue edit <N> --add-label in-progress`) and post a brief 2-line claim comment with branch name, session title, and tentative touched area (**advisory for concurrent conflict avoidance only—never an edit constraint**).
