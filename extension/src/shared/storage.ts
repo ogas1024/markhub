@@ -89,6 +89,10 @@ export class ExtensionStorage {
         typeof saved?.aiRecommendEnabled === "boolean"
           ? saved.aiRecommendEnabled
           : DEFAULT_SETTINGS.aiRecommendEnabled,
+      autoCaptureThumbnail:
+        typeof saved?.autoCaptureThumbnail === "boolean"
+          ? saved.autoCaptureThumbnail
+          : DEFAULT_SETTINGS.autoCaptureThumbnail,
       platformIndicatorMode:
         saved?.platformIndicatorMode === "always" ||
         saved?.platformIndicatorMode === "saved_only" ||

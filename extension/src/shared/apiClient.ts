@@ -179,6 +179,39 @@ export class MarkHubApiClient {
   }
 
   /**
+   * Uploads raw image bytes (JPEG/WebP/PNG) to atomically replace an Item's local WebP thumbnail.
+   * Security invariant (A11): omits browser cookies and transmits ONLY compressed image bytes.
+   */
+  async uploadItemThumbnail(
+    itemId: string,
+    bytes: Uint8Array,
+    contentType = "application/octet-stream",
+    signal?: AbortSignal,
+  ): Promise<ItemDTO> {
+    const payload = new Uint8Array(bytes.byteLength);
+    payload.set(bytes);
+    const resp = await this.fetchImpl(
+      `${this.baseUrl}/api/v1/items/${encodeURIComponent(itemId)}/thumbnail`,
+      {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${this.token}`,
+          Accept: "application/json",
+          "Content-Type": contentType || "application/octet-stream",
+        },
+        body: payload,
+        credentials: "omit",
+        signal,
+      },
+    );
+    if (!resp.ok) {
+      const detail = await extractResponseError(resp);
+      throw new MarkHubApiError(resp.status, detail);
+    }
+    return (await resp.json()) as ItemDTO;
+  }
+
+  /**
    * Requests real-time AI folder & Formal Tag recommendations with strict timeout and
    * silent graceful degradation (A10): never throws or blocks saving.
    */

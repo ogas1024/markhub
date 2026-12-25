@@ -493,4 +493,128 @@ describe("Popup UI flows (F-EXT-1, F-EXT-2, F-EXT-4, A10, A11)", () => {
     expect(await screen.findByLabelText("服务器地址")).toBeInTheDocument();
     expect(screen.queryByLabelText(/标签主显示/)).not.toBeInTheDocument();
   });
+
+  it("#64: supports manual thumbnail capture on saved items and auto-capture opt-out toggle in settings", async () => {
+    const messages: ExtMessage[] = [];
+    const sendMessage = vi.fn(async (msg: ExtMessage) => {
+      messages.push(msg);
+      if (msg.type === "GET_POPUP_BOOTSTRAP") {
+        return buildBootstrap({
+          lookup: {
+            supported: true,
+            configured: true,
+            saved: true,
+            itemId: "itm_spa",
+            folderId: "fld_tech",
+            folderPath: "技术",
+            hasThumbnail: true,
+            platform: "web",
+            kind: "link",
+          },
+        });
+      }
+      if (msg.type === "GET_ITEM_DETAIL") {
+        return {
+          ok: true,
+          item: {
+            id: "itm_spa",
+            url: "https://spa.example.com/app",
+            canonical_key: "url:spa.example.com/app",
+            platform: "web",
+            kind: "link",
+            title: "Private SPA",
+            original_title: "Private SPA",
+            note: "",
+            folder_id: "fld_tech",
+            folder_name: "技术",
+            thumbnail_path: "ab/itm_spa.webp",
+            meta: {},
+            capture_channel: "extension",
+            created_at: "2026-12-25T00:00:00Z",
+            updated_at: "2026-12-25T00:00:00Z",
+            tags: [],
+          },
+        };
+      }
+      if (msg.type === "CAPTURE_ITEM_THUMBNAIL") {
+        return {
+          ok: true,
+          item: {
+            id: "itm_spa",
+            url: "https://spa.example.com/app",
+            canonical_key: "url:spa.example.com/app",
+            platform: "web",
+            kind: "link",
+            title: "Private SPA",
+            original_title: "Private SPA",
+            note: "",
+            folder_id: "fld_tech",
+            folder_name: "技术",
+            thumbnail_path: "ab/itm_spa.webp",
+            meta: { thumbnail_kind: "cover", thumbnail_source: "upload" },
+            capture_channel: "extension",
+            created_at: "2026-12-25T00:00:00Z",
+            updated_at: "2026-12-25T00:05:00Z",
+            tags: [],
+          },
+        };
+      }
+      if (msg.type === "TEST_CONNECTION") {
+        return {
+          ok: true,
+          me: { actor: "zen-rw", auth_method: "token", scope: "read_write", totp_enabled: false },
+        };
+      }
+      if (msg.type === "SAVE_SETTINGS") {
+        return { ok: true };
+      }
+      return { ok: true };
+    });
+
+    render(
+      <PopupApp
+        initialTabMeta={{
+          tabId: 55,
+          pageMeta: {
+            url: "https://spa.example.com/app",
+            title: "Private SPA",
+            description: "",
+            thumbnailUrl: "",
+          },
+        }}
+        sendMessageOverride={sendMessage}
+      />,
+    );
+
+    const captureBtn = await screen.findByRole("button", { name: /截取当前页更新缩略图/ });
+    fireEvent.click(captureBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText("已截取当前页并更新缩略图")).toBeInTheDocument();
+    });
+    expect(messages).toContainEqual({
+      type: "CAPTURE_ITEM_THUMBNAIL",
+      itemId: "itm_spa",
+      tabId: 55,
+    });
+
+    // Switch to Settings tab and opt out of automatic thumbnail capture
+    fireEvent.click(screen.getByRole("button", { name: /设置/ }));
+    const autoCaptureCheckbox = await screen.findByLabelText(/从 MarkHub 打开缺失缩略图的已收藏网页时/);
+    expect(autoCaptureCheckbox).toBeChecked();
+    fireEvent.click(autoCaptureCheckbox);
+    expect(autoCaptureCheckbox).not.toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "保存并测试连接" }));
+    await waitFor(() => {
+      expect(messages).toContainEqual(
+        expect.objectContaining({
+          type: "SAVE_SETTINGS",
+          settings: expect.objectContaining({
+            autoCaptureThumbnail: false,
+          }),
+        }),
+      );
+    });
+  });
 });

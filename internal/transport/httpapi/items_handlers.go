@@ -182,6 +182,7 @@ type CanonicalKeyDTO struct {
 	Platform     string  `json:"platform"`
 	Kind         string  `json:"kind" enum:"video,repo,account,link"`
 	FolderID     *string `json:"folder_id,omitempty"`
+	HasThumbnail bool    `json:"has_thumbnail"`
 }
 
 type CanonicalKeysOutput struct {
@@ -389,6 +390,7 @@ func (s *Server) registerItemRoutes() {
 				Platform:     e.Platform,
 				Kind:         string(e.Kind),
 				FolderID:     e.FolderID,
+				HasThumbnail: e.HasThumbnail,
 			})
 		}
 		out.Body.Total = len(out.Body.Keys)

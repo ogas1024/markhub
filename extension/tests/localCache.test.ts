@@ -5,6 +5,7 @@ import {
   flattenFolderTree,
   isPlatformIndicatorEntity,
   lookupUrlLocally,
+  markLocalCacheItemThumbnail,
   removeLocalCacheItemById,
   upsertLocalCacheItem,
 } from "../src/shared/localCache";
@@ -80,6 +81,7 @@ describe("local canonical-key hash cache (F-EXT-2 & A11)", () => {
         platform: "bilibili",
         kind: "video",
         folder_id: "fld_net",
+        has_thumbnail: true,
       },
       {
         item_id: "itm_gh",
@@ -87,6 +89,7 @@ describe("local canonical-key hash cache (F-EXT-2 & A11)", () => {
         platform: "github",
         kind: "repo",
         folder_id: null,
+        has_thumbnail: false,
       },
       {
         item_id: "itm_yt",
@@ -213,5 +216,41 @@ describe("local canonical-key hash cache (F-EXT-2 & A11)", () => {
     expect(isPlatformIndicatorEntity("github", "repo")).toBe(true);
     expect(isPlatformIndicatorEntity("github", "link")).toBe(false);
     expect(isPlatformIndicatorEntity("web", "link")).toBe(false);
+  });
+
+  it("tracks hasThumbnail from canonical-keys sync and updates it locally without network calls", () => {
+    const withThumb = lookupUrlLocally(
+      "https://www.bilibili.com/video/BV17x411w7KC",
+      cache,
+      folders,
+      CONFIGURED_SETTINGS,
+    );
+    expect(withThumb.hasThumbnail).toBe(true);
+
+    const missingThumb = lookupUrlLocally(
+      "https://github.com/ogas1024/markhub",
+      cache,
+      folders,
+      CONFIGURED_SETTINGS,
+    );
+    expect(missingThumb.hasThumbnail).toBe(false);
+
+    const marked = markLocalCacheItemThumbnail(cache, "itm_gh", true);
+    expect(
+      lookupUrlLocally("https://github.com/ogas1024/markhub", marked, folders, CONFIGURED_SETTINGS)
+        .hasThumbnail,
+    ).toBe(true);
+
+    const upserted = upsertLocalCacheItem(marked, {
+      id: "itm_gh",
+      canonical_key: "github:repo:ogas1024/markhub",
+      platform: "github",
+      kind: "repo",
+      folder_id: "fld_tech",
+    });
+    expect(
+      lookupUrlLocally("https://github.com/ogas1024/markhub", upserted, folders, CONFIGURED_SETTINGS)
+        .hasThumbnail,
+    ).toBe(true);
   });
 });

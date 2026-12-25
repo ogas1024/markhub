@@ -136,6 +136,7 @@ export function PopupApp({ ext = getWebExt(), initialTabMeta, sendMessageOverrid
           folderId: item.folder_id ?? null,
           folderName: folder?.name ?? item.folder_name ?? "Inbox",
           folderPath: folder?.path ?? item.folder_name ?? "Inbox",
+          hasThumbnail: Boolean(item.thumbnail_path),
         },
       };
     });

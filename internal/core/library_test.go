@@ -793,6 +793,15 @@ func TestThumbnailRefreshProbeFallbackAndUploadPreservesMeta(t *testing.T) {
 		t.Fatalf("RO UploadItemThumbnail: got %v, want ErrForbidden", err)
 	}
 
+	// Canonical keys report has_thumbnail=false before thumbnail is persisted.
+	keysBefore, err := lib.ListCanonicalKeys(ctx, ro)
+	if err != nil {
+		t.Fatalf("ListCanonicalKeys before thumbnail: %v", err)
+	}
+	if len(keysBefore) != 1 || keysBefore[0].ItemID != item.ID || keysBefore[0].HasThumbnail {
+		t.Fatalf("expected has_thumbnail=false before probe, got %+v", keysBefore)
+	}
+
 	// 2. Refresh when thumbnail is missing enqueues job with PageURL and Force=false.
 	refRes, err := lib.RefreshItemThumbnail(ctx, rw, item.ID, false)
 	if err != nil {
@@ -863,5 +872,14 @@ func TestThumbnailRefreshProbeFallbackAndUploadPreservesMeta(t *testing.T) {
 	_ = json.Unmarshal([]byte(uploaded.MetaJSON), &meta)
 	if meta["description"] != "keep me" || meta["thumbnail_kind"] != "cover" || meta["thumbnail_source"] != "upload" {
 		t.Fatalf("unexpected meta after upload: %+v", meta)
+	}
+
+	// Canonical keys report has_thumbnail=true once thumbnail_path is populated.
+	keysAfter, err := lib.ListCanonicalKeys(ctx, ro)
+	if err != nil {
+		t.Fatalf("ListCanonicalKeys after thumbnail: %v", err)
+	}
+	if len(keysAfter) != 1 || keysAfter[0].ItemID != item.ID || !keysAfter[0].HasThumbnail {
+		t.Fatalf("expected has_thumbnail=true after upload, got %+v", keysAfter)
 	}
 }

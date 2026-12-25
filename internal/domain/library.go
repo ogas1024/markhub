@@ -271,6 +271,7 @@ type CanonicalKeyEntry struct {
 	Platform     string
 	Kind         ItemKind
 	FolderID     *string
+	HasThumbnail bool
 }
 
 // Tombstone records a permanently purged Item to prevent future platform imports from resurrecting it.

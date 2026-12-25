@@ -13,9 +13,17 @@ export interface WebExtStorageArea {
 
 export interface WebExtTab {
   id?: number;
+  windowId?: number;
   url?: string;
   title?: string;
   active?: boolean;
+  status?: string;
+  openerTabId?: number;
+}
+
+export interface CaptureVisibleTabOptions {
+  format?: "jpeg" | "png";
+  quality?: number;
 }
 
 export interface WebExtAPI {
@@ -27,6 +35,12 @@ export interface WebExtAPI {
     get(tabId: number): Promise<WebExtTab>;
     create(createProperties: { url: string }): Promise<WebExtTab>;
     sendMessage(tabId: number, message: unknown): Promise<unknown>;
+    captureVisibleTab?: (
+      windowId?: number,
+      options?: CaptureVisibleTabOptions,
+    ) => Promise<string>;
+    onCreated?: { addListener(cb: (tab: WebExtTab) => void): void };
+    onRemoved?: { addListener(cb: (tabId: number) => void): void };
     onActivated?: { addListener(cb: (activeInfo: { tabId: number }) => void): void };
     onUpdated?: {
       addListener(
@@ -91,6 +105,54 @@ export function originMatchPattern(rawUrl: string): string | null {
     return `${parsed.origin}/*`;
   } catch {
     return null;
+  }
+}
+
+/**
+ * Checks whether a tab URL belongs to the user's configured MarkHub instance origin (and base path).
+ */
+export function isMarkHubServerUrl(
+  rawUrl: string | undefined | null,
+  serverUrl: string | undefined | null,
+): boolean {
+  if (!rawUrl || !serverUrl) return false;
+  try {
+    const candidate = new URL(rawUrl);
+    const base = new URL(normalizeServerUrl(serverUrl));
+    if (candidate.origin !== base.origin) return false;
+    const basePath = base.pathname.replace(/\/+$/, "");
+    if (!basePath) return true;
+    return candidate.pathname === basePath || candidate.pathname.startsWith(`${basePath}/`);
+  } catch {
+    return false;
+  }
+}
+
+export async function hasOriginPermissions(
+  origins: string[],
+  ext: WebExtAPI = getWebExt(),
+): Promise<boolean> {
+  if (!ext.permissions?.contains) {
+    return true;
+  }
+  try {
+    return await ext.permissions.contains({ origins });
+  } catch {
+    return true;
+  }
+}
+
+export async function requestOriginPermissions(
+  origins: string[],
+  ext: WebExtAPI = getWebExt(),
+): Promise<boolean> {
+  if (!ext.permissions?.request) {
+    return true;
+  }
+  try {
+    return await ext.permissions.request({ origins });
+  } catch {
+    return false;
   }
 }
 

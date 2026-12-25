@@ -1430,6 +1430,7 @@ export interface components {
         CanonicalKeyDTO: {
             canonical_key: string;
             folder_id?: string;
+            has_thumbnail: boolean;
             item_id: string;
             /** @enum {string} */
             kind: "video" | "repo" | "account" | "link";

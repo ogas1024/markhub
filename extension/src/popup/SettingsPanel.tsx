@@ -1,6 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { CheckCircle2, Database, RefreshCw, ShieldAlert } from "lucide-react";
-import { ensureOriginPermission, originMatchPattern } from "../shared/browser";
+import {
+  ensureOriginPermission,
+  hasOriginPermissions,
+  originMatchPattern,
+  requestOriginPermissions,
+} from "../shared/browser";
 import { formatSyncTimestamp } from "../shared/format";
 import type {
   ExtMessage,
@@ -31,6 +36,10 @@ export function SettingsPanel({
   const [serverUrl, setServerUrl] = useState(initialSettings.serverUrl);
   const [apiToken, setApiToken] = useState(initialSettings.apiToken);
   const [aiRecommendEnabled, setAiRecommendEnabled] = useState(initialSettings.aiRecommendEnabled);
+  const [autoCaptureThumbnail, setAutoCaptureThumbnail] = useState(
+    initialSettings.autoCaptureThumbnail,
+  );
+  const [hasAutoCaptureHostPerm, setHasAutoCaptureHostPerm] = useState(true);
   const [platformIndicatorMode, setPlatformIndicatorMode] = useState<PlatformIndicatorMode>(
     initialSettings.platformIndicatorMode,
   );
@@ -43,6 +52,16 @@ export function SettingsPanel({
   const [feedback, setFeedback] = useState("");
   const [warning, setWarning] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    void hasOriginPermissions(["https://*/*", "http://*/*"]).then((granted) => {
+      if (active) setHasAutoCaptureHostPerm(granted);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -95,6 +114,7 @@ export function SettingsPanel({
           serverUrl: trimmedUrl,
           apiToken: trimmedToken,
           aiRecommendEnabled,
+          autoCaptureThumbnail,
           platformIndicatorMode,
           syncIntervalMinutes,
         },
@@ -233,6 +253,37 @@ export function SettingsPanel({
           />
           <span>保存弹窗异步展示内置 AI 推荐（服务端关闭或断网时自动静默隐藏）</span>
         </label>
+
+        <div className="mh-stack" style={{ gap: 6 }}>
+          <label className="mh-checkbox">
+            <input
+              type="checkbox"
+              checked={autoCaptureThumbnail}
+              onChange={(e) => setAutoCaptureThumbnail(e.target.checked)}
+            />
+            <span>
+              从 MarkHub 打开缺失缩略图的已收藏网页时，自动截取当前视口补齐缩略图（仅上传压缩图，不发送 Cookie 或页面源码）
+            </span>
+          </label>
+          {autoCaptureThumbnail && !hasAutoCaptureHostPerm && (
+            <div className="mh-between" style={{ paddingLeft: 20 }}>
+              <span className="mh-muted">
+                后台自动截屏需要页面访问权限（手动在弹窗点「截取当前页更新缩略图」无需此权限）
+              </span>
+              <button
+                type="button"
+                className="mh-btn mh-btn-sm"
+                onClick={() =>
+                  void requestOriginPermissions(["https://*/*", "http://*/*"]).then((granted) => {
+                    setHasAutoCaptureHostPerm(granted);
+                  })
+                }
+              >
+                授权自动截屏
+              </button>
+            </div>
+          )}
+        </div>
 
         <div className="mh-field">
           <label htmlFor="mh-indicator-mode" className="mh-label">

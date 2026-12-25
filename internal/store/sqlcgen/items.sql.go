@@ -249,18 +249,19 @@ func (q *Queries) InsertItemTag(ctx context.Context, arg InsertItemTagParams) er
 }
 
 const listActiveCanonicalKeys = `-- name: ListActiveCanonicalKeys :many
-SELECT id, canonical_key, platform, kind, folder_id
+SELECT id, canonical_key, platform, kind, folder_id, thumbnail_path
 FROM items
 WHERE deleted_at IS NULL
 ORDER BY created_at DESC
 `
 
 type ListActiveCanonicalKeysRow struct {
-	ID           string
-	CanonicalKey string
-	Platform     string
-	Kind         string
-	FolderID     sql.NullString
+	ID            string
+	CanonicalKey  string
+	Platform      string
+	Kind          string
+	FolderID      sql.NullString
+	ThumbnailPath string
 }
 
 func (q *Queries) ListActiveCanonicalKeys(ctx context.Context) ([]ListActiveCanonicalKeysRow, error) {
@@ -278,6 +279,7 @@ func (q *Queries) ListActiveCanonicalKeys(ctx context.Context) ([]ListActiveCano
 			&i.Platform,
 			&i.Kind,
 			&i.FolderID,
+			&i.ThumbnailPath,
 		); err != nil {
 			return nil, err
 		}

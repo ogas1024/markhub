@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   BookmarkCheck,
+  Camera,
   Check,
   ExternalLink,
   Folder,
@@ -69,6 +70,7 @@ export function SavePanel({
   const [aiLoading, setAiLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [appendingHint, setAppendingHint] = useState(false);
+  const [capturingThumbnail, setCapturingThumbnail] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [suggestedAppend, setSuggestedAppend] = useState(lookup.suggestedNoteAppend ?? "");
@@ -78,6 +80,9 @@ export function SavePanel({
 
   const isSaved = Boolean(existingItem || lookup.saved);
   const effectiveItemId = existingItem?.id ?? lookup.itemId;
+  const hasThumbnail = existingItem
+    ? Boolean(existingItem.thumbnail_path)
+    : lookup.hasThumbnail === true;
 
   const tagsById = useMemo(() => {
     const map = new Map<string, TagDTO>();
@@ -291,6 +296,29 @@ export function SavePanel({
     }
   };
 
+  const handleCaptureThumbnail = async () => {
+    if (!effectiveItemId || capturingThumbnail) return;
+    setCapturingThumbnail(true);
+    setErrorMsg("");
+    setFeedback("");
+    try {
+      const res = (await sendMessage({
+        type: "CAPTURE_ITEM_THUMBNAIL",
+        itemId: effectiveItemId,
+        tabId,
+      })) as ItemDetailResponse | undefined;
+      if (!res?.ok || !res.item) {
+        setErrorMsg(res?.error || "截取并上传缩略图失败");
+        return;
+      }
+      setExistingItem(res.item);
+      setFeedback("已截取当前页并更新缩略图");
+      onItemMutated(res.item);
+    } finally {
+      setCapturingThumbnail(false);
+    }
+  };
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -381,22 +409,40 @@ export function SavePanel({
   return (
     <form className="mh-stack" onSubmit={handleSubmit}>
       {isSaved ? (
-        <div className="mh-banner is-saved">
-          <BookmarkCheck size={15} style={{ flexShrink: 0, marginTop: 1 }} />
-          <div style={{ minWidth: 0, flex: 1 }}>
-            <div style={{ fontWeight: 600 }}>已收藏 · {displayFolderPath}</div>
-            <div className="mh-muted" style={{ color: "inherit", opacity: 0.85 }}>
-              {loadingExisting ? "正在同步条目详情…" : "由本地哈希缓存即时命中，可直接修改或追加笔记"}
+        <div className="mh-stack" style={{ gap: 7 }}>
+          <div className="mh-banner is-saved">
+            <BookmarkCheck size={15} style={{ flexShrink: 0, marginTop: 1 }} />
+            <div style={{ minWidth: 0, flex: 1 }}>
+              <div style={{ fontWeight: 600 }}>已收藏 · {displayFolderPath}</div>
+              <div className="mh-muted" style={{ color: "inherit", opacity: 0.85 }}>
+                {loadingExisting ? "正在同步条目详情…" : "由本地哈希缓存即时命中，可直接修改或追加笔记"}
+              </div>
             </div>
+            <button
+              type="button"
+              className="mh-btn mh-btn-sm"
+              onClick={() => void sendMessage({ type: "OPEN_MARKHUB", itemId: effectiveItemId })}
+            >
+              <ExternalLink size={11} />
+              打开
+            </button>
           </div>
-          <button
-            type="button"
-            className="mh-btn mh-btn-sm"
-            onClick={() => void sendMessage({ type: "OPEN_MARKHUB", itemId: effectiveItemId })}
-          >
-            <ExternalLink size={11} />
-            打开
-          </button>
+          {effectiveItemId && (
+            <div className="mh-card-subtle mh-between" style={{ padding: "6px 10px" }}>
+              <span className="mh-muted">
+                {hasThumbnail ? "已有缩略图，可重截覆盖旧封面" : "缺失缩略图，可截取当前视口补齐"}
+              </span>
+              <button
+                type="button"
+                className="mh-btn mh-btn-sm"
+                disabled={capturingThumbnail}
+                onClick={() => void handleCaptureThumbnail()}
+              >
+                <Camera size={11} />
+                {capturingThumbnail ? "截取上传中…" : "截取当前页更新缩略图"}
+              </button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="mh-between">

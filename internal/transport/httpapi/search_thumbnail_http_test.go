@@ -447,6 +447,24 @@ func TestThumbnailRefreshProbeAndUploadHTTPEndpoints(t *testing.T) {
 		t.Fatalf("expected empty thumbnail_path initially, got %q", created.Item.ThumbnailPath)
 	}
 
+	// Canonical keys initially reports has_thumbnail=false for the newly created item.
+	keysInitRec := doJSON(t, h, http.MethodGet, "/api/v1/items/canonical-keys", nil, roHeader, nil)
+	if keysInitRec.Code != http.StatusOK {
+		t.Fatalf("GET /items/canonical-keys (initial): got %d body=%s", keysInitRec.Code, keysInitRec.Body.String())
+	}
+	var keysInit struct {
+		Keys []struct {
+			ItemID       string `json:"item_id"`
+			HasThumbnail bool   `json:"has_thumbnail"`
+		} `json:"keys"`
+	}
+	if err := json.Unmarshal(keysInitRec.Body.Bytes(), &keysInit); err != nil {
+		t.Fatalf("unmarshal canonical-keys (initial): %v", err)
+	}
+	if len(keysInit.Keys) != 1 || keysInit.Keys[0].ItemID != itemID || keysInit.Keys[0].HasThumbnail {
+		t.Fatalf("expected has_thumbnail=false initially, got %s", keysInitRec.Body.String())
+	}
+
 	// 1. Auth checks on refresh & upload endpoints.
 	if rec := doJSON(t, h, http.MethodPost, "/api/v1/items/"+itemID+"/thumbnail/refresh", nil, nil, nil); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anon refresh: got %d, want 401", rec.Code)
@@ -585,5 +603,23 @@ func TestThumbnailRefreshProbeAndUploadHTTPEndpoints(t *testing.T) {
 	_ = json.Unmarshal(upSessRec.Body.Bytes(), &upSessItem)
 	if upSessItem.Meta["thumbnail_kind"] != "icon" || upSessItem.Meta["thumbnail_source"] != "upload" {
 		t.Fatalf("unexpected item after session icon upload: %+v", upSessItem)
+	}
+
+	// Canonical keys now reports has_thumbnail=true after thumbnail persistence/upload.
+	keysAfterRec := doJSON(t, h, http.MethodGet, "/api/v1/items/canonical-keys", nil, roHeader, nil)
+	if keysAfterRec.Code != http.StatusOK {
+		t.Fatalf("GET /items/canonical-keys (after upload): got %d body=%s", keysAfterRec.Code, keysAfterRec.Body.String())
+	}
+	var keysAfter struct {
+		Keys []struct {
+			ItemID       string `json:"item_id"`
+			HasThumbnail bool   `json:"has_thumbnail"`
+		} `json:"keys"`
+	}
+	if err := json.Unmarshal(keysAfterRec.Body.Bytes(), &keysAfter); err != nil {
+		t.Fatalf("unmarshal canonical-keys (after upload): %v", err)
+	}
+	if len(keysAfter.Keys) != 1 || keysAfter.Keys[0].ItemID != itemID || !keysAfter.Keys[0].HasThumbnail {
+		t.Fatalf("expected has_thumbnail=true after upload, got %s", keysAfterRec.Body.String())
 	}
 }

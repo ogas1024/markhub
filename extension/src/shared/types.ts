@@ -6,6 +6,7 @@ export interface ExtensionSettings {
   serverUrl: string;
   apiToken: string;
   aiRecommendEnabled: boolean;
+  autoCaptureThumbnail: boolean;
   platformIndicatorMode: PlatformIndicatorMode;
   syncIntervalMinutes: number;
 }
@@ -14,6 +15,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   serverUrl: "",
   apiToken: "",
   aiRecommendEnabled: true,
+  autoCaptureThumbnail: true,
   platformIndicatorMode: "always",
   syncIntervalMinutes: 30,
 };
@@ -109,6 +111,7 @@ export interface CanonicalKeyDTO {
   platform: string;
   kind: ItemKind;
   folder_id?: string | null;
+  has_thumbnail?: boolean;
 }
 
 export interface CanonicalKeysResponse {
@@ -201,6 +204,7 @@ export interface CachedKeyRecord {
   folderId: string | null;
   platform: string;
   kind: ItemKind;
+  hasThumbnail?: boolean;
 }
 
 export interface LocalKeyCache {
@@ -249,6 +253,7 @@ export interface LocalLookupResult {
   folderId?: string | null;
   folderName?: string;
   folderPath?: string;
+  hasThumbnail?: boolean;
   isPlatformEntity?: boolean;
   indicatorMode?: PlatformIndicatorMode;
   serverUrl?: string;

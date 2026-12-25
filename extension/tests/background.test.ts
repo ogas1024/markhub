@@ -6,7 +6,11 @@ import {
 } from "../src/background/controller";
 import type { FetchLike } from "../src/shared/apiClient";
 import type { WebExtAPI } from "../src/shared/browser";
-import type { AIRecommendResponse, LocalLookupResult } from "../src/shared/messages";
+import type {
+  AIRecommendResponse,
+  ItemDetailResponse,
+  LocalLookupResult,
+} from "../src/shared/messages";
 import { ExtensionStorage, MemoryStorageArea } from "../src/shared/storage";
 import { DEFAULT_BILIBILI_SYNC_OPTIONS, DEFAULT_SETTINGS } from "../src/shared/types";
 
@@ -29,13 +33,21 @@ function createMockExt() {
     clear: vi.fn(async () => true),
   };
   const tabs = {
-    query: vi.fn(async () => [{ id: 1, url: "https://www.bilibili.com/video/BV17x411w7KC" }]),
+    query: vi.fn(async () => [
+      { id: 1, windowId: 1, active: true, status: "complete", url: "https://www.bilibili.com/video/BV17x411w7KC" },
+    ]),
     get: vi.fn(async (id: number) => ({
       id,
+      windowId: 1,
+      active: true,
+      status: "complete",
       url: "https://www.bilibili.com/video/BV17x411w7KC",
     })),
-    create: vi.fn(async (opts: { url: string }) => ({ id: 99, url: opts.url })),
+    create: vi.fn(async (opts: { url: string }) => ({ id: 99, windowId: 1, url: opts.url })),
     sendMessage: vi.fn(async () => null),
+    captureVisibleTab: vi.fn(
+      async () => "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q==",
+    ),
   };
   const ext: WebExtAPI = { action, alarms, tabs };
   return { ext, action, alarms, tabs };
@@ -359,9 +371,482 @@ describe("BackgroundController zero-telemetry browsing & lifecycle (A11 & A10)",
       serverUrl: "https://markhub.example.com",
       apiToken: "mh_legacy",
       aiRecommendEnabled: false,
+      autoCaptureThumbnail: true,
       platformIndicatorMode: "saved_only",
       syncIntervalMinutes: 15,
     });
     expect("tagDisplayMode" in loaded).toBe(false);
+  });
+
+  it("#64: auto-captures missing thumbnail ONLY for saved items opened from MarkHub and updates local cache", async () => {
+    const storage = new ExtensionStorage(new MemoryStorageArea());
+    const tabMap = new Map<
+      number,
+      { id: number; windowId: number; url: string; active: boolean; status: string; openerTabId?: number }
+    >([
+      [
+        10,
+        {
+          id: 10,
+          windowId: 1,
+          url: "https://markhub.example.com/?folder=fld_1",
+          active: true,
+          status: "complete",
+        },
+      ],
+      [
+        11,
+        {
+          id: 11,
+          windowId: 1,
+          url: "https://app.private-spa.example.com/dashboard",
+          active: true,
+          status: "complete",
+          openerTabId: 10,
+        },
+      ],
+      [
+        12,
+        {
+          id: 12,
+          windowId: 1,
+          url: "https://already-covered.example.com/post",
+          active: true,
+          status: "complete",
+          openerTabId: 10,
+        },
+      ],
+      [
+        13,
+        {
+          id: 13,
+          windowId: 1,
+          url: "https://unsaved-random.example.com/page",
+          active: true,
+          status: "complete",
+          openerTabId: 10,
+        },
+      ],
+      [
+        14,
+        {
+          id: 14,
+          windowId: 1,
+          url: "https://app.private-spa.example.com/dashboard",
+          active: true,
+          status: "complete",
+          // NOT opened from MarkHub
+        },
+      ],
+    ]);
+
+    const { ext, tabs } = createMockExt();
+    tabs.get = vi.fn(async (id: number) => {
+      const found = tabMap.get(id);
+      if (!found) throw new Error(`unknown tab ${id}`);
+      return found;
+    });
+
+    const uploadedRequests: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchSpy = vi.fn<FetchLike>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/items/canonical-keys")) {
+        return jsonResp({
+          keys: [
+            {
+              item_id: "itm_missing_thumb",
+              canonical_key: "url:app.private-spa.example.com/dashboard",
+              platform: "web",
+              kind: "link",
+              folder_id: null,
+              has_thumbnail: false,
+            },
+            {
+              item_id: "itm_has_thumb",
+              canonical_key: "url:already-covered.example.com/post",
+              platform: "web",
+              kind: "link",
+              folder_id: null,
+              has_thumbnail: true,
+            },
+          ],
+          total: 2,
+        });
+      }
+      if (url.endsWith("/api/v1/folders")) {
+        return jsonResp({ structure_version: 1, inbox_count: 2, trash_count: 0, folders: [], tree: [] });
+      }
+      if (url.endsWith("/api/v1/tags")) {
+        return jsonResp({
+          tags: [],
+          stats: { formal_count: 0, draft_count: 0, overdue_draft_count: 0, needs_cleanup: false },
+        });
+      }
+      if (url.endsWith("/api/v1/ai/status")) {
+        return jsonResp({ enabled: false, configured: false, recommend_enabled: false });
+      }
+      if (url.endsWith("/api/v1/items/itm_missing_thumb/thumbnail") && init?.method === "PUT") {
+        uploadedRequests.push({ url, init });
+        return jsonResp({
+          id: "itm_missing_thumb",
+          url: "https://app.private-spa.example.com/dashboard",
+          canonical_key: "url:app.private-spa.example.com/dashboard",
+          platform: "web",
+          kind: "link",
+          title: "Private SPA",
+          original_title: "Private SPA",
+          note: "",
+          folder_id: null,
+          thumbnail_path: "ab/itm_missing_thumb.webp",
+          meta: { thumbnail_kind: "cover", thumbnail_source: "upload" },
+          capture_channel: "extension",
+          created_at: "2026-12-25T00:00:00Z",
+          updated_at: "2026-12-25T00:01:00Z",
+          tags: [],
+        });
+      }
+      return jsonResp({}, 404);
+    });
+
+    const downscaleSpy = vi.fn(async () => ({
+      bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46]),
+      contentType: "image/webp",
+    }));
+
+    const controller = new BackgroundController({
+      ext,
+      storage,
+      fetchImpl: fetchSpy,
+      downscaleThumbnail: downscaleSpy,
+      autoCaptureDelayMs: 0,
+    });
+
+    await controller.saveSettings(
+      {
+        ...DEFAULT_SETTINGS,
+        serverUrl: "https://markhub.example.com",
+        apiToken: "mh_rw_token",
+        autoCaptureThumbnail: true,
+      },
+      true,
+    );
+    fetchSpy.mockClear();
+    tabs.captureVisibleTab.mockClear();
+
+    // 1. Direct visit NOT opened from MarkHub -> ZERO capture, ZERO network calls!
+    await controller.handleTabCreated(tabMap.get(14)!);
+    await controller.handleTabUpdated(14, { status: "complete" }, tabMap.get(14)!);
+    expect(tabs.captureVisibleTab).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // 2. Unsaved page even if opened from MarkHub -> ZERO capture, ZERO network calls!
+    await controller.handleTabCreated(tabMap.get(13)!);
+    await controller.handleTabUpdated(13, { status: "complete" }, tabMap.get(13)!);
+    expect(tabs.captureVisibleTab).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // 3. Already-thumbnailed saved item (has_thumbnail: true) opened from MarkHub -> ZERO calls!
+    await controller.handleTabCreated(tabMap.get(12)!);
+    await controller.handleTabUpdated(12, { status: "complete" }, tabMap.get(12)!);
+    expect(tabs.captureVisibleTab).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // 4. Missing-thumbnail saved item (has_thumbnail: false) opened from MarkHub -> captures & uploads!
+    await controller.handleTabCreated(tabMap.get(11)!);
+    await controller.handleTabUpdated(11, { status: "complete" }, tabMap.get(11)!);
+
+    expect(tabs.captureVisibleTab).toHaveBeenCalledTimes(1);
+    expect(tabs.captureVisibleTab).toHaveBeenCalledWith(1, { format: "jpeg", quality: 82 });
+    expect(downscaleSpy).toHaveBeenCalledTimes(1);
+    expect(uploadedRequests).toHaveLength(1);
+    expect(uploadedRequests[0]?.init?.credentials).toBe("omit");
+    expect(uploadedRequests[0]?.init?.headers).toMatchObject({
+      Authorization: "Bearer mh_rw_token",
+      "Content-Type": "image/webp",
+    });
+
+    // Local cache now marks hasThumbnail=true so revisiting from MarkHub makes ZERO calls!
+    const lookupAfter = await controller.checkUrlLocally(
+      "https://app.private-spa.example.com/dashboard",
+    );
+    expect(lookupAfter.hasThumbnail).toBe(true);
+
+    fetchSpy.mockClear();
+    tabs.captureVisibleTab.mockClear();
+    tabMap.set(15, {
+      id: 15,
+      windowId: 1,
+      url: "https://app.private-spa.example.com/dashboard",
+      active: true,
+      status: "complete",
+      openerTabId: 10,
+    });
+    await controller.handleTabCreated(tabMap.get(15)!);
+    await controller.handleTabUpdated(15, { status: "complete" }, tabMap.get(15)!);
+    expect(tabs.captureVisibleTab).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("#64: suppresses auto-capture when opted out in settings, while allowing explicit manual capture even on already-thumbnailed items", async () => {
+    const storage = new ExtensionStorage(new MemoryStorageArea());
+    const tabMap = new Map<
+      number,
+      { id: number; windowId: number; url: string; active: boolean; status: string; openerTabId?: number }
+    >([
+      [
+        20,
+        {
+          id: 20,
+          windowId: 2,
+          url: "https://markhub.example.com/",
+          active: true,
+          status: "complete",
+        },
+      ],
+      [
+        21,
+        {
+          id: 21,
+          windowId: 2,
+          url: "https://missing-cover.example.com/doc",
+          active: true,
+          status: "complete",
+          openerTabId: 20,
+        },
+      ],
+      [
+        22,
+        {
+          id: 22,
+          windowId: 2,
+          url: "https://stale-cover.example.com/doc",
+          active: true,
+          status: "complete",
+        },
+      ],
+    ]);
+
+    const { ext, tabs } = createMockExt();
+    tabs.get = vi.fn(async (id: number) => tabMap.get(id)!);
+
+    let putCalls = 0;
+    const fetchSpy = vi.fn<FetchLike>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/items/canonical-keys")) {
+        return jsonResp({
+          keys: [
+            {
+              item_id: "itm_no_cover",
+              canonical_key: "url:missing-cover.example.com/doc",
+              platform: "web",
+              kind: "link",
+              folder_id: null,
+              has_thumbnail: false,
+            },
+            {
+              item_id: "itm_stale_cover",
+              canonical_key: "url:stale-cover.example.com/doc",
+              platform: "web",
+              kind: "link",
+              folder_id: null,
+              has_thumbnail: true,
+            },
+          ],
+          total: 2,
+        });
+      }
+      if (url.endsWith("/api/v1/folders")) {
+        return jsonResp({ structure_version: 1, inbox_count: 2, trash_count: 0, folders: [], tree: [] });
+      }
+      if (url.endsWith("/api/v1/tags")) {
+        return jsonResp({
+          tags: [],
+          stats: { formal_count: 0, draft_count: 0, overdue_draft_count: 0, needs_cleanup: false },
+        });
+      }
+      if (url.endsWith("/api/v1/ai/status")) {
+        return jsonResp({ enabled: false, configured: false, recommend_enabled: false });
+      }
+      if (url.endsWith("/api/v1/items/itm_stale_cover/thumbnail") && init?.method === "PUT") {
+        putCalls += 1;
+        return jsonResp({
+          id: "itm_stale_cover",
+          url: "https://stale-cover.example.com/doc",
+          canonical_key: "url:stale-cover.example.com/doc",
+          platform: "web",
+          kind: "link",
+          title: "Stale Cover Doc",
+          original_title: "Stale Cover Doc",
+          note: "",
+          folder_id: null,
+          thumbnail_path: "cd/itm_stale_cover.webp",
+          meta: { thumbnail_kind: "cover", thumbnail_source: "upload" },
+          capture_channel: "extension",
+          created_at: "2026-12-25T00:00:00Z",
+          updated_at: "2026-12-25T00:02:00Z",
+          tags: [],
+        });
+      }
+      return jsonResp({}, 404);
+    });
+
+    const controller = new BackgroundController({
+      ext,
+      storage,
+      fetchImpl: fetchSpy,
+      downscaleThumbnail: async () => ({
+        bytes: new Uint8Array([9, 8, 7, 6]),
+        contentType: "image/jpeg",
+      }),
+      autoCaptureDelayMs: 0,
+    });
+
+    // Opt OUT of auto-capture
+    await controller.saveSettings(
+      {
+        ...DEFAULT_SETTINGS,
+        serverUrl: "https://markhub.example.com",
+        apiToken: "mh_rw_token",
+        autoCaptureThumbnail: false,
+      },
+      true,
+    );
+    fetchSpy.mockClear();
+    tabs.captureVisibleTab.mockClear();
+
+    // Auto-capture MUST NOT trigger when disabled in settings
+    await controller.handleTabCreated(tabMap.get(21)!);
+    await controller.handleTabUpdated(21, { status: "complete" }, tabMap.get(21)!);
+    expect(tabs.captureVisibleTab).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // Explicit manual capture MUST still work for any already-saved item (overwriting existing cover)
+    const manualRes = (await controller.handleMessage({
+      type: "CAPTURE_ITEM_THUMBNAIL",
+      itemId: "itm_stale_cover",
+      tabId: 22,
+    })) as ItemDetailResponse;
+
+    expect(manualRes.ok).toBe(true);
+    expect(manualRes.item?.thumbnail_path).toBe("cd/itm_stale_cover.webp");
+    expect(tabs.captureVisibleTab).toHaveBeenCalledTimes(1);
+    expect(tabs.captureVisibleTab).toHaveBeenCalledWith(2, { format: "jpeg", quality: 82 });
+    expect(putCalls).toBe(1);
+  });
+
+  it("#64: defers background-tab auto-capture opened from MarkHub until the tab becomes active", async () => {
+    const storage = new ExtensionStorage(new MemoryStorageArea());
+    const bgTab = {
+      id: 31,
+      windowId: 3,
+      url: "https://bg-opened.example.com/item",
+      active: false,
+      status: "complete",
+      openerTabId: 30,
+    };
+    const tabMap = new Map<number, typeof bgTab>([
+      [
+        30,
+        {
+          id: 30,
+          windowId: 3,
+          url: "https://markhub.example.com/",
+          active: true,
+          status: "complete",
+          openerTabId: undefined as unknown as number,
+        },
+      ],
+      [31, bgTab],
+    ]);
+
+    const { ext, tabs } = createMockExt();
+    tabs.get = vi.fn(async (id: number) => tabMap.get(id)!);
+
+    let putCalls = 0;
+    const fetchSpy = vi.fn<FetchLike>(async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/api/v1/items/canonical-keys")) {
+        return jsonResp({
+          keys: [
+            {
+              item_id: "itm_bg",
+              canonical_key: "url:bg-opened.example.com/item",
+              platform: "web",
+              kind: "link",
+              folder_id: null,
+              has_thumbnail: false,
+            },
+          ],
+          total: 1,
+        });
+      }
+      if (url.endsWith("/api/v1/folders")) {
+        return jsonResp({ structure_version: 1, inbox_count: 1, trash_count: 0, folders: [], tree: [] });
+      }
+      if (url.endsWith("/api/v1/tags")) {
+        return jsonResp({
+          tags: [],
+          stats: { formal_count: 0, draft_count: 0, overdue_draft_count: 0, needs_cleanup: false },
+        });
+      }
+      if (url.endsWith("/api/v1/ai/status")) {
+        return jsonResp({ enabled: false, configured: false, recommend_enabled: false });
+      }
+      if (url.endsWith("/api/v1/items/itm_bg/thumbnail") && init?.method === "PUT") {
+        putCalls += 1;
+        return jsonResp({
+          id: "itm_bg",
+          url: "https://bg-opened.example.com/item",
+          canonical_key: "url:bg-opened.example.com/item",
+          platform: "web",
+          kind: "link",
+          title: "BG Item",
+          original_title: "BG Item",
+          note: "",
+          folder_id: null,
+          thumbnail_path: "ef/itm_bg.webp",
+          meta: {},
+          capture_channel: "extension",
+          created_at: "2026-12-25T00:00:00Z",
+          updated_at: "2026-12-25T00:03:00Z",
+          tags: [],
+        });
+      }
+      return jsonResp({}, 404);
+    });
+
+    const controller = new BackgroundController({
+      ext,
+      storage,
+      fetchImpl: fetchSpy,
+      downscaleThumbnail: async () => ({
+        bytes: new Uint8Array([1, 2, 3]),
+        contentType: "image/webp",
+      }),
+      autoCaptureDelayMs: 0,
+    });
+
+    await controller.saveSettings(
+      {
+        ...DEFAULT_SETTINGS,
+        serverUrl: "https://markhub.example.com",
+        apiToken: "mh_rw_token",
+        autoCaptureThumbnail: true,
+      },
+      true,
+    );
+    tabs.captureVisibleTab.mockClear();
+
+    // Finishes loading in background -> must NOT capture while hidden!
+    await controller.handleTabCreated(bgTab);
+    await controller.handleTabUpdated(31, { status: "complete" }, bgTab);
+    expect(tabs.captureVisibleTab).not.toHaveBeenCalled();
+    expect(putCalls).toBe(0);
+
+    // User switches to tab 31 -> now captures & uploads!
+    bgTab.active = true;
+    await controller.handleTabActivated(31);
+    expect(tabs.captureVisibleTab).toHaveBeenCalledTimes(1);
+    expect(putCalls).toBe(1);
   });
 });
