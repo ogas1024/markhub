@@ -119,6 +119,10 @@ func (s *Store) UpdateItem(ctx context.Context, item domain.Item, tagIDs []strin
 	return s.withWriteTxExec(ctx, func(tx *sql.Tx, q *sqlcgen.Queries) error {
 		nowStr := formatTime(item.UpdatedAt)
 		n, err := q.UpdateItem(ctx, sqlcgen.UpdateItemParams{
+			Url:                item.URL,
+			CanonicalKey:       item.CanonicalKey,
+			Platform:           item.Platform,
+			Kind:               string(item.Kind),
 			Title:              item.Title,
 			Note:               item.Note,
 			FolderID:           nullString(item.FolderID),
@@ -131,7 +135,10 @@ func (s *Store) UpdateItem(ctx context.Context, item domain.Item, tagIDs []strin
 		})
 		if err != nil {
 			if isUniqueConstraintErr(err) {
-				return fmt.Errorf("%w: duplicate external_id for platform", domain.ErrConflict)
+				if strings.Contains(err.Error(), "canonical_key") || strings.Contains(err.Error(), "idx_items_canonical_active") {
+					return fmt.Errorf("%w: another active item already uses this URL", domain.ErrConflict)
+				}
+				return fmt.Errorf("%w: another active item already uses this URL or platform external_id", domain.ErrConflict)
 			}
 			if isForeignKeyConstraintErr(err) {
 				return fmt.Errorf("%w: referenced folder not found", domain.ErrNotFound)

@@ -587,7 +587,7 @@ REST 路由由 **Chi + Huma v2** 自动生成 `openapi/openapi.json`（OpenAPI 3
 | | `GET /tokens`、`POST /tokens`、`DELETE /tokens/{id}` | 签发（仅返回一次明文）与吊销 API Token |
 | **条目与检索** | `GET /items` | 组合筛选（`folder_id` / `inbox` / `trash` / `tag_id` / `platform` / `kind` / `q`）+ 分页 + 命中字段高亮 |
 | | `POST /items`、`POST /ingest` | 新增条目（命中精确去重返回 `200` + `duplicate: true` 与已有条目）；`POST /ingest` 为未来 Stash 契约 |
-| | `GET / PATCH / DELETE /items/{id}` | 详情、编辑（标题/`note`/文件夹/标签）、软删进回收站 |
+| | `GET / PATCH / DELETE /items/{id}` | 详情、编辑（URL［重规范化、重推导 `platform`/`kind`、清理陈旧 `external_id` 与活跃条目判重 `409`］/标题/`note`/文件夹/标签）、软删进回收站 |
 | | `POST /items/{id}/restore`、`DELETE /items/{id}/purge` | 从回收站还原；彻底清除并写入 Tombstone（仅 Web Session） |
 | | `POST /items/check-url`、`GET /items/canonical-keys` | URL 规范化与判重预检；M2 扩展本地哈希同步（含轻量 `has_thumbnail` 布尔标记以支持本地零上报缺图判断） |
 | | `GET /thumbnails/{item_id}`、`POST /items/{id}/thumbnail/refresh`、`PUT /items/{id}/thumbnail` | 鉴权返回本地 WebP 封面（带 `ETag`，前端带 `?v=updated_at` 破缓存）；按需异步拉取/轻量探测网页 `<head>`（`og:image`→`twitter:image`→`apple-touch-icon`→高分 `<link rel="icon">`→`/favicon.ico`，默认 `force=false` 已有封面不覆盖以守护 D21）；直传原始图片字节转码替换（Web Session 与读写 Token 均可用，区分 `meta.thumbnail_kind=cover\|icon`） |
@@ -670,7 +670,7 @@ markhub.example.com {
 - **视觉气质**：克制、高信息密度、精致耐看（对标 Linear / Raycast / Craft）——中性低饱和度灰阶基底（支持跟随系统的浅色 / 深色模式）、清晰的中文 + 等宽数字排版、克制的 1px 细边框与恰当留白、零浮夸渐变与花哨动效。
 - **M1 核心视图**：
   1. **极简登录页**（可选 TOTP 二步验证码输入）；
-  2. **主工作台**（左侧栏：简洁品牌区不裸露内部 `structure_version`，含 Inbox、带计数提醒的草稿标签、嵌套文件夹树、回收站、待审计划［仅对未过期活跃计划亮起提醒计数，已过期草稿弱化提示］；主区：支持列表/视频卡片/仓库表格切换，顶部 `⌘K` 搜索与命中字段高亮，右侧抽屉编辑标题/标签/Markdown `note`）；
+  2. **主工作台**（左侧栏：简洁品牌区不裸露内部 `structure_version`，含 Inbox、带计数提醒的草稿标签、嵌套文件夹树、回收站、待审计划［仅对未过期活跃计划亮起提醒计数，已过期草稿弱化提示］；主区：支持列表/视频卡片/仓库表格切换，顶部 `⌘K` 搜索与命中字段高亮，右侧抽屉编辑标题/URL/标签/Markdown `note`）；
   3. **待审计划审阅页（`/plans` 与 `/plans/:id`）**：单活跃草稿直达体验——存在待审计划时点击侧栏直接进入差异审阅（意图、过期一键放弃横幅、审阅期实时变更提醒、左右文件夹树对比、标签升格/合并表、搬迁抽样明细、确认执行/放弃）；无待审计划时显示空态、导出/手动提交 `structure.yaml`（仅在提交表单、过期横幅及次要元信息中展示 `base_version`）与默认折叠的历史记录；
   4. **结构快照页**：历史快照时间线、与当前结构差异统计、一键恢复结构；
   5. **导入与设置页**：Raindrop / GitHub / B 站 JSON 导入面板（带实时进度与墓碑列表）、API Token 管理、2FA、出站代理、WebDAV 定时备份配置与一键全量导出/恢复。

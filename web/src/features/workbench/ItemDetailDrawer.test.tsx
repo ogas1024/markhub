@@ -1,0 +1,161 @@
+import { useState } from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ItemDetailDrawer } from "./ItemDetailDrawer";
+import type { ItemDTO } from "../../lib/types";
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+function makeItem(overrides: Partial<ItemDTO> = {}): ItemDTO {
+  return {
+    id: "itm_01JEDITURL",
+    url: "https://github.com/ogas1024/markhub",
+    canonical_key: "github:repo:ogas1024/markhub",
+    platform: "github",
+    kind: "repo",
+    title: "MarkHub 仓库",
+    original_title: "ogas1024/markhub",
+    note: "保留的个人笔记",
+    folder_id: "fld_01JTECH",
+    folder_name: "技术",
+    meta: {},
+    capture_channel: "web",
+    created_at: "2026-12-20T08:00:00Z",
+    updated_at: "2026-12-20T08:00:00Z",
+    tags: [],
+    ...overrides,
+  };
+}
+
+function renderDrawer(initialItem: ItemDTO, onUpdatedSpy = vi.fn()) {
+  const qc = new QueryClient({
+    defaultOptions: {
+      queries: { retry: false },
+      mutations: { retry: false },
+    },
+  });
+
+  function Harness() {
+    const [item, setItem] = useState<ItemDTO>(initialItem);
+    return (
+      <ItemDetailDrawer
+        item={item}
+        folderOptions={[{ id: "fld_01JTECH", name: "技术", path: "技术", depth: 0, isPrivate: false }]}
+        allTags={[]}
+        onClose={vi.fn()}
+        onUpdated={(next) => {
+          setItem(next);
+          onUpdatedSpy(next);
+        }}
+        onRemoved={vi.fn()}
+      />
+    );
+  }
+
+  return render(
+    <QueryClientProvider client={qc}>
+      <Harness />
+    </QueryClientProvider>,
+  );
+}
+
+describe("ItemDetailDrawer URL editing (#60)", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("saves edited URL, normalizes input value, and immediately reflects updated canonical_key, platform, and kind", async () => {
+    let capturedBody: Record<string, unknown> | undefined;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const rawBody =
+        init?.body ?? (input instanceof Request ? await input.clone().text() : undefined);
+      if (typeof rawBody === "string" && rawBody.trim()) {
+        capturedBody = JSON.parse(rawBody) as Record<string, unknown>;
+      }
+      return jsonResponse({
+        ...makeItem(),
+        url: "https://www.bilibili.com/video/BV17x411w7KC",
+        canonical_key: "bilibili:video:BV17x411w7KC",
+        platform: "bilibili",
+        kind: "video",
+        external_id: "BV17x411w7KC",
+        updated_at: "2026-12-25T09:00:00Z",
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const onUpdated = vi.fn();
+    renderDrawer(makeItem(), onUpdated);
+
+    const urlInput = screen.getByLabelText("链接 URL") as HTMLInputElement;
+    expect(urlInput.type).toBe("url");
+    expect(urlInput.value).toBe("https://github.com/ogas1024/markhub");
+
+    fireEvent.change(urlInput, {
+      target: { value: "https://www.bilibili.com/video/BV17x411w7KC?spm_id_from=333" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
+
+    await waitFor(() => expect(onUpdated).toHaveBeenCalledTimes(1));
+
+    expect(capturedBody?.url).toBe("https://www.bilibili.com/video/BV17x411w7KC?spm_id_from=333");
+    expect(urlInput.value).toBe("https://www.bilibili.com/video/BV17x411w7KC");
+    expect(screen.getByText("Key: bilibili:video:BV17x411w7KC")).toBeTruthy();
+    expect(screen.getByText("Platform: bilibili · Kind: video")).toBeTruthy();
+    expect(screen.getByText("视频")).toBeTruthy();
+    expect(screen.getByText("bilibili.com")).toBeTruthy();
+  });
+
+  it("shows inline validation error for invalid URL without firing PATCH", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDrawer(makeItem());
+
+    const urlInput = screen.getByLabelText("链接 URL");
+    fireEvent.change(urlInput, { target: { value: "not-a-valid-url" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("http://");
+    expect(urlInput.getAttribute("aria-invalid")).toBe("true");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("displays inline 409 Conflict feedback naming the colliding Item when edited URL already exists", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse(
+        {
+          title: "Conflict",
+          status: 409,
+          detail: 'conflict: URL already exists on active item "已有文档" (itm_01JOTHER)',
+        },
+        409,
+      ),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDrawer(makeItem());
+
+    const urlInput = screen.getByLabelText("链接 URL");
+    fireEvent.change(urlInput, { target: { value: "https://example.com/duplicate" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("已有文档");
+    expect(urlInput.getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("disables URL input when Item is in Trash", () => {
+    renderDrawer(makeItem({ deleted_at: "2026-12-24T12:00:00Z" }));
+    const urlInput = screen.getByLabelText("链接 URL") as HTMLInputElement;
+    expect(urlInput.disabled).toBe(true);
+  });
+});

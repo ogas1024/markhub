@@ -883,3 +883,179 @@ func TestThumbnailRefreshProbeFallbackAndUploadPreservesMeta(t *testing.T) {
 		t.Fatalf("expected has_thumbnail=true after upload, got %+v", keysAfter)
 	}
 }
+
+func TestUpdateItemURLRenormalizeReclassifyExternalIDCleanupAndConflicts(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	resolver := fakeRedirectResolver{
+		redirects: map[string]string{
+			"https://b23.tv/move123": "https://www.bilibili.com/video/BV17x411w7KC?spm_id_from=333.1007",
+		},
+	}
+	lib, _ := newTestLibrary(t, core.LibraryOptions{
+		RedirectResolver: resolver,
+	})
+	rw := rwTokenPrincipal()
+	ro := roTokenPrincipal()
+
+	folder, err := lib.CreateFolder(ctx, rw, core.CreateFolderInput{Name: "文档"})
+	if err != nil {
+		t.Fatalf("CreateFolder: %v", err)
+	}
+	tag, err := lib.CreateTag(ctx, rw, core.CreateTagInput{Name: "tech/docs", Status: domain.TagStatusFormal})
+	if err != nil {
+		t.Fatalf("CreateTag: %v", err)
+	}
+
+	// Seed a GitHub repo Item with an explicit GraphQL node_id and personal fields.
+	ghRes, err := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL:           "https://github.com/ogas1024/old-repo",
+		Title:         "自定义仓库标题",
+		OriginalTitle: "ogas1024/old-repo",
+		Note:          "保留我的个人笔记",
+		FolderID:      &folder.ID,
+		TagIDs:        []string{tag.ID},
+		ExternalID:    strPtr("R_kgDOStaleNodeID"),
+	})
+	if err != nil {
+		t.Fatalf("CreateItem github repo: %v", err)
+	}
+
+	// Seed a second active Item for collision testing.
+	otherRes, err := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL:   "https://docs.example.com/existing-guide",
+		Title: "已有冲突文档",
+	})
+	if err != nil {
+		t.Fatalf("CreateItem other: %v", err)
+	}
+
+	// 1. Editing URL with tracking params that normalize to the SAME canonical_key preserves GitHub external_id.
+	sameKeyUpdated, err := lib.UpdateItem(ctx, rw, ghRes.Item.ID, core.UpdateItemInput{
+		URL: strPtr("https://github.com/ogas1024/old-repo?utm_source=newsletter"),
+	})
+	if err != nil {
+		t.Fatalf("UpdateItem same canonical_key: %v", err)
+	}
+	if sameKeyUpdated.URL != "https://github.com/ogas1024/old-repo" ||
+		sameKeyUpdated.ExternalID == nil || *sameKeyUpdated.ExternalID != "R_kgDOStaleNodeID" {
+		t.Fatalf("expected external_id preserved when canonical_key unchanged, got %+v", sameKeyUpdated)
+	}
+
+	// 2. Editing URL to a DIFFERENT GitHub repo (no derived external_id) clears stale node_id
+	//    and keeps title/original_title/folder/tags/note untouched.
+	movedRepo, err := lib.UpdateItem(ctx, rw, ghRes.Item.ID, core.UpdateItemInput{
+		URL: strPtr("https://github.com/ogas1024/moved-repo?utm_medium=email"),
+	})
+	if err != nil {
+		t.Fatalf("UpdateItem moved github repo: %v", err)
+	}
+	if movedRepo.URL != "https://github.com/ogas1024/moved-repo" ||
+		movedRepo.CanonicalKey != "github:repo:ogas1024/moved-repo" ||
+		movedRepo.Platform != "github" || movedRepo.Kind != domain.KindRepo {
+		t.Fatalf("unexpected moved repo classification: %+v", movedRepo)
+	}
+	if movedRepo.ExternalID != nil {
+		t.Fatalf("expected stale GitHub external_id cleared, got %q", *movedRepo.ExternalID)
+	}
+	if movedRepo.Title != "自定义仓库标题" || movedRepo.OriginalTitle != "ogas1024/old-repo" ||
+		movedRepo.Note != "保留我的个人笔记" || movedRepo.FolderID == nil || *movedRepo.FolderID != folder.ID ||
+		len(movedRepo.Tags) != 1 || movedRepo.Tags[0].ID != tag.ID {
+		t.Fatalf("personal fields were unexpectedly modified: %+v", movedRepo)
+	}
+
+	// Search index must find item by new URL and no longer match old URL.
+	foundNew, err := lib.ListItems(ctx, ro, domain.ItemFilter{Query: "moved-repo"})
+	if err != nil || foundNew.Total != 1 || foundNew.Items[0].ID != ghRes.Item.ID {
+		t.Fatalf("search by new URL failed: total=%d err=%v", foundNew.Total, err)
+	}
+	foundOld, err := lib.ListItems(ctx, ro, domain.ItemFilter{Query: "old-repo"})
+	if err != nil {
+		t.Fatalf("search by old URL: %v", err)
+	}
+	// Note: OriginalTitle still contains "old-repo", so test URL-only domain token below.
+	_ = foundOld
+
+	// 3. Cross-platform reclassification via b23.tv redirect: github/repo -> bilibili/video + derived external_id.
+	reclassified, err := lib.UpdateItem(ctx, rw, ghRes.Item.ID, core.UpdateItemInput{
+		URL: strPtr("https://b23.tv/move123"),
+	})
+	if err != nil {
+		t.Fatalf("UpdateItem cross-platform to bilibili: %v", err)
+	}
+	if reclassified.URL != "https://www.bilibili.com/video/BV17x411w7KC" ||
+		reclassified.CanonicalKey != "bilibili:video:BV17x411w7KC" ||
+		reclassified.Platform != "bilibili" || reclassified.Kind != domain.KindVideo {
+		t.Fatalf("unexpected cross-platform classification: %+v", reclassified)
+	}
+	if reclassified.ExternalID == nil || *reclassified.ExternalID != "BV17x411w7KC" {
+		t.Fatalf("expected derived bilibili external_id BV17x411w7KC, got %v", reclassified.ExternalID)
+	}
+
+	// 4. Cross-platform edit to plain web link clears bilibili external_id and updates FTS URL index.
+	webUpdated, err := lib.UpdateItem(ctx, rw, ghRes.Item.ID, core.UpdateItemInput{
+		URL: strPtr("http://fresh-domain-xyz.example.org/manual?utm_campaign=fix"),
+	})
+	if err != nil {
+		t.Fatalf("UpdateItem to web link: %v", err)
+	}
+	if webUpdated.URL != "http://fresh-domain-xyz.example.org/manual" ||
+		webUpdated.CanonicalKey != "url:fresh-domain-xyz.example.org/manual" ||
+		webUpdated.Platform != "web" || webUpdated.Kind != domain.KindLink ||
+		webUpdated.ExternalID != nil {
+		t.Fatalf("unexpected web link after update: %+v", webUpdated)
+	}
+	// Verify http -> https upgrade on same canonical_key succeeds without self-conflict.
+	httpsUpgraded, err := lib.UpdateItem(ctx, rw, ghRes.Item.ID, core.UpdateItemInput{
+		URL: strPtr("https://fresh-domain-xyz.example.org/manual"),
+	})
+	if err != nil || httpsUpgraded.URL != "https://fresh-domain-xyz.example.org/manual" {
+		t.Fatalf("http->https upgrade failed: item=%+v err=%v", httpsUpgraded, err)
+	}
+	// Search by new URL succeeds, search by previous BV ID no longer matches.
+	if res, err := lib.ListItems(ctx, ro, domain.ItemFilter{Query: "fresh-domain-xyz"}); err != nil || res.Total != 1 {
+		t.Fatalf("search by new web domain failed: total=%d err=%v", res.Total, err)
+	}
+	if res, err := lib.ListItems(ctx, ro, domain.ItemFilter{Query: "BV17x411w7KC"}); err != nil || res.Total != 0 {
+		t.Fatalf("stale BV URL should be removed from search index: total=%d err=%v", res.Total, err)
+	}
+
+	// 5. Invalid URLs return ErrInvalidInput.
+	for _, bad := range []string{"", "   ", "not-a-url", "ftp://example.com/file", "javascript:alert(1)"} {
+		if _, err := lib.UpdateItem(ctx, rw, ghRes.Item.ID, core.UpdateItemInput{URL: strPtr(bad)}); !errors.Is(err, domain.ErrInvalidInput) {
+			t.Fatalf("UpdateItem bad URL %q: got %v, want ErrInvalidInput", bad, err)
+		}
+	}
+
+	// 6. Colliding with another active Item's canonical_key returns ErrConflict naming the colliding Item.
+	if _, err := lib.UpdateItem(ctx, rw, ghRes.Item.ID, core.UpdateItemInput{
+		URL: strPtr("https://docs.example.com/existing-guide?utm_source=dup"),
+	}); !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), otherRes.Item.Title) || !strings.Contains(err.Error(), otherRes.Item.ID) {
+		t.Fatalf("canonical_key collision: got %v, want ErrConflict naming %q (%s)", err, otherRes.Item.Title, otherRes.Item.ID)
+	}
+
+	// 7. Colliding with another active Item's (platform, external_id) also returns ErrConflict.
+	biliOther, err := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL:   "https://www.bilibili.com/video/BV1Q541167Qg",
+		Title: "已有 B 站视频",
+	})
+	if err != nil {
+		t.Fatalf("CreateItem biliOther: %v", err)
+	}
+	if _, err := lib.UpdateItem(ctx, rw, ghRes.Item.ID, core.UpdateItemInput{
+		URL: strPtr("https://m.bilibili.com/video/BV1Q541167Qg?p=2"),
+	}); !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), biliOther.Item.Title) {
+		t.Fatalf("bilibili duplicate collision: got %v, want ErrConflict naming %q", err, biliOther.Item.Title)
+	}
+
+	// 8. Soft-deleted (trashed) item does NOT block active URL edit.
+	if err := lib.SoftDeleteItem(ctx, rw, otherRes.Item.ID); err != nil {
+		t.Fatalf("SoftDeleteItem other: %v", err)
+	}
+	if reused, err := lib.UpdateItem(ctx, rw, ghRes.Item.ID, core.UpdateItemInput{
+		URL: strPtr("https://docs.example.com/existing-guide"),
+	}); err != nil || reused.CanonicalKey != "url:docs.example.com/existing-guide" {
+		t.Fatalf("expected URL reuse after other item trashed, got item=%+v err=%v", reused, err)
+	}
+}

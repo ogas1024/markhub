@@ -955,6 +955,7 @@ type ListItemsResult struct {
 }
 
 type UpdateItemInput struct {
+	URL                *string
 	Title              *string
 	Note               *string
 	AppendNote         *string
@@ -1408,6 +1409,59 @@ func (l *Library) UpdateItem(ctx context.Context, principal domain.Principal, id
 		return domain.Item{}, err
 	}
 
+	prevURL := item.URL
+	prevPlatform := item.Platform
+	prevCanonicalKey := item.CanonicalKey
+	prevExternalID := item.ExternalID
+	urlChanged := false
+
+	if in.ExternalIDSet {
+		item.ExternalID = trimOptionalString(in.ExternalID)
+	}
+
+	if in.URL != nil {
+		rawURL := strings.TrimSpace(*in.URL)
+		if rawURL == "" || len(rawURL) > 4096 {
+			return domain.Item{}, fmt.Errorf("%w: url must be 1..4096 characters", domain.ErrInvalidInput)
+		}
+		if rawURL != prevURL {
+			res, err := l.resolveAndNormalize(ctx, rawURL)
+			if err != nil {
+				return domain.Item{}, err
+			}
+			item.URL = res.NormalizedURL
+			item.CanonicalKey = res.CanonicalKey
+			item.Platform = res.Platform
+			item.Kind = res.Kind
+			urlChanged = item.URL != prevURL || item.CanonicalKey != prevCanonicalKey || item.Platform != prevPlatform
+
+			if !in.ExternalIDSet {
+				if res.ExternalID != "" {
+					v := res.ExternalID
+					item.ExternalID = &v
+				} else if res.Platform != prevPlatform || res.CanonicalKey != prevCanonicalKey {
+					item.ExternalID = nil
+				}
+			}
+		}
+	}
+
+	externalIDChanged := !equalStringPtr(prevExternalID, item.ExternalID)
+	if urlChanged || in.ExternalIDSet || externalIDChanged {
+		if existing, err := l.store.FindActiveItemByDuplicateKey(ctx, "", "", item.CanonicalKey); err == nil && existing.ID != item.ID {
+			return domain.Item{}, fmt.Errorf("%w: URL already exists on active item %q (%s)", domain.ErrConflict, existing.Title, existing.ID)
+		} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
+			return domain.Item{}, err
+		}
+		if item.ExternalID != nil && *item.ExternalID != "" {
+			if existing, err := l.store.FindActiveItemByDuplicateKey(ctx, item.Platform, *item.ExternalID, ""); err == nil && existing.ID != item.ID {
+				return domain.Item{}, fmt.Errorf("%w: URL already exists on active item %q (%s)", domain.ErrConflict, existing.Title, existing.ID)
+			} else if err != nil && !errors.Is(err, domain.ErrNotFound) {
+				return domain.Item{}, err
+			}
+		}
+	}
+
 	if in.Title != nil {
 		title := strings.TrimSpace(*in.Title)
 		if title == "" {
@@ -1429,9 +1483,6 @@ func (l *Library) UpdateItem(ctx context.Context, principal domain.Principal, id
 			}
 		}
 		item.FolderID = folderID
-	}
-	if in.ExternalIDSet {
-		item.ExternalID = trimOptionalString(in.ExternalID)
 	}
 	prevThumbSource := item.ThumbnailSourceURL
 	if in.ThumbnailSourceURL != nil {
@@ -1492,7 +1543,7 @@ func (l *Library) UpdateItem(ctx context.Context, principal domain.Principal, id
 			Platform:  updated.Platform,
 		})
 	}
-	if l.aiEnrich != nil && (in.Title != nil || in.MetaJSON != nil || in.FolderIDSet) {
+	if l.aiEnrich != nil && (in.Title != nil || in.MetaJSON != nil || in.FolderIDSet || urlChanged) {
 		_, _ = l.aiEnrich.ScheduleItemEnrich(ctx, updated)
 	}
 	return updated, nil
