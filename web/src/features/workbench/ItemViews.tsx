@@ -27,16 +27,25 @@ import {
   platformLabel,
   safeExternalHref,
 } from "../../lib/format";
+import {
+  buildThumbnailUrl,
+  isIconThumbnail,
+  triggerMissingThumbnailRefresh,
+} from "../../lib/thumbnail";
 import type { ItemDTO, ViewMode } from "../../lib/types";
 
 function ItemThumb({
   item,
   className,
+  variant = "list",
 }: {
   item: ItemDTO;
   className: string;
+  variant?: "list" | "card" | "table";
 }) {
-  const [failed, setFailed] = useState(false);
+  const thumbUrl = buildThumbnailUrl(item);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const failed = failedUrl === thumbUrl;
 
   if (!item.thumbnail_path || failed) {
     const Icon =
@@ -47,21 +56,56 @@ function ItemThumb({
           : item.kind === "account"
             ? User
             : Globe;
+    const iconSize = variant === "table" ? "h-3.5 w-3.5" : "h-4 w-4";
     return (
       <div
         className={`flex items-center justify-center bg-zinc-100 text-zinc-400 dark:bg-zinc-800/80 dark:text-zinc-500 ${className}`}
       >
-        <Icon className="h-4 w-4" />
+        <Icon className={iconSize} />
+      </div>
+    );
+  }
+
+  if (isIconThumbnail(item)) {
+    if (variant === "card") {
+      return (
+        <div
+          className={`flex items-center justify-center bg-zinc-100/80 dark:bg-zinc-900/80 ${className}`}
+        >
+          <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-zinc-200/80 bg-white p-2.5 shadow-2xs dark:border-zinc-800 dark:bg-zinc-950">
+            <img
+              src={thumbUrl}
+              alt=""
+              loading="lazy"
+              onError={() => setFailedUrl(thumbUrl)}
+              className="max-h-full max-w-full object-contain"
+            />
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className={`flex items-center justify-center bg-zinc-100/85 p-1 dark:bg-zinc-800/80 ${className}`}
+      >
+        <img
+          src={thumbUrl}
+          alt=""
+          loading="lazy"
+          onError={() => setFailedUrl(thumbUrl)}
+          className="max-h-full max-w-full rounded-xs object-contain"
+        />
       </div>
     );
   }
 
   return (
     <img
-      src={`/api/v1/thumbnails/${encodeURIComponent(item.id)}`}
+      src={thumbUrl}
       alt=""
       loading="lazy"
-      onError={() => setFailed(true)}
+      onError={() => setFailedUrl(thumbUrl)}
       className={`object-cover ${className}`}
     />
   );
@@ -128,7 +172,7 @@ export function ItemViews({
               }`}
             >
               <div className="relative aspect-video w-full overflow-hidden border-b border-zinc-100 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950">
-                <ItemThumb item={item} className="h-full w-full" />
+                <ItemThumb item={item} variant="card" className="h-full w-full" />
                 {!isTrash && (
                   <label
                     onClick={(e) => e.stopPropagation()}
@@ -165,7 +209,10 @@ export function ItemViews({
                       href={href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        triggerMissingThumbnailRefresh(item);
+                      }}
                       aria-label="打开原始链接"
                       className="shrink-0 rounded p-0.5 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
                     >
@@ -277,7 +324,12 @@ export function ItemViews({
                       </td>
                     )}
                     <td className="max-w-md px-3 py-2.5 align-top">
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-2">
+                        <ItemThumb
+                          item={item}
+                          variant="table"
+                          className="h-6 w-8 shrink-0 rounded border border-zinc-200/70 dark:border-zinc-800"
+                        />
                         <span className="truncate font-medium text-zinc-900 dark:text-zinc-100">
                           {item.title}
                         </span>
@@ -292,7 +344,11 @@ export function ItemViews({
                             href={href}
                             target="_blank"
                             rel="noopener noreferrer"
-                            onClick={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              triggerMissingThumbnailRefresh(item);
+                            }}
+                            aria-label="打开原始链接"
                             className="shrink-0 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
                           >
                             <ExternalLink className="h-3 w-3" />
@@ -390,7 +446,11 @@ export function ItemViews({
               </div>
             )}
 
-            <ItemThumb item={item} className="mt-0.5 h-9 w-12 shrink-0 rounded-md border border-zinc-200/70 sm:h-10 sm:w-14 dark:border-zinc-800" />
+            <ItemThumb
+              item={item}
+              variant="list"
+              className="mt-0.5 h-9 w-12 shrink-0 rounded-md border border-zinc-200/70 sm:h-10 sm:w-14 dark:border-zinc-800"
+            />
 
             <div className="min-w-0 flex-1">
               <div className="flex items-start justify-between gap-2">
@@ -403,7 +463,10 @@ export function ItemViews({
                       href={href}
                       target="_blank"
                       rel="noopener noreferrer"
-                      onClick={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        triggerMissingThumbnailRefresh(item);
+                      }}
                       aria-label="打开原始链接"
                       className="shrink-0 text-zinc-400 opacity-70 transition hover:text-zinc-900 hover:opacity-100 dark:hover:text-zinc-100"
                     >

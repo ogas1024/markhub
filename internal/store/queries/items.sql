@@ -57,6 +57,11 @@ UPDATE items
 SET thumbnail_path = ?, updated_at = ?
 WHERE id = ?;
 
+-- name: UpdateItemThumbnailAndMeta :execrows
+UPDATE items
+SET thumbnail_path = ?, meta_json = ?, updated_at = ?
+WHERE id = ?;
+
 -- name: UpdateItemAIEnrichment :execrows
 UPDATE items
 SET ai_summary = ?, keywords = ?, content_hash = ?, updated_at = ?

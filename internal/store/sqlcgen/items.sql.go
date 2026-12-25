@@ -572,6 +572,32 @@ func (q *Queries) UpdateItemClassification(ctx context.Context, arg UpdateItemCl
 	return result.RowsAffected()
 }
 
+const updateItemThumbnailAndMeta = `-- name: UpdateItemThumbnailAndMeta :execrows
+UPDATE items
+SET thumbnail_path = ?, meta_json = ?, updated_at = ?
+WHERE id = ?
+`
+
+type UpdateItemThumbnailAndMetaParams struct {
+	ThumbnailPath string
+	MetaJson      string
+	UpdatedAt     string
+	ID            string
+}
+
+func (q *Queries) UpdateItemThumbnailAndMeta(ctx context.Context, arg UpdateItemThumbnailAndMetaParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateItemThumbnailAndMeta,
+		arg.ThumbnailPath,
+		arg.MetaJson,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateItemThumbnailPath = `-- name: UpdateItemThumbnailPath :execrows
 UPDATE items
 SET thumbnail_path = ?, updated_at = ?

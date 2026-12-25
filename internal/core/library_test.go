@@ -2,6 +2,7 @@ package core_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -678,5 +679,189 @@ func TestTagSimplifyUpdatePromoteAliasesAndSearch(t *testing.T) {
 	// 7d. alias vs other's alias
 	if _, err := lib.UpdateTag(ctx, rw, other.ID, core.UpdateTagInput{AddAliases: []string{"OpenWrt"}}); !errors.Is(err, domain.ErrConflict) || !strings.Contains(err.Error(), "路由器") {
 		t.Fatalf("alias vs alias collision: got %v, want ErrConflict mentioning 路由器", err)
+	}
+}
+
+type fakeThumbService struct {
+	fetchFn func(ctx context.Context, itemID, sourceURL, platform string) (domain.StoredThumbnail, error)
+	probeFn func(ctx context.Context, itemID, pageURL, platform string) (domain.StoredThumbnail, error)
+	saveFn  func(ctx context.Context, itemID string, raw []byte) (domain.StoredThumbnail, error)
+	deleted []string
+}
+
+func (f *fakeThumbService) FetchAndStore(ctx context.Context, itemID, sourceURL, platform string) (domain.StoredThumbnail, error) {
+	if f.fetchFn != nil {
+		return f.fetchFn(ctx, itemID, sourceURL, platform)
+	}
+	return domain.StoredThumbnail{}, domain.ErrPermanent
+}
+
+func (f *fakeThumbService) ProbeAndStore(ctx context.Context, itemID, pageURL, platform string) (domain.StoredThumbnail, error) {
+	if f.probeFn != nil {
+		return f.probeFn(ctx, itemID, pageURL, platform)
+	}
+	return domain.StoredThumbnail{}, domain.ErrPermanent
+}
+
+func (f *fakeThumbService) SaveBytes(ctx context.Context, itemID string, raw []byte) (domain.StoredThumbnail, error) {
+	if f.saveFn != nil {
+		return f.saveFn(ctx, itemID, raw)
+	}
+	return domain.StoredThumbnail{}, domain.ErrPermanent
+}
+
+func (f *fakeThumbService) Read(_ context.Context, _ string) (domain.ThumbnailData, error) {
+	return domain.ThumbnailData{}, domain.ErrNotFound
+}
+
+func (f *fakeThumbService) Delete(_ context.Context, relPath string) error {
+	f.deleted = append(f.deleted, relPath)
+	return nil
+}
+
+type fakeThumbEnqueuer struct {
+	payloads []domain.FetchThumbnailPayload
+}
+
+func (f *fakeThumbEnqueuer) EnqueueThumbnail(_ context.Context, payload domain.FetchThumbnailPayload) (string, error) {
+	f.payloads = append(f.payloads, payload)
+	return "job_fake_" + payload.ItemID, nil
+}
+
+func TestThumbnailRefreshProbeFallbackAndUploadPreservesMeta(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	now := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	thumbs := &fakeThumbService{
+		fetchFn: func(_ context.Context, _ string, _ string, _ string) (domain.StoredThumbnail, error) {
+			return domain.StoredThumbnail{}, domain.ErrPermanent
+		},
+		probeFn: func(_ context.Context, itemID, pageURL, _ string) (domain.StoredThumbnail, error) {
+			return domain.StoredThumbnail{
+				RelPath:   "ab/" + itemID + ".webp",
+				Width:     180,
+				Height:    180,
+				Kind:      domain.ThumbnailKindIcon,
+				Source:    "apple-touch-icon",
+				SourceURL: pageURL + "/apple-touch-icon.png",
+			}, nil
+		},
+		saveFn: func(_ context.Context, itemID string, raw []byte) (domain.StoredThumbnail, error) {
+			if string(raw) == "bad" {
+				return domain.StoredThumbnail{}, domain.ErrPermanent
+			}
+			return domain.StoredThumbnail{
+				RelPath: "ab/" + itemID + ".webp",
+				Width:   640,
+				Height:  360,
+				Kind:    domain.ThumbnailKindCover,
+				Source:  "upload",
+			}, nil
+		},
+	}
+	jobs := &fakeThumbEnqueuer{}
+	lib, _ := newTestLibrary(t, core.LibraryOptions{
+		Now:        clock,
+		Thumbnails: thumbs,
+		Jobs:       jobs,
+	})
+
+	rw := rwTokenPrincipal()
+	ro := roTokenPrincipal()
+
+	created, err := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL:                "https://example.com/article",
+		Title:              "Example Article",
+		ThumbnailSourceURL: "https://cdn.example.com/dead.png",
+		MetaJSON:           `{"description":"keep me","stars":42}`,
+	})
+	if err != nil {
+		t.Fatalf("CreateItem: %v", err)
+	}
+	item := created.Item
+	// Clear enqueue from CreateItem to test RefreshItemThumbnail cleanly.
+	jobs.payloads = nil
+
+	// 1. RO token cannot refresh or upload thumbnails.
+	if _, err := lib.RefreshItemThumbnail(ctx, ro, item.ID, false); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("RO RefreshItemThumbnail: got %v, want ErrForbidden", err)
+	}
+	if _, err := lib.UploadItemThumbnail(ctx, ro, item.ID, []byte("ok")); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("RO UploadItemThumbnail: got %v, want ErrForbidden", err)
+	}
+
+	// 2. Refresh when thumbnail is missing enqueues job with PageURL and Force=false.
+	refRes, err := lib.RefreshItemThumbnail(ctx, rw, item.ID, false)
+	if err != nil {
+		t.Fatalf("RefreshItemThumbnail (missing): %v", err)
+	}
+	if refRes.Status != domain.ThumbnailRefreshStatusQueued || refRes.JobID == "" || len(jobs.payloads) != 1 {
+		t.Fatalf("expected queued job, got res=%+v payloads=%+v", refRes, jobs.payloads)
+	}
+
+	// 3. ProcessThumbnailJob falls back from dead source_url to ProbeAndStore, preserves meta keys, and records icon kind.
+	now = now.Add(time.Minute)
+	if _, err := lib.ProcessThumbnailJob(ctx, jobs.payloads[0]); err != nil {
+		t.Fatalf("ProcessThumbnailJob: %v", err)
+	}
+	afterProbe, err := lib.GetItem(ctx, ro, item.ID)
+	if err != nil {
+		t.Fatalf("GetItem after probe: %v", err)
+	}
+	if afterProbe.ThumbnailPath != "ab/"+item.ID+".webp" || !afterProbe.UpdatedAt.Equal(now) {
+		t.Fatalf("unexpected item after probe: path=%q updated=%v", afterProbe.ThumbnailPath, afterProbe.UpdatedAt)
+	}
+	var meta map[string]any
+	if err := json.Unmarshal([]byte(afterProbe.MetaJSON), &meta); err != nil {
+		t.Fatalf("unmarshal meta: %v", err)
+	}
+	if meta["description"] != "keep me" || meta["stars"] != float64(42) || meta["thumbnail_kind"] != "icon" || meta["thumbnail_source"] != "apple-touch-icon" {
+		t.Fatalf("meta keys not preserved/merged properly: %+v", meta)
+	}
+
+	// 4. D21 guard: RefreshItemThumbnail with force=false returns already_present without enqueueing.
+	jobs.payloads = nil
+	noopRes, err := lib.RefreshItemThumbnail(ctx, rw, item.ID, false)
+	if err != nil {
+		t.Fatalf("RefreshItemThumbnail (existing, force=false): %v", err)
+	}
+	if noopRes.Status != domain.ThumbnailRefreshStatusAlreadyPresent || len(jobs.payloads) != 0 {
+		t.Fatalf("expected already_present no-op, got res=%+v payloads=%+v", noopRes, jobs.payloads)
+	}
+
+	// 5. D21 guard inside ProcessThumbnailJob also skips non-force job if thumbnail already exists.
+	skipJSON, err := lib.ProcessThumbnailJob(ctx, domain.FetchThumbnailPayload{ItemID: item.ID, PageURL: item.URL, Force: false})
+	if err != nil || !strings.Contains(skipJSON, "already_present") {
+		t.Fatalf("expected already_present skip in worker, got json=%q err=%v", skipJSON, err)
+	}
+
+	// 6. RefreshItemThumbnail with force=true enqueues force job.
+	forceRes, err := lib.RefreshItemThumbnail(ctx, rw, item.ID, true)
+	if err != nil {
+		t.Fatalf("RefreshItemThumbnail (force=true): %v", err)
+	}
+	if forceRes.Status != domain.ThumbnailRefreshStatusQueued || len(jobs.payloads) != 1 || !jobs.payloads[0].Force {
+		t.Fatalf("expected queued force job, got res=%+v payloads=%+v", forceRes, jobs.payloads)
+	}
+
+	// 7. UploadItemThumbnail maps corrupt payload to ErrInvalidInput and updates cover meta cleanly on valid upload.
+	if _, err := lib.UploadItemThumbnail(ctx, rw, item.ID, []byte("bad")); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("corrupt UploadItemThumbnail: got %v, want ErrInvalidInput", err)
+	}
+	now = now.Add(time.Minute)
+	uploaded, err := lib.UploadItemThumbnail(ctx, rw, item.ID, []byte("good-cover"))
+	if err != nil {
+		t.Fatalf("valid UploadItemThumbnail: %v", err)
+	}
+	if !uploaded.UpdatedAt.Equal(now) {
+		t.Fatalf("expected updated_at bumped to %v, got %v", now, uploaded.UpdatedAt)
+	}
+	meta = map[string]any{}
+	_ = json.Unmarshal([]byte(uploaded.MetaJSON), &meta)
+	if meta["description"] != "keep me" || meta["thumbnail_kind"] != "cover" || meta["thumbnail_source"] != "upload" {
+		t.Fatalf("unexpected meta after upload: %+v", meta)
 	}
 }

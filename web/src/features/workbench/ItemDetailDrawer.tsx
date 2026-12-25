@@ -1,10 +1,12 @@
-import { useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
+  Image as ImageIcon,
   Lock,
+  RefreshCw,
   RotateCcw,
   Save,
   Sparkles,
@@ -27,6 +29,11 @@ import {
   safeExternalHref,
   type FlatFolderOption,
 } from "../../lib/format";
+import {
+  buildThumbnailUrl,
+  isIconThumbnail,
+  triggerMissingThumbnailRefresh,
+} from "../../lib/thumbnail";
 import type { ItemDTO, TagDTO } from "../../lib/types";
 
 export function ItemDetailDrawer({
@@ -61,15 +68,35 @@ export function ItemDetailDrawer({
   const [noteMode, setNoteMode] = useState<"edit" | "preview">("edit");
   const [metaOpen, setMetaOpen] = useState(false);
   const [confirmPurge, setConfirmPurge] = useState(false);
-  const [thumbFailed, setThumbFailed] = useState(false);
+  const [thumbFailedUrl, setThumbFailedUrl] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const pollTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    return () => {
+      for (const timer of pollTimersRef.current) {
+        window.clearTimeout(timer);
+      }
+      pollTimersRef.current = [];
+    };
+  }, []);
 
   const isTrashed = Boolean(item.deleted_at);
   const href = safeExternalHref(item.url);
+  const thumbUrl = buildThumbnailUrl(item);
+  const thumbFailed = thumbFailedUrl === thumbUrl;
+  const isIconThumb = isIconThumbnail(item);
   const effectiveFolderPrivate = Boolean(
     folderOptions.find((f) => f.id === (item.folder_id ?? ""))?.isPrivate,
   );
+
+  const clearPollTimers = () => {
+    for (const timer of pollTimersRef.current) {
+      window.clearTimeout(timer);
+    }
+    pollTimersRef.current = [];
+  };
 
   const invalidateLibrary = () => {
     void qc.invalidateQueries({ queryKey: ["items"] });
@@ -80,6 +107,61 @@ export function ItemDetailDrawer({
     void qc.invalidateQueries({ queryKey: ["tombstones"] });
     void qc.invalidateQueries({ queryKey: ["ai-status"] });
   };
+
+  const refreshThumbnailMutation = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.POST("/api/v1/items/{id}/thumbnail/refresh", {
+        params: { path: { id: item.id } },
+        body: { force: true },
+      });
+      if (error || !data) throw error ?? new Error("刷新缩略图失败");
+      return data;
+    },
+    onSuccess: (res) => {
+      setErrorMsg("");
+      setThumbFailedUrl(null);
+      if (res.status === "already_present") {
+        setFeedback("当前缩略图已存在");
+        return;
+      }
+      setFeedback("已加入缩略图刷新队列，后台抓取完成后将自动更新");
+      invalidateLibrary();
+
+      clearPollTimers();
+      const baselineUpdatedAt = item.updated_at;
+      const baselineThumbPath = item.thumbnail_path ?? "";
+      let resolved = false;
+      const delays = [1200, 3000, 6000];
+      for (const delay of delays) {
+        const timer = window.setTimeout(() => {
+          if (resolved) return;
+          void api
+            .GET("/api/v1/items/{id}", {
+              params: { path: { id: item.id } },
+            })
+            .then(({ data }) => {
+              if (!data || resolved) return;
+              if (
+                data.updated_at !== baselineUpdatedAt ||
+                (data.thumbnail_path ?? "") !== baselineThumbPath
+              ) {
+                resolved = true;
+                clearPollTimers();
+                setThumbFailedUrl(null);
+                setFeedback("缩略图已更新");
+                onUpdated(data);
+                invalidateLibrary();
+              }
+            })
+            .catch(() => {
+              // ignore transient poll errors
+            });
+        }, delay);
+        pollTimersRef.current.push(timer);
+      }
+    },
+    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+  });
 
   const enrichMutation = useMutation({
     mutationFn: async () => {
@@ -228,6 +310,7 @@ export function ItemDetailDrawer({
               href={href}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={() => triggerMissingThumbnailRefresh(item)}
               title="在新标签页打开原始链接"
               className="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-1 text-[11px] text-zinc-600 transition hover:bg-zinc-50 hover:text-zinc-900 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
             >
@@ -247,15 +330,67 @@ export function ItemDetailDrawer({
       </div>
 
       <div className="flex-1 space-y-4 overflow-y-auto p-4">
-        {item.thumbnail_path && !thumbFailed && (
+        {item.thumbnail_path && !thumbFailed ? (
           <div className="overflow-hidden rounded-lg border border-zinc-200 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950">
-            <img
-              src={`/api/v1/thumbnails/${encodeURIComponent(item.id)}`}
-              alt=""
-              onError={() => setThumbFailed(true)}
-              className="aspect-video w-full object-cover"
-            />
+            {isIconThumb ? (
+              <div className="flex h-28 w-full items-center justify-center bg-zinc-50 dark:bg-zinc-950">
+                <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-zinc-200/80 bg-white p-2.5 shadow-2xs dark:border-zinc-800 dark:bg-zinc-900">
+                  <img
+                    src={thumbUrl}
+                    alt=""
+                    onError={() => setThumbFailedUrl(thumbUrl)}
+                    className="max-h-full max-w-full object-contain"
+                  />
+                </div>
+              </div>
+            ) : (
+              <img
+                src={thumbUrl}
+                alt=""
+                onError={() => setThumbFailedUrl(thumbUrl)}
+                className="aspect-video w-full object-cover"
+              />
+            )}
+            {!isTrashed && (
+              <div className="flex items-center justify-between border-t border-zinc-200/80 bg-white px-3 py-1.5 dark:border-zinc-800 dark:bg-zinc-900">
+                <span className="inline-flex items-center gap-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                  <ImageIcon className="h-3 w-3" />
+                  {isIconThumb ? "站点图标" : "本地封面"}
+                </span>
+                <button
+                  type="button"
+                  disabled={refreshThumbnailMutation.isPending}
+                  onClick={() => refreshThumbnailMutation.mutate()}
+                  className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  <RefreshCw
+                    className={`h-3 w-3 ${refreshThumbnailMutation.isPending ? "animate-spin" : ""}`}
+                  />
+                  {refreshThumbnailMutation.isPending ? "刷新中…" : "刷新缩略图"}
+                </button>
+              </div>
+            )}
           </div>
+        ) : (
+          !isTrashed && (
+            <div className="flex items-center justify-between rounded-lg border border-dashed border-zinc-200 bg-zinc-50/70 px-3 py-2 dark:border-zinc-800 dark:bg-zinc-950/60">
+              <span className="inline-flex items-center gap-1.5 text-[11px] text-zinc-500 dark:text-zinc-400">
+                <ImageIcon className="h-3.5 w-3.5 text-zinc-400" />
+                暂无本地缩略图
+              </span>
+              <button
+                type="button"
+                disabled={refreshThumbnailMutation.isPending}
+                onClick={() => refreshThumbnailMutation.mutate()}
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 ${refreshThumbnailMutation.isPending ? "animate-spin" : ""}`}
+                />
+                {refreshThumbnailMutation.isPending ? "刷新中…" : "刷新缩略图"}
+              </button>
+            </div>
+          )
         )}
 
         <div>

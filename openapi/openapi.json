@@ -4133,6 +4133,60 @@
         },
         "type": "object"
       },
+      "RefreshItemThumbnailBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/RefreshItemThumbnailBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "force": {
+            "description": "Force re-fetching and overwriting an existing local thumbnail. Defaults to false (no-op when a thumbnail already exists).",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "RefreshItemThumbnailOutputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/RefreshItemThumbnailOutputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "item_id": {
+            "type": "string"
+          },
+          "job_id": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "queued",
+              "already_present"
+            ],
+            "type": "string"
+          },
+          "thumbnail_path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "item_id",
+          "status"
+        ],
+        "type": "object"
+      },
       "RestoreReportDTO": {
         "additionalProperties": false,
         "properties": {
@@ -8727,6 +8781,127 @@
         "summary": "Restore a soft-deleted Item from Trash",
         "tags": [
           "Items"
+        ]
+      }
+    },
+    "/api/v1/items/{id}/thumbnail": {
+      "put": {
+        "operationId": "uploadItemThumbnail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "contentMediaType": "application/octet-stream",
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemDTO"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Upload raw image bytes (PNG/JPEG/GIF/WebP/BMP/ICO) to replace an Item's local WebP thumbnail",
+        "tags": [
+          "Thumbnails"
+        ]
+      }
+    },
+    "/api/v1/items/{id}/thumbnail/refresh": {
+      "post": {
+        "operationId": "refreshItemThumbnail",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshItemThumbnailBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RefreshItemThumbnailOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Enqueue a background thumbnail fetch/probe job for an Item (no-op when thumbnail exists unless force=true)",
+        "tags": [
+          "Thumbnails"
         ]
       }
     },

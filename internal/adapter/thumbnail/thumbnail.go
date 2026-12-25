@@ -21,7 +21,9 @@ import (
 	"github.com/deepteams/webp"
 	"github.com/ogas1024/markhub/internal/adapter/proxyhttp"
 	"github.com/ogas1024/markhub/internal/domain"
+	_ "golang.org/x/image/bmp"
 	"golang.org/x/image/draw"
+	xwebp "golang.org/x/image/webp"
 )
 
 const (
@@ -101,22 +103,26 @@ func New(opts Options) (*Service, error) {
 }
 
 // FetchAndStore downloads sourceURL, transcodes it to WebP, writes it atomically into the thumbnails
-// directory, and returns the portable relative path (e.g. "a1/itm_01J....webp").
-func (s *Service) FetchAndStore(ctx context.Context, itemID, sourceURL, platform string) (string, error) {
+// directory, and returns the portable relative path and presentation metadata (cover vs icon).
+func (s *Service) FetchAndStore(ctx context.Context, itemID, sourceURL, platform string) (domain.StoredThumbnail, error) {
+	return s.fetchAndStoreWithSource(ctx, itemID, sourceURL, platform, "source_url")
+}
+
+func (s *Service) fetchAndStoreWithSource(ctx context.Context, itemID, sourceURL, platform, source string) (domain.StoredThumbnail, error) {
 	if !isSafeItemID(itemID) {
-		return "", fmt.Errorf("%w: invalid item id %q", domain.ErrPermanent, itemID)
+		return domain.StoredThumbnail{}, fmt.Errorf("%w: invalid item id %q", domain.ErrPermanent, itemID)
 	}
 	parsed, err := url.Parse(strings.TrimSpace(sourceURL))
 	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
-		return "", fmt.Errorf("%w: invalid thumbnail source URL %q", domain.ErrPermanent, sourceURL)
+		return domain.StoredThumbnail{}, fmt.Errorf("%w: invalid thumbnail source URL %q", domain.ErrPermanent, sourceURL)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
 	if err != nil {
-		return "", fmt.Errorf("%w: build thumbnail request: %w", domain.ErrPermanent, err)
+		return domain.StoredThumbnail{}, fmt.Errorf("%w: build thumbnail request: %w", domain.ErrPermanent, err)
 	}
 	req.Header.Set("User-Agent", defaultUA)
-	req.Header.Set("Accept", "image/webp,image/jpeg,image/png,image/gif,*/*;q=0.8")
+	req.Header.Set("Accept", "image/webp,image/png,image/jpeg,image/gif,image/x-icon,*/*;q=0.8")
 
 	biliHost := isBilibiliImageHost(parsed.Hostname())
 	if biliHost || strings.EqualFold(platform, "bilibili") {
@@ -129,53 +135,49 @@ func (s *Service) FetchAndStore(ctx context.Context, itemID, sourceURL, platform
 	resp, err := s.httpClient.DoWithFallback(ctx, domain.ScopeThumbnail, req, preferProxy)
 	if err != nil {
 		if errors.Is(err, proxyhttp.ErrSSRFBlocked) || errors.Is(err, proxyhttp.ErrTooManyRedirects) {
-			return "", fmt.Errorf("%w: %w", domain.ErrPermanent, err)
+			return domain.StoredThumbnail{}, fmt.Errorf("%w: %w", domain.ErrPermanent, err)
 		}
-		return "", fmt.Errorf("fetch thumbnail %s: %w", parsed.Host, err)
+		return domain.StoredThumbnail{}, fmt.Errorf("fetch thumbnail %s: %w", parsed.Host, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		if isPermanentHTTPStatus(resp.StatusCode) {
-			return "", fmt.Errorf("%w: thumbnail fetch returned HTTP %d", domain.ErrPermanent, resp.StatusCode)
+			return domain.StoredThumbnail{}, fmt.Errorf("%w: thumbnail fetch returned HTTP %d", domain.ErrPermanent, resp.StatusCode)
 		}
-		return "", fmt.Errorf("thumbnail fetch returned HTTP %d", resp.StatusCode)
+		return domain.StoredThumbnail{}, fmt.Errorf("thumbnail fetch returned HTTP %d", resp.StatusCode)
 	}
 
 	raw, err := s.httpClient.ReadBodyLimited(resp.Body, s.maxBytes)
 	if err != nil {
 		if errors.Is(err, proxyhttp.ErrResponseTooLarge) {
-			return "", fmt.Errorf("%w: %w", domain.ErrPermanent, err)
+			return domain.StoredThumbnail{}, fmt.Errorf("%w: %w", domain.ErrPermanent, err)
 		}
-		return "", fmt.Errorf("read thumbnail body: %w", err)
+		return domain.StoredThumbnail{}, fmt.Errorf("read thumbnail body: %w", err)
 	}
-	return s.SaveBytes(ctx, itemID, raw)
+	return s.saveBytesWithMeta(ctx, itemID, raw, source, parsed.String())
 }
 
-// SaveBytes decodes raw image bytes (JPEG/PNG/GIF/WebP), resizes within bounds,
-// encodes to compact lossy WebP, and writes atomically to disk.
-func (s *Service) SaveBytes(ctx context.Context, itemID string, raw []byte) (string, error) {
+// SaveBytes decodes raw image bytes (JPEG/PNG/GIF/WebP/BMP/ICO), resizes within bounds,
+// encodes to compact lossy WebP, writes atomically to disk, and classifies cover vs icon.
+func (s *Service) SaveBytes(ctx context.Context, itemID string, raw []byte) (domain.StoredThumbnail, error) {
+	return s.saveBytesWithMeta(ctx, itemID, raw, "upload", "")
+}
+
+func (s *Service) saveBytesWithMeta(ctx context.Context, itemID string, raw []byte, source, sourceURL string) (domain.StoredThumbnail, error) {
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return domain.StoredThumbnail{}, err
 	}
 	if !isSafeItemID(itemID) {
-		return "", fmt.Errorf("%w: invalid item id %q", domain.ErrPermanent, itemID)
+		return domain.StoredThumbnail{}, fmt.Errorf("%w: invalid item id %q", domain.ErrPermanent, itemID)
 	}
 	if len(raw) == 0 {
-		return "", fmt.Errorf("%w: empty thumbnail payload", domain.ErrPermanent)
+		return domain.StoredThumbnail{}, fmt.Errorf("%w: empty thumbnail payload", domain.ErrPermanent)
 	}
 
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	img, cfg, err := decodeImage(raw)
 	if err != nil {
-		return "", fmt.Errorf("%w: unsupported or corrupt image: %w", domain.ErrPermanent, err)
-	}
-	if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxSourceDim || cfg.Height > maxSourceDim || int64(cfg.Width)*int64(cfg.Height) > maxSourcePixels {
-		return "", fmt.Errorf("%w: image dimensions %dx%d exceed safety limits", domain.ErrPermanent, cfg.Width, cfg.Height)
-	}
-
-	img, _, err := image.Decode(bytes.NewReader(raw))
-	if err != nil {
-		return "", fmt.Errorf("%w: decode image: %w", domain.ErrPermanent, err)
+		return domain.StoredThumbnail{}, fmt.Errorf("%w: %w", domain.ErrPermanent, err)
 	}
 	resized := resizeToFit(img, s.maxWidth, s.maxHeight)
 
@@ -184,22 +186,22 @@ func (s *Service) SaveBytes(ctx context.Context, itemID string, raw []byte) (str
 	encOpts.Quality = s.quality
 	encOpts.Method = 4
 	if err := webp.Encode(&out, resized, encOpts); err != nil {
-		return "", fmt.Errorf("encode webp thumbnail: %w", err)
+		return domain.StoredThumbnail{}, fmt.Errorf("encode webp thumbnail: %w", err)
 	}
 
 	relPath := buildRelPath(itemID)
 	absPath, err := s.resolveSafePath(relPath)
 	if err != nil {
-		return "", err
+		return domain.StoredThumbnail{}, err
 	}
 	parentDir := filepath.Dir(absPath)
 	if err := os.MkdirAll(parentDir, 0o750); err != nil {
-		return "", fmt.Errorf("create thumbnail shard dir: %w", err)
+		return domain.StoredThumbnail{}, fmt.Errorf("create thumbnail shard dir: %w", err)
 	}
 
 	tmp, err := os.CreateTemp(parentDir, ".thumb-*.tmp")
 	if err != nil {
-		return "", fmt.Errorf("create temp thumbnail file: %w", err)
+		return domain.StoredThumbnail{}, fmt.Errorf("create temp thumbnail file: %w", err)
 	}
 	tmpPath := tmp.Name()
 	cleanupTmp := true
@@ -211,20 +213,103 @@ func (s *Service) SaveBytes(ctx context.Context, itemID string, raw []byte) (str
 
 	if _, err := tmp.Write(out.Bytes()); err != nil {
 		_ = tmp.Close()
-		return "", fmt.Errorf("write temp thumbnail: %w", err)
+		return domain.StoredThumbnail{}, fmt.Errorf("write temp thumbnail: %w", err)
 	}
 	if err := tmp.Chmod(0o640); err != nil {
 		_ = tmp.Close()
-		return "", fmt.Errorf("chmod temp thumbnail: %w", err)
+		return domain.StoredThumbnail{}, fmt.Errorf("chmod temp thumbnail: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return "", fmt.Errorf("close temp thumbnail: %w", err)
+		return domain.StoredThumbnail{}, fmt.Errorf("close temp thumbnail: %w", err)
 	}
 	if err := os.Rename(tmpPath, absPath); err != nil {
-		return "", fmt.Errorf("commit thumbnail file: %w", err)
+		return domain.StoredThumbnail{}, fmt.Errorf("commit thumbnail file: %w", err)
 	}
 	cleanupTmp = false
-	return relPath, nil
+
+	dstBounds := resized.Bounds()
+	return domain.StoredThumbnail{
+		RelPath:   relPath,
+		Width:     dstBounds.Dx(),
+		Height:    dstBounds.Dy(),
+		Kind:      classifyThumbnail(source, cfg.Width, cfg.Height),
+		Source:    source,
+		SourceURL: sourceURL,
+	}, nil
+}
+
+func decodeImage(raw []byte) (image.Image, image.Config, error) {
+	if isICO(raw) {
+		return decodeICO(raw)
+	}
+	if isWebP(raw) {
+		return decodeWebP(raw)
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return nil, image.Config{}, fmt.Errorf("unsupported or corrupt image: %w", err)
+	}
+	if err := validateDimensions(cfg.Width, cfg.Height); err != nil {
+		return nil, image.Config{}, err
+	}
+	img, _, err := image.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil, image.Config{}, fmt.Errorf("decode image: %w", err)
+	}
+	return img, cfg, nil
+}
+
+func isWebP(raw []byte) bool {
+	return len(raw) >= 12 && string(raw[:4]) == "RIFF" && string(raw[8:12]) == "WEBP"
+}
+
+func decodeWebP(raw []byte) (image.Image, image.Config, error) {
+	if cfg, err := xwebp.DecodeConfig(bytes.NewReader(raw)); err == nil {
+		if dimErr := validateDimensions(cfg.Width, cfg.Height); dimErr != nil {
+			return nil, image.Config{}, dimErr
+		}
+		if img, decErr := xwebp.Decode(bytes.NewReader(raw)); decErr == nil {
+			return img, cfg, nil
+		}
+	}
+	cfg, err := webp.DecodeConfig(bytes.NewReader(raw))
+	if err != nil {
+		return nil, image.Config{}, fmt.Errorf("unsupported or corrupt webp image: %w", err)
+	}
+	if dimErr := validateDimensions(cfg.Width, cfg.Height); dimErr != nil {
+		return nil, image.Config{}, dimErr
+	}
+	img, err := webp.Decode(bytes.NewReader(raw))
+	if err != nil {
+		return nil, image.Config{}, fmt.Errorf("decode webp image: %w", err)
+	}
+	return img, cfg, nil
+}
+
+func validateDimensions(w, h int) error {
+	if w <= 0 || h <= 0 || w > maxSourceDim || h > maxSourceDim || int64(w)*int64(h) > maxSourcePixels {
+		return fmt.Errorf("image dimensions %dx%d exceed safety limits", w, h)
+	}
+	return nil
+}
+
+func classifyThumbnail(source string, width, height int) domain.ThumbnailKind {
+	switch source {
+	case "apple-touch-icon", "icon", "favicon":
+		return domain.ThumbnailKindIcon
+	}
+	if width <= 0 || height <= 0 {
+		return domain.ThumbnailKindCover
+	}
+	maxDim := max(width, height)
+	minDim := min(width, height)
+	if maxDim < 128 {
+		return domain.ThumbnailKindIcon
+	}
+	if maxDim <= 256 && minDim*5 >= maxDim*4 {
+		return domain.ThumbnailKindIcon
+	}
+	return domain.ThumbnailKindCover
 }
 
 // Read loads a cached WebP thumbnail from disk and computes a strong content ETag.

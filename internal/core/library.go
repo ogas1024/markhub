@@ -19,6 +19,7 @@ const (
 	defaultDraftOverdueAfter time.Duration = 14 * 24 * time.Hour
 	defaultPageLimit                       = 50
 	maxPageLimit                           = 200
+	maxThumbnailUploadBytes  int64         = 10 << 20 // 10 MiB cap for manual/extension thumbnail uploads
 )
 
 // LibraryStore is the persistence seam required by Library.
@@ -54,7 +55,7 @@ type LibraryStore interface {
 	ReindexSearch(ctx context.Context) (int64, error)
 	CreateItem(ctx context.Context, item domain.Item, tagIDs []string, clearMatchingTombstone bool) error
 	UpdateItem(ctx context.Context, item domain.Item, tagIDs []string, replaceTags bool) error
-	UpdateItemThumbnailPath(ctx context.Context, itemID, thumbnailPath string, updatedAt time.Time) error
+	UpdateItemThumbnail(ctx context.Context, itemID string, stored domain.StoredThumbnail, updatedAt time.Time) error
 	SoftDeleteItem(ctx context.Context, id string, deletedAt time.Time) error
 	RestoreItem(ctx context.Context, id string, restoredAt time.Time) error
 	PurgeItemAndCreateTombstone(ctx context.Context, itemID string, tomb domain.Tombstone) (domain.Tombstone, error)
@@ -77,9 +78,11 @@ type LibraryStore interface {
 	CountSmartListItems(ctx context.Context, ast domain.SmartListNode, now time.Time) (int64, error)
 }
 
-// ThumbnailService is the outbound cover-fetch and local WebP persistence seam for Library.
+// ThumbnailService is the outbound cover-fetch, page-probe, and local WebP persistence seam for Library.
 type ThumbnailService interface {
-	FetchAndStore(ctx context.Context, itemID, sourceURL, platform string) (relPath string, err error)
+	FetchAndStore(ctx context.Context, itemID, sourceURL, platform string) (domain.StoredThumbnail, error)
+	ProbeAndStore(ctx context.Context, itemID, pageURL, platform string) (domain.StoredThumbnail, error)
+	SaveBytes(ctx context.Context, itemID string, raw []byte) (domain.StoredThumbnail, error)
 	Read(ctx context.Context, relPath string) (domain.ThumbnailData, error)
 	Delete(ctx context.Context, relPath string) error
 }
@@ -1217,8 +1220,89 @@ func (l *Library) GetItemThumbnail(ctx context.Context, principal domain.Princip
 	return l.thumbs.Read(ctx, item.ThumbnailPath)
 }
 
-// ProcessThumbnailJob downloads and persists an Item's remote thumbnail as local WebP
-// and records the resulting relative thumbnail_path on the Item.
+// RefreshItemThumbnail triggers background thumbnail fetch/probe for an Item.
+// When force is false and a local thumbnail is already stored, it returns an immediate
+// no-op response to preserve existing archived covers (D21).
+func (l *Library) RefreshItemThumbnail(ctx context.Context, principal domain.Principal, itemID string, force bool) (domain.RefreshThumbnailResult, error) {
+	if !principal.CanWrite() {
+		return domain.RefreshThumbnailResult{}, domain.ErrForbidden
+	}
+	item, err := l.store.GetItemByID(ctx, strings.TrimSpace(itemID))
+	if err != nil {
+		return domain.RefreshThumbnailResult{}, err
+	}
+	if !force && strings.TrimSpace(item.ThumbnailPath) != "" {
+		return domain.RefreshThumbnailResult{
+			ItemID:        item.ID,
+			Status:        domain.ThumbnailRefreshStatusAlreadyPresent,
+			ThumbnailPath: item.ThumbnailPath,
+		}, nil
+	}
+	if l.jobs == nil {
+		return domain.RefreshThumbnailResult{}, fmt.Errorf("%w: background job queue is not configured", domain.ErrInvalidInput)
+	}
+	jobID, err := l.jobs.EnqueueThumbnail(ctx, domain.FetchThumbnailPayload{
+		ItemID:    item.ID,
+		SourceURL: strings.TrimSpace(item.ThumbnailSourceURL),
+		PageURL:   strings.TrimSpace(item.URL),
+		Platform:  item.Platform,
+		Force:     force,
+	})
+	if err != nil {
+		return domain.RefreshThumbnailResult{}, err
+	}
+	return domain.RefreshThumbnailResult{
+		ItemID:        item.ID,
+		Status:        domain.ThumbnailRefreshStatusQueued,
+		JobID:         jobID,
+		ThumbnailPath: item.ThumbnailPath,
+	}, nil
+}
+
+// UploadItemThumbnail validates, transcodes to local WebP, and atomically replaces an Item's thumbnail
+// from raw uploaded image bytes (supporting manual uploads and browser extension captures).
+func (l *Library) UploadItemThumbnail(ctx context.Context, principal domain.Principal, itemID string, raw []byte) (domain.Item, error) {
+	if !principal.CanWrite() {
+		return domain.Item{}, domain.ErrForbidden
+	}
+	if l.thumbs == nil {
+		return domain.Item{}, fmt.Errorf("%w: thumbnail service is not configured", domain.ErrInvalidInput)
+	}
+	if len(raw) == 0 {
+		return domain.Item{}, fmt.Errorf("%w: thumbnail image payload is required", domain.ErrInvalidInput)
+	}
+	if int64(len(raw)) > maxThumbnailUploadBytes {
+		return domain.Item{}, fmt.Errorf("%w: thumbnail payload exceeds %d bytes", domain.ErrInvalidInput, maxThumbnailUploadBytes)
+	}
+
+	item, err := l.store.GetItemByID(ctx, strings.TrimSpace(itemID))
+	if err != nil {
+		return domain.Item{}, err
+	}
+
+	stored, err := l.thumbs.SaveBytes(ctx, item.ID, raw)
+	if err != nil {
+		if errors.Is(err, domain.ErrPermanent) {
+			return domain.Item{}, fmt.Errorf("%w: %w", domain.ErrInvalidInput, err)
+		}
+		return domain.Item{}, err
+	}
+
+	if err := l.store.UpdateItemThumbnail(ctx, item.ID, stored, l.now()); err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			_ = l.thumbs.Delete(ctx, stored.RelPath)
+			return domain.Item{}, domain.ErrNotFound
+		}
+		return domain.Item{}, err
+	}
+	if item.ThumbnailPath != "" && item.ThumbnailPath != stored.RelPath {
+		_ = l.thumbs.Delete(ctx, item.ThumbnailPath)
+	}
+	return l.store.GetItemByID(ctx, item.ID)
+}
+
+// ProcessThumbnailJob downloads or probes an Item's cover/icon, persists it as local WebP,
+// and atomically records thumbnail_path and cover/icon presentation metadata on the Item.
 func (l *Library) ProcessThumbnailJob(ctx context.Context, payload domain.FetchThumbnailPayload) (string, error) {
 	if l.thumbs == nil {
 		return "", fmt.Errorf("%w: thumbnail service is not configured", domain.ErrInvalidInput)
@@ -1234,32 +1318,73 @@ func (l *Library) ProcessThumbnailJob(ctx context.Context, payload domain.FetchT
 		}
 		return "", err
 	}
+	if !payload.Force && strings.TrimSpace(item.ThumbnailPath) != "" {
+		return `{"skipped":"already_present"}`, nil
+	}
+
 	sourceURL := strings.TrimSpace(payload.SourceURL)
 	if sourceURL == "" {
 		sourceURL = strings.TrimSpace(item.ThumbnailSourceURL)
 	}
-	if sourceURL == "" {
-		return `{"skipped":"empty_source_url"}`, nil
+	pageURL := strings.TrimSpace(payload.PageURL)
+	if pageURL == "" {
+		pageURL = strings.TrimSpace(item.URL)
 	}
 	platform := strings.TrimSpace(payload.Platform)
 	if platform == "" {
 		platform = item.Platform
 	}
 
-	relPath, err := l.thumbs.FetchAndStore(ctx, item.ID, sourceURL, platform)
-	if err != nil {
-		return "", err
+	var (
+		stored    domain.StoredThumbnail
+		fetchErr  error
+		hasStored bool
+	)
+
+	if sourceURL != "" {
+		stored, fetchErr = l.thumbs.FetchAndStore(ctx, item.ID, sourceURL, platform)
+		if fetchErr == nil {
+			hasStored = true
+		}
 	}
-	if err := l.store.UpdateItemThumbnailPath(ctx, item.ID, relPath, l.now()); err != nil {
+
+	if !hasStored {
+		shouldProbe := pageURL != "" && (sourceURL == "" || payload.Force || strings.TrimSpace(payload.PageURL) != "" || errors.Is(fetchErr, domain.ErrPermanent))
+		if shouldProbe {
+			probed, probeErr := l.thumbs.ProbeAndStore(ctx, item.ID, pageURL, platform)
+			if probeErr == nil {
+				stored = probed
+			} else if fetchErr != nil && !errors.Is(fetchErr, domain.ErrPermanent) {
+				// Preserve retryability if the explicit source URL failed transiently.
+				return "", fetchErr
+			} else {
+				return "", probeErr
+			}
+		} else if fetchErr != nil {
+			return "", fetchErr
+		} else {
+			return `{"skipped":"empty_source_url"}`, nil
+		}
+	}
+
+	if err := l.store.UpdateItemThumbnail(ctx, item.ID, stored, l.now()); err != nil {
 		if errors.Is(err, domain.ErrNotFound) {
-			_ = l.thumbs.Delete(ctx, relPath)
+			_ = l.thumbs.Delete(ctx, stored.RelPath)
 			return `{"skipped":"item_deleted"}`, nil
 		}
 		return "", err
 	}
-	resBytes, err := json.Marshal(map[string]string{
-		"item_id":        item.ID,
-		"thumbnail_path": relPath,
+	if item.ThumbnailPath != "" && item.ThumbnailPath != stored.RelPath {
+		_ = l.thumbs.Delete(ctx, item.ThumbnailPath)
+	}
+
+	resBytes, err := json.Marshal(map[string]any{
+		"item_id":          item.ID,
+		"thumbnail_path":   stored.RelPath,
+		"thumbnail_kind":   string(stored.Kind),
+		"thumbnail_source": stored.Source,
+		"width":            stored.Width,
+		"height":           stored.Height,
 	})
 	if err != nil {
 		return "", err
