@@ -29,7 +29,7 @@ flowchart LR
     end
 
     subgraph External["外部服务（按需走代理）"]
-        Jianguoyun["坚果云 WebDAV"]
+        WebDAV["WebDAV 备份服务"]
         Platforms["Raindrop / GitHub API"]
         LLM["M2 外部 AI API"]
     end
@@ -43,7 +43,7 @@ flowchart LR
     Worker --> Core
     Core --> Store
     Store --> Data
-    Worker -->|WebDAV| Jianguoyun
+    Worker -->|WebDAV| WebDAV
     Core -->|Outbound Proxy| Platforms
     Worker -->|M2 Proxy/Direct| LLM
 ```
@@ -96,7 +96,7 @@ markhub/
 │   │   ├── github/                 # GitHub GraphQL Stars + Lists + 16KB 截断 README
 │   │   ├── bilibili/               # B 站统一 JSON 导入解析（兼容 BiliShelf / 本地脚本 / M2 扩展推送）
 │   │   ├── thumbnail/              # 封面拉取 + WebP 转码落盘（./data/thumbnails/）
-│   │   ├── webdav/                 # 坚果云 WebDAV 上传/列举/超期删除
+│   │   ├── webdav/                 # 标准 WebDAV 上传/列举/超期删除（兼容 Nextcloud / NAS / 坚果云等）
 │   │   └── llm/                    # (M2) OpenAI 兼容主+备回退客户端
 │   ├── worker/                     # 进程内轻量调度器：SQLite 任务队列消费 + 定时 WebDAV 备份
 │   └── transport/                  # 极薄传输壳（零业务逻辑，可整层替换）
@@ -133,7 +133,7 @@ markhub/
   - **读连接**：独立 `*sql.DB`，`SetMaxOpenConns(4)`（WAL 模式下并发无锁读）；
   - 统一 Pragma：`journal_mode=WAL`、`busy_timeout=5000`、`foreign_keys=ON`、`synchronous=NORMAL`、`temp_store=MEMORY`。
 - **主键规范**：带类型前缀的 **ULID**（如 `itm_01J...`、`fld_01J...`、`tag_01J...`、`pln_01J...`、`snp_01J...`、`smt_01J...`、`tmb_01J...`）——时间有序、空库恢复原样保留 ID、外部 Agent 绝不会把文件夹 ID 错当标签 ID 传入。
-- **敏感凭据加密**：数据库内保存的 TOTP 密钥、WebDAV 密码、Raindrop/GitHub Token、M2 AI Key 均使用环境变量 `MARKHUB_SECRET_KEY` 派生的 **AES-256-GCM** 加密存储。因此即使每日自动备份到坚果云的 `.db` 文件外泄，第三方凭据仍为密文；同时 `sessions`、`api_tokens` 与加密密钥**不写入明文 JSON 导出**。
+- **敏感凭据加密**：数据库内保存的 TOTP 密钥、WebDAV 密码、Raindrop/GitHub Token、M2 AI Key 均使用环境变量 `MARKHUB_SECRET_KEY` 派生的 **AES-256-GCM** 加密存储。因此即使每日自动备份到远端 WebDAV 的 `.db` 文件外泄，第三方凭据仍为密文；同时 `sessions`、`api_tokens` 与加密密钥**不写入明文 JSON 导出**。
 
 ### 3.2 核心表结构（`0001_init.sql`）
 
@@ -598,7 +598,7 @@ REST 路由由 **Chi + Huma v2** 自动生成 `openapi/openapi.json`（OpenAPI 3
 | **导入与墓碑** | `POST /imports/raindrop`、`POST /imports/github`、`POST /imports/bilibili`、`GET /imports/jobs/{id}` | 首批三平台幂等导入与异步进度查询 |
 | | `GET /tombstones`、`DELETE /tombstones/{id}` | 查看与解除墓碑 |
 | **备份与配置** | `GET /export/full`、`POST /import/restore` | 带版本号全量 JSON（及 `?format=html\|csv`）导出与空库恢复 |
-| | `GET / PUT /settings`、`POST /backups/webdav/run`、`GET /backups/webdav/history` | 出站代理、坚果云 WebDAV（定时/保留份数/凭据）、UI 偏好配置与备份记录 |
+| | `GET / PUT /settings`、`POST /backups/webdav/run`、`GET /backups/webdav/history` | 出站代理、WebDAV 备份（定时/保留份数/凭据）、UI 偏好配置与备份记录 |
 
 ### 6.3 MCP 工具集（基于官方 `modelcontextprotocol/go-sdk`）
 
@@ -621,14 +621,14 @@ REST 路由由 **Chi + Huma v2** 自动生成 `openapi/openapi.json`（OpenAPI 3
 
 ## 7. WebDAV 自动备份与 Docker Compose 部署
 
-### 7.1 坚果云 WebDAV 备份流程
+### 7.1 WebDAV 自动备份流程
 
 1. `worker` 按配置 Cron（默认如 `0 4 * * *`，可在设置页修改或关闭）触发 `backup_webdav` 任务，也支持设置页手动一键备份。
 2. 备份执行器在临时目录中：
    - 对 SQLite 执行原子热备 `VACUUM INTO '/tmp/markhub.db'`（WAL 模式下不阻塞读写，且顺带压缩碎片）；
    - 生成一份带版本号的全量 `export.json`（不含明文凭据与 Session）；
    - 打包压缩为 `markhub-backup-YYYYMMDD-HHMMSS.tar.gz`（3.2k 条约 1–3MB，**不包含 `./data/thumbnails/`**）。
-3. 通过 WebDAV `PUT` 上传至用户配置的坚果云目录，随后 `PROPFIND` 列出该目录下 `markhub-backup-*.tar.gz`，按配置的保留份数（默认 30，可配置）`DELETE` 超期旧包。
+3. 通过标准 RFC 4918 WebDAV（兼容 Nextcloud / Alist / NAS / 坚果云等）`PUT` 上传至用户配置的远端目录，随后 `PROPFIND` 列出该目录下 `markhub-backup-*.tar.gz`，按配置的保留份数（默认 30，可配置）`DELETE` 超期旧包。
 
 ### 7.2 单服务 `docker-compose.yml` 与 Caddy 示例
 
@@ -671,7 +671,7 @@ markhub.example.com {
   2. **主工作台**（左侧栏：Inbox、带计数提醒的草稿标签、嵌套文件夹树、回收站、待审计划；主区：支持列表/视频卡片/仓库表格切换，顶部 `⌘K` 搜索与命中字段高亮，右侧抽屉编辑标题/标签/Markdown `note`）；
   3. **待审计划预览页（`/plans/:id`）**：一句话意图与统计数字、左右文件夹树对比、标签升格/合并表、按「原文件夹 → 新文件夹」分组的搬迁抽样明细、一键确认执行或放弃；
   4. **结构快照页**：历史快照时间线、与当前结构差异统计、一键恢复结构；
-  5. **导入与设置页**：Raindrop / GitHub / B 站 JSON 导入面板（带实时进度与墓碑列表）、API Token 管理、2FA、出站代理、坚果云 WebDAV 定时备份配置与一键全量导出/恢复。
+  5. **导入与设置页**：Raindrop / GitHub / B 站 JSON 导入面板（带实时进度与墓碑列表）、API Token 管理、2FA、出站代理、WebDAV 定时备份配置与一键全量导出/恢复。
 
 ---
 
@@ -698,7 +698,7 @@ markhub.example.com {
 
 ### 9.3 安全防护与依赖保鲜
 
-- **Secret Scanning + Push Protection**：强拦截任何意外提交的 `MARKHUB_SECRET_KEY`、GitHub PAT、Raindrop Token、坚果云密码或 B 站 Cookie。
+- **Secret Scanning + Push Protection**：强拦截任何意外提交的 `MARKHUB_SECRET_KEY`、GitHub PAT、Raindrop Token、WebDAV 密码或 B 站 Cookie。
 - **Dependabot（`.github/dependabot.yml`）**：按周自动检查 `gomod`、`npm`（`web/` 与 M2 `extension/`）、`docker` 基础镜像及 `github-actions` 的安全/版本更新，自动提 PR 经 CI 验证后合并，彻底消除长期自托管的依赖腐烂。
 
 ### 9.4 VPS 更新衔接与迁移保护（基于公开 GHCR）
@@ -721,4 +721,4 @@ markhub.example.com {
 | **S2 核心库与检索** | `shared/url-rules.json` + `urlnorm`（Go/TS 双端一致性测试）、Item/Folder/双语 Tag/Tombstone CRUD、混合 FTS5+短词检索与字段高亮、封面 WebP 异步抓图 | A04, A05 |
 | **S3 搬家导入器** | 幂等导入引擎 + 墓碑校验 + Raindrop（API/导出文件）+ GitHub GraphQL（含 16KB README）+ B 站 JSON 导入（含 BiliShelf 兼容 + 原分组可选转草稿标签） | A02, A03 |
 | **S4 Agent 重构闭环** | `Guide`、NDJSON 摘要导出、`structure.yaml` 导出/校验/Diff/`PendingPlan`、自动 `StructureSnapshot` 与回滚、远程 CLI + MCP Server（Streamable HTTP & Stdio） | A06, A07 |
-| **S5 备份与优雅 Web UI** | 全量 JSON 导出/空库恢复、坚果云 WebDAV 可配置定时备份、React 前端主工作台 + `/plans/:id` 预览页 + 快照页 + 导入与设置页 | A08 |
+| **S5 备份与优雅 Web UI** | 全量 JSON 导出/空库恢复、WebDAV 可配置定时备份、React 前端主工作台 + `/plans/:id` 预览页 + 快照页 + 导入与设置页 | A08 |

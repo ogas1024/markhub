@@ -1,5 +1,5 @@
-import { ArrowRight, Folder, Lock } from "lucide-react";
-import { kindLabel, platformLabel } from "../lib/format";
+import { ArrowRight, Folder, FolderOpen, Lock } from "lucide-react";
+import { computeDiffSubtreeCount, kindLabel, platformLabel } from "../lib/format";
 import type {
   DiffFolderNodeDTO,
   ItemMoveGroupDTO,
@@ -93,39 +93,81 @@ function FolderDiffTreeList({ nodes, depth = 0 }: { nodes?: DiffFolderNodeDTO[] 
   }
 
   return (
-    <ul className="space-y-0.5">
+    <ul
+      className={
+        depth === 0
+          ? "space-y-0.5"
+          : "mt-0.5 ml-3.5 space-y-0.5 border-l border-zinc-200/90 pl-3 dark:border-zinc-800"
+      }
+    >
       {nodes.map((node) => {
         const badge = node.change ? CHANGE_BADGE[node.change] : undefined;
+        const hasChildren = Boolean(node.children && node.children.length > 0);
+        const directCount = node.item_count ?? 0;
+        const displayCount = hasChildren ? computeDiffSubtreeCount(node) : directCount;
+        const countTitle = hasChildren
+          ? directCount > 0
+            ? `子树共 ${displayCount} 条（本目录直属 ${directCount} 条）`
+            : `子树共 ${displayCount} 条`
+          : `本目录 ${directCount} 条`;
+
         const rowTone =
           node.change === "added"
-            ? "bg-emerald-50/50 dark:bg-emerald-950/20"
+            ? "border-l-2 border-emerald-500 bg-emerald-50/40 dark:border-emerald-500/80 dark:bg-emerald-950/20"
             : node.change === "removed"
-              ? "bg-red-50/50 line-through opacity-75 dark:bg-red-950/20"
-              : node.change
-                ? "bg-amber-50/40 dark:bg-amber-950/20"
-                : "";
+              ? "border-l-2 border-red-400 bg-red-50/35 line-through opacity-75 dark:border-red-500/70 dark:bg-red-950/20"
+              : node.change === "moved" || node.change === "renamed"
+                ? "border-l-2 border-amber-400 bg-amber-50/25 dark:border-amber-500/70 dark:bg-amber-950/15"
+                : node.change
+                  ? "border-l-2 border-amber-300/70 dark:border-amber-600/50"
+                  : "border-l-2 border-transparent";
 
         return (
           <li key={`${node.id}-${node.name}`}>
             <div
-              style={{ paddingLeft: `${depth * 14 + 8}px` }}
-              className={`flex items-center justify-between gap-2 rounded-md py-1 pr-2 text-xs ${rowTone}`}
+              className={`flex items-center justify-between gap-2 rounded-r-md py-1 pr-2 pl-2 text-xs ${rowTone}`}
             >
               <div className="flex min-w-0 items-center gap-1.5">
-                <Folder className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-                <span className="truncate text-zinc-800 dark:text-zinc-200">{node.name}</span>
+                {hasChildren ? (
+                  <FolderOpen className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
+                ) : (
+                  <Folder className="h-3.5 w-3.5 shrink-0 text-zinc-400 dark:text-zinc-500" />
+                )}
+                <span
+                  className={`truncate ${
+                    hasChildren
+                      ? "font-medium text-zinc-900 dark:text-zinc-100"
+                      : "text-zinc-700 dark:text-zinc-300"
+                  }`}
+                >
+                  {node.name}
+                </span>
                 {node.is_private && <Lock className="h-3 w-3 shrink-0 text-zinc-400" />}
                 {badge && (
-                  <span className={`shrink-0 rounded border px-1 py-0 text-[10px] ${badge.cls}`}>
+                  <span
+                    className={`inline-flex shrink-0 items-center whitespace-nowrap rounded border px-1.5 py-0 text-[10px] leading-4 ${badge.cls}`}
+                  >
                     {badge.label}
                   </span>
                 )}
               </div>
-              <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400">
-                {node.item_count}
+              <span
+                title={countTitle}
+                className={`shrink-0 whitespace-nowrap font-mono text-[11px] tabular-nums ${
+                  hasChildren
+                    ? "font-medium text-zinc-500 dark:text-zinc-400"
+                    : "text-zinc-400 dark:text-zinc-500"
+                }`}
+              >
+                {displayCount}
+                {hasChildren && directCount > 0 && directCount !== displayCount && (
+                  <span className="ml-1 text-[10px] font-normal text-zinc-400 dark:text-zinc-500">
+                    (直属 {directCount})
+                  </span>
+                )}
               </span>
             </div>
-            {node.children && node.children.length > 0 && (
+            {hasChildren && (
               <FolderDiffTreeList nodes={node.children} depth={depth + 1} />
             )}
           </li>
@@ -176,10 +218,10 @@ export function TagChangesTable({ changes }: { changes?: TagChangeDTO[] | null }
           <table className="w-full text-left text-xs">
             <thead>
               <tr className="border-b border-zinc-100 text-[11px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-                <th className="px-4 py-2 font-medium">操作</th>
-                <th className="px-4 py-2 font-medium">标签</th>
-                <th className="px-4 py-2 font-medium">说明 / 目标</th>
-                <th className="px-4 py-2 text-right font-medium">影响条目</th>
+                <th className="w-px whitespace-nowrap px-4 py-2 font-medium">操作</th>
+                <th className="whitespace-nowrap px-4 py-2 font-medium">标签</th>
+                <th className="whitespace-nowrap px-4 py-2 font-medium">说明 / 目标</th>
+                <th className="w-px whitespace-nowrap px-4 py-2 text-right font-medium">影响条目</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
@@ -190,17 +232,19 @@ export function TagChangesTable({ changes }: { changes?: TagChangeDTO[] | null }
                 };
                 return (
                   <tr key={`${tc.id}-${idx}`}>
-                    <td className="px-4 py-2.5">
-                      <span className={`rounded border px-1.5 py-0.5 text-[10px] ${badge.cls}`}>
+                    <td className="w-px whitespace-nowrap px-4 py-2.5 align-top">
+                      <span
+                        className={`inline-flex shrink-0 items-center whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium ${badge.cls}`}
+                      >
                         {badge.label}
                       </span>
                     </td>
-                    <td className="px-4 py-2.5">
+                    <td className="px-4 py-2.5 align-top">
                       <span className="font-mono text-zinc-900 dark:text-zinc-100">{tc.name}</span>
                     </td>
-                    <td className="px-4 py-2.5 text-zinc-600 dark:text-zinc-400">
+                    <td className="px-4 py-2.5 align-top text-zinc-600 dark:text-zinc-400">
                       {tc.action === "merged" && tc.into_name && (
-                        <span className="inline-flex items-center gap-1">
+                        <span className="inline-flex flex-wrap items-center gap-1">
                           合并至 <code className="font-mono text-zinc-900 dark:text-zinc-100">{tc.into_name}</code>
                           {tc.add_as_alias && <span className="text-[11px] text-zinc-400">（保留原名为别名）</span>}
                         </span>
@@ -215,7 +259,7 @@ export function TagChangesTable({ changes }: { changes?: TagChangeDTO[] | null }
                       )}
                       {tc.action !== "merged" && tc.action !== "promoted" && (!tc.details || tc.details.length === 0) && "—"}
                     </td>
-                    <td className="px-4 py-2.5 text-right font-mono tabular-nums text-zinc-600 dark:text-zinc-400">
+                    <td className="w-px whitespace-nowrap px-4 py-2.5 text-right align-top font-mono tabular-nums text-zinc-600 dark:text-zinc-400">
                       {tc.affected_items ?? "—"}
                     </td>
                   </tr>
@@ -254,7 +298,7 @@ export function ItemMoveGroups({ groups }: { groups?: ItemMoveGroupDTO[] | null 
                     {g.to_folder_path || "Inbox"}
                   </span>
                 </div>
-                <span className="font-mono text-xs font-semibold tabular-nums text-zinc-600 dark:text-zinc-300">
+                <span className="shrink-0 whitespace-nowrap font-mono text-xs font-semibold tabular-nums text-zinc-600 dark:text-zinc-300">
                   {g.count} 条
                 </span>
               </div>
@@ -266,7 +310,7 @@ export function ItemMoveGroups({ groups }: { groups?: ItemMoveGroupDTO[] | null 
                       className="flex items-center justify-between gap-2 text-xs text-zinc-600 dark:text-zinc-400"
                     >
                       <span className="truncate">{smp.title}</span>
-                      <span className="shrink-0 font-mono text-[10px] text-zinc-400">
+                      <span className="shrink-0 whitespace-nowrap font-mono text-[10px] text-zinc-400">
                         {platformLabel(smp.platform)} · {kindLabel(smp.kind)}
                       </span>
                     </li>
@@ -316,7 +360,7 @@ export function PlanDiffBody({
                   {(rs.added_tags ?? []).map((t) => (
                     <span
                       key={`+${t}`}
-                      className="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+                      className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
                     >
                       +{t}
                     </span>
@@ -324,7 +368,7 @@ export function PlanDiffBody({
                   {(rs.removed_tags ?? []).map((t) => (
                     <span
                       key={`-${t}`}
-                      className="rounded bg-red-50 px-1.5 py-0.5 text-red-700 line-through dark:bg-red-950/50 dark:text-red-300"
+                      className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-red-50 px-1.5 py-0.5 text-red-700 line-through dark:bg-red-950/50 dark:text-red-300"
                     >
                       -{t}
                     </span>

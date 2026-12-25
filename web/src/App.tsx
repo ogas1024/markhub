@@ -70,6 +70,8 @@ function AuthenticatedShell({
 
   const foldersQuery = useQuery({
     queryKey: ["folders"],
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       const { data, error } = await api.GET("/api/v1/folders");
       if (error || !data) throw error ?? new Error("failed to load folders");
@@ -79,6 +81,8 @@ function AuthenticatedShell({
 
   const tagsQuery = useQuery({
     queryKey: ["tags"],
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       const { data, error } = await api.GET("/api/v1/tags");
       if (error || !data) throw error ?? new Error("failed to load tags");
@@ -88,6 +92,8 @@ function AuthenticatedShell({
 
   const smartListsQuery = useQuery({
     queryKey: ["smartlists"],
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       const { data, error } = await api.GET("/api/v1/smartlists");
       if (error || !data) throw error ?? new Error("failed to load smartlists");
@@ -97,6 +103,8 @@ function AuthenticatedShell({
 
   const pendingPlansQuery = useQuery({
     queryKey: ["plans", "pending"],
+    staleTime: 15_000,
+    refetchOnWindowFocus: true,
     queryFn: async () => {
       const { data, error } = await api.GET("/api/v1/plans", {
         params: { query: { status: "pending", limit: 20 } },
@@ -201,6 +209,19 @@ function AuthenticatedShell({
     [smartListTree],
   );
   const tags = tagsQuery.data?.tags ?? [];
+  const pendingPlansList = pendingPlansQuery.data?.plans ?? [];
+  const activePendingInPage = pendingPlansList.filter(
+    (p) => p.status === "pending" && !p.is_stale,
+  ).length;
+  const stalePendingInPage = pendingPlansList.filter(
+    (p) => p.status === "pending" && p.is_stale,
+  ).length;
+  const totalPendingPlans = pendingPlansQuery.data?.total ?? pendingPlansList.length;
+  const activePendingPlansCount =
+    pendingPlansList.length > 0
+      ? Math.max(activePendingInPage, totalPendingPlans - stalePendingInPage)
+      : totalPendingPlans;
+  const stalePendingPlansCount = stalePendingInPage;
 
   const handleDeleteFolder = (folder: FolderDTO) => {
     if (window.confirm(`确认删除文件夹「${folder.name}」？其下条目将移回收件箱 (Inbox)。`)) {
@@ -255,7 +276,8 @@ function AuthenticatedShell({
       structureVersion={foldersQuery.data?.structure_version ?? 0}
       inboxCount={foldersQuery.data?.inbox_count ?? 0}
       trashCount={foldersQuery.data?.trash_count ?? 0}
-      pendingPlansCount={pendingPlansQuery.data?.total ?? 0}
+      pendingPlansCount={activePendingPlansCount}
+      stalePendingPlansCount={stalePendingPlansCount}
       folderTree={folderTree}
       smartListTree={smartListTree}
       tags={tags}
