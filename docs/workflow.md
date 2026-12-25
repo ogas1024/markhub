@@ -34,7 +34,8 @@ flowchart LR
 | 某条问题看着特别难受，想插队优先修 | 在 `feedback` 或开工时顺口提 | 「这个很影响体验，优先修 / 置顶」 | `feedback` / `iterate` | 给 Issue 挂 `pinned` 标签，排期自动置顶 |
 | 先看一眼当前积压了啥、下一批打算做什么 | 新开会话 | 「看看积压」 / 「下一步打算做什么」 | [`iterate`](../.agents/skills/iterate/SKILL.md) | **不改代码**，只输出排优队列与建议批次 |
 | 额度合适，正式启动一轮持续改进 | **建议新开会话**（省上下文额度） | 「开工」 / 「迭代」 / 「修一批」（可附「这次只做轻量的」） | [`iterate`](../.agents/skills/iterate/SKILL.md) | 自动选批 → PR → CI 合并 → 按规则打 Tag |
-| 额度充裕且快重置，想一次并行跑 2 批 | 新开 1 个或 2 个会话 | 开 2 个窗口各敲 `/iterate`，或单窗口说「并行迭代 2 批」 | [`iterate`](../.agents/skills/iterate/SKILL.md) | `in-progress` 防重 + 独立 `git worktree` 隔离，优先挑低相关批次 |
+| 额度充裕且快重置，想单窗口并行跑 2 批（默认 2，可指定 `/parallel 3`） | **新开 1 个会话** | 直接发 `/parallel`（或 `/parallel 3`） | [`parallel`](../.agents/skills/parallel/SKILL.md) | 主 Agent 统筹拆批 + 隔离分支 Subagent 并行开 PR → 串行合并 + **统一只打 1 次 Tag** |
+| 额度充裕，想手开 2 个独立窗口各跑一批 | 新开 2 个会话 | 两个窗口各发 `/iterate` | [`iterate`](../.agents/skills/iterate/SKILL.md) | `in-progress` 防重 + `.worktrees/` 隔离，各自合并发版 |
 | 推进跨多会话的大重构 / 新里程碑 | **新开会话** | 「按计划继续」 / 「做 `<切片ID>`」 | [`run-plan`](../.agents/skills/run-plan/SKILL.md) | 仅当 [docs/plan.md](./plan.md) 有活跃切片时执行 |
 | 某次破坏性改动已按提示改完 VPS `.env`，通知发版 | 当前或新会话 | 「VPS 准备好了，打 Tag 发布吧」 | `iterate` | 在 `main` 打正式 Tag 触发 GHCR 更新 |
 
@@ -78,18 +79,19 @@ flowchart LR
    - 跑 `mise run gen`（契约有变时）与 `mise run check`；
    - 开 PR（自动关联 `Closes #N`）→ 盯全量 CI + CodeQL 绿灯 → Squash Merge → 同步清理本地 `main`。
 
-### 并行迭代（额度充裕时可选，推荐并发上限 = 2）
+### 并行迭代（额度充裕时可选，推荐默认并发 = 2）
 
 平时单会话跑 `/iterate` 零额外心智负担；额度充裕、临近重置时，支持两种并行形态：
 
-- **模式 A（手开 2 个独立 `/iterate` 窗口）**：
-  - 每个会话开干前都会给选中的 Issue 贴上 **`in-progress`** 标签并留 2 行认领评论（含分支名与**非约束性的预计改动参考**），同时在 `.worktrees/<分支短名>/` 独立工作树里改代码，主目录始终干净停在 `main`；
-  - 第二个窗口会自动跳过 `in-progress` 与已有 Open PR 关联的 Issue，且**优先挑相关性低、不改写同一核心组件/同一张表的批次**；
-  - 后合并的 PR 若遇到 `origin/main` 已前进，会自动 `rebase origin/main`、重跑 `mise run gen`（绝不手解生成文件冲突）与 `mise run check` 后再合，并实时按最新 Tag 递增发版。
-- **模式 B（单窗口说「并行迭代 2 批」）**：
-  - 由单个主会话一次性挑出 2 个相关性弱的批次并认领，派发隔离工作区并行执行，再依次合并 PR、最后**统一只打 1 次 Tag**。
+- **模式 A（推荐，单窗口 `/parallel` 总控 + 隔离 Subagent）**：
+  - 平时零常驻上下文消耗（`disable-model-invocation: true`，仅在你手动输入 `/parallel` 时激活，默认并行 `2` 批，也可指定 `/parallel 3`）；
+  - **严格切分总控与施工权**：主 Agent 一次性扫 Issue 挑出相关性低的批次（若独立主线不足 `N` 条会自动限流并说明）→ 统一贴 `in-progress` 锁单并设置语义化中文标题（直接带 Issue 编号与主题，如 `#48,#50 侧栏与平台 + #49 改用户名`）→ 派发带独立分支工作区（`Workspace: "branch"`）的 Subagent 各自实现、过 `mise run check`、开 PR 并等 CI 绿灯；
+  - Subagent 不碰合并与发版；总控按顺序逐个 squash-merge（若后一个 PR 需 rebase，直接 `send_message` 唤醒还保留上下文的对应 Subagent 原地 rebase + 重跑 `mise run gen/check`），最后统一摘标、清理全部临时分支工作区、**只打 1 次 Tag**（VPS 只更新一次）。
+- **模式 B（手开 2 个独立 `/iterate` 窗口）**：
+  - 每个会话各自贴 `in-progress` + 留 2 行非约束性认领评论，并在 `.worktrees/<分支短名>/` 独立工作树里干活，主目录始终干净停在 `main`；
+  - 第二个窗口自动避开已认领与高重叠任务，后合并的 PR 自动 `rebase` + 重跑 `mise run gen` 自解冲突并动态递增 Tag。
 - **怎么看哪些已被认领**：在 GitHub Issues 列表直接看黄色 **`in-progress`** 标签，或在任意会话问「看看积压」（按 进行中 / 建议下一批 / 其余待办 三栏展示）。
-- **收尾清理保证**：每次合并或中止都会自动摘掉 `in-progress`、删除 `.worktrees/<slug>` 目录并清理已合并的本地/远程分支，不留垃圾目录或僵尸分支。
+- **收尾清理保证**：每次合并或中止都会自动摘掉 `in-progress`、销毁临时 Subagent 分支工作区 / `.worktrees/<slug>` 目录并清理已合并的本地/远程分支，不留残留。
 
 ### 步骤三：自动发版判定（零多余版本状态）
 
@@ -183,4 +185,4 @@ docker compose up -d markhub
 
 - **2026-12-24（初始基线）**：确立 `feedback`（讨论建单不动代码）+ `iterate`（自主排优装箱交付）+ `run-plan`（多切片大计划）三套 Skill；放弃 `-rc` 预发布通道，改用「需手动动 VPS 的破坏性更新暂缓打 Tag」；补齐启动迁移前 `VACUUM INTO` 自动冷备与 `deploy/update.sh` 失败自回滚。
 - **2026-12-24（首轮实战调优）**：在 `AGENTS.md` 固化“面向用户的讨论与汇报始终使用简体中文”（即便以纯英文 `/iterate` 开场）；将 `iterate` / `run-plan` / `feedback` 的 Antigravity 会话自动中文重命名提升为独立必做步骤并写入 `Done when`（遇沙盒拦截本地端口时自动提权单次重试 `UpdateConversation`），彻底避免侧边栏出现无意义的 `Iterate Request` 标题。
-- **2026-12-25（并行迭代能力）**：新增 `in-progress` 认领锁标签与 `.worktrees/` 隔离工作树规程（补齐 `.gitignore`/`.dockerignore`/`.golangci.yml` 排除项），同时支持多窗口 `/iterate` 与单窗口「并行迭代 2 批」；明确 Issue 与认领评论中的预计涉及文件仅为**非约束性参考**，不限制修复模型的全局设计视野；后合并 PR 自动 `rebase` + 重跑 `mise run gen` 自解冲突，任务结束强制清理 worktree、无用分支与 `in-progress` 标签。
+- **2026-12-25（并行迭代能力）**：新增 `in-progress` 认领锁标签与 `.worktrees/` 隔离工作树规程（补齐 `.gitignore`/`.dockerignore`/`.golangci.yml` 排除项），并独立拆出纯手动触发的 `/parallel` Skill（`disable-model-invocation: true`，默认 2 批，主 Agent 总控拆批/合入/统一打 1 次 Tag + 隔离分支 Subagent 专注内环开发，会话标题直接以 Issue 编号与中文语义命名）；明确预计涉及文件仅为非约束性参考，任务结束强制清理临时工作区、无用分支与 `in-progress` 标签。
