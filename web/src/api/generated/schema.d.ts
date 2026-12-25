@@ -673,6 +673,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/items/{id}/thumbnail": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Upload raw image bytes (PNG/JPEG/GIF/WebP/BMP/ICO) to replace an Item's local WebP thumbnail */
+        put: operations["uploadItemThumbnail"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/items/{id}/thumbnail/refresh": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Enqueue a background thumbnail fetch/probe job for an Item (no-op when thumbnail exists unless force=true) */
+        post: operations["refreshItemThumbnail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/plans": {
         parameters: {
             query?: never;
@@ -2527,6 +2561,29 @@ export interface components {
             scopes?: {
                 [key: string]: string;
             };
+        };
+        RefreshItemThumbnailBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/RefreshItemThumbnailBody.json
+             */
+            readonly $schema?: string;
+            /** @description Force re-fetching and overwriting an existing local thumbnail. Defaults to false (no-op when a thumbnail already exists). */
+            force?: boolean;
+        };
+        RefreshItemThumbnailOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/RefreshItemThumbnailOutputBody.json
+             */
+            readonly $schema?: string;
+            item_id: string;
+            job_id?: string;
+            /** @enum {string} */
+            status: "queued" | "already_present";
+            thumbnail_path?: string;
         };
         RestoreReportDTO: {
             /**
@@ -4696,6 +4753,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ItemDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    uploadItemThumbnail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    refreshItemThumbnail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RefreshItemThumbnailBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RefreshItemThumbnailOutputBody"];
                 };
             };
             /** @description Error */

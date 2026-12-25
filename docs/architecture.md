@@ -95,7 +95,7 @@ markhub/
 │   │   ├── raindrop/               # Raindrop API & 导出文件解析
 │   │   ├── github/                 # GitHub GraphQL Stars + Lists + 16KB 截断 README
 │   │   ├── bilibili/               # B 站统一 JSON 导入解析（兼容 BiliShelf / 本地脚本 / M2 扩展推送）
-│   │   ├── thumbnail/              # 封面拉取 + WebP 转码落盘（./data/thumbnails/）
+│   │   ├── thumbnail/              # 封面拉取 + 轻量 HTML <head> OG/图标探测 + WebP/ICO 解码与 WebP 转码落盘（./data/thumbnails/）
 │   │   ├── webdav/                 # 标准 WebDAV 上传/列举/超期删除（兼容 Nextcloud / NAS / 坚果云等）
 │   │   └── llm/                    # (M2) OpenAI 兼容主+备回退客户端
 │   ├── worker/                     # 进程内轻量调度器：SQLite 任务队列消费 + 定时 WebDAV 备份
@@ -588,7 +588,7 @@ REST 路由由 **Chi + Huma v2** 自动生成 `openapi/openapi.json`（OpenAPI 3
 | | `GET / PATCH / DELETE /items/{id}` | 详情、编辑（标题/`note`/文件夹/标签）、软删进回收站 |
 | | `POST /items/{id}/restore`、`DELETE /items/{id}/purge` | 从回收站还原；彻底清除并写入 Tombstone（仅 Web Session） |
 | | `POST /items/check-url`、`GET /items/canonical-keys` | URL 规范化与判重预检；M2 扩展本地哈希同步 |
-| | `GET /thumbnails/{item_id}` | 鉴权返回本地 WebP 封面（带 `ETag`） |
+| | `GET /thumbnails/{item_id}`、`POST /items/{id}/thumbnail/refresh`、`PUT /items/{id}/thumbnail` | 鉴权返回本地 WebP 封面（带 `ETag`，前端带 `?v=updated_at` 破缓存）；按需异步拉取/轻量探测网页 `<head>`（`og:image`→`twitter:image`→`apple-touch-icon`→高分 `<link rel="icon">`→`/favicon.ico`，默认 `force=false` 已有封面不覆盖以守护 D21）；直传原始图片字节转码替换（Web Session 与读写 Token 均可用，区分 `meta.thumbnail_kind=cover\|icon`） |
 | **文件夹** | `GET /folders`、`POST /folders`、`PATCH /folders/{id}`、`DELETE /folders/{id}`、`POST /folders/{id}/merge` | 树查询（含计数）、CRUD 与合并 |
 | **标签与别名** | `GET /tags`、`POST /tags`、`PATCH /tags/{id}`、`DELETE /tags/{id}`、`POST /tags/{id}/merge` | `GET /tags?q=...` 返回 `matched_by`（`name\|alias`）与 `matched_aliases`；`PATCH` 支持改名（`keep_old_name_as_alias`）、全量/增量（`add_aliases`/`remove_aliases`）别名编辑、原子 `promote_alias`、大小写就地调整与 `409` 冲突提示；支持合并与 SmartList ID 级联 |
 | **Agent 重构** | `GET / PUT /guide` | 读写个人整理规则 Markdown |

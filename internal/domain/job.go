@@ -71,14 +71,50 @@ type Job struct {
 // FetchThumbnailPayload is the JSON payload for JobKindFetchThumbnail jobs.
 type FetchThumbnailPayload struct {
 	ItemID    string `json:"item_id"`
-	SourceURL string `json:"source_url"`
+	SourceURL string `json:"source_url,omitempty"`
+	PageURL   string `json:"page_url,omitempty"`
 	Platform  string `json:"platform,omitempty"`
+	Force     bool   `json:"force,omitempty"`
 }
 
 // AIEnrichPayload is the JSON payload for JobKindAIEnrich jobs.
 type AIEnrichPayload struct {
 	ItemID string `json:"item_id"`
 	Force  bool   `json:"force,omitempty"`
+}
+
+// ThumbnailKind distinguishes full cover imagery from small square site icons/favicons.
+type ThumbnailKind string
+
+const (
+	ThumbnailKindCover ThumbnailKind = "cover"
+	ThumbnailKindIcon  ThumbnailKind = "icon"
+)
+
+// StoredThumbnail describes a locally persisted WebP thumbnail and its presentation metadata.
+type StoredThumbnail struct {
+	RelPath   string
+	Width     int
+	Height    int
+	Kind      ThumbnailKind
+	Source    string
+	SourceURL string
+}
+
+// ThumbnailRefreshStatus reports the outcome of a thumbnail refresh request.
+type ThumbnailRefreshStatus string
+
+const (
+	ThumbnailRefreshStatusQueued         ThumbnailRefreshStatus = "queued"
+	ThumbnailRefreshStatusAlreadyPresent ThumbnailRefreshStatus = "already_present"
+)
+
+// RefreshThumbnailResult summarizes POST /api/v1/items/{id}/thumbnail/refresh.
+type RefreshThumbnailResult struct {
+	ItemID        string
+	Status        ThumbnailRefreshStatus
+	JobID         string
+	ThumbnailPath string
 }
 
 // ThumbnailData holds a locally cached WebP thumbnail and HTTP cache validators.

@@ -31,6 +31,7 @@ interface RecordedCall {
   method: string;
   url: string;
   body?: unknown;
+  keepalive?: boolean;
 }
 
 function createMockFetch(overrides?: Record<string, (req: RecordedCall) => Response>) {
@@ -110,7 +111,8 @@ function createMockFetch(overrides?: Record<string, (req: RecordedCall) => Respo
     const urlObj = new URL(rawUrl, "http://localhost");
     const pathname = urlObj.pathname;
     const key = `${method} ${pathname}`;
-    const call: RecordedCall = { method, url: `${pathname}${urlObj.search}`, body: parsedBody };
+    const keepalive = init?.keepalive ?? (input instanceof Request ? input.keepalive : undefined);
+    const call: RecordedCall = { method, url: `${pathname}${urlObj.search}`, body: parsedBody, keepalive };
     calls.push(call);
 
     if (overrides?.[key]) {
@@ -2187,5 +2189,169 @@ describe("MarkHub Web UI (S5b)", () => {
     const mergeBadge = screen.getByText("合并");
     expect(mergeBadge.className).toContain("whitespace-nowrap");
     expect(mergeBadge.className).toContain("inline-flex");
+  });
+
+  it("handles click-out thumbnail auto-backfill, manual force refresh, cache-busted URLs, and icon framing (#63)", async () => {
+    const itemsFixture = [
+      {
+        id: "itm_01JCOVER",
+        url: "https://www.bilibili.com/video/BV1xx411c7mD",
+        canonical_key: "bilibili:video:BV1xx411c7mD",
+        platform: "bilibili",
+        kind: "video",
+        title: "封面视频条目",
+        original_title: "封面视频条目",
+        note: "",
+        thumbnail_path: "aa/itm_01JCOVER.webp",
+        meta: { thumbnail_kind: "cover", thumbnail_width: 640, thumbnail_height: 360 },
+        capture_channel: "web",
+        created_at: "2026-12-20T08:00:00Z",
+        updated_at: "2026-12-20T08:00:00Z",
+        tags: [],
+      },
+      {
+        id: "itm_01JICON",
+        url: "https://docs.example.com/guide",
+        canonical_key: "url:https://docs.example.com/guide",
+        platform: "web",
+        kind: "link",
+        title: "文档站点图标条目",
+        original_title: "文档站点图标条目",
+        note: "",
+        thumbnail_path: "bb/itm_01JICON.webp",
+        meta: { thumbnail_kind: "icon", thumbnail_width: 64, thumbnail_height: 64 },
+        capture_channel: "web",
+        created_at: "2026-12-21T08:00:00Z",
+        updated_at: "2026-12-21T09:30:00Z",
+        tags: [],
+      },
+      {
+        id: "itm_01JBLANK",
+        url: "https://blog.example.com/no-thumb",
+        canonical_key: "url:https://blog.example.com/no-thumb",
+        platform: "web",
+        kind: "link",
+        title: "无缩略图网页条目",
+        original_title: "无缩略图网页条目",
+        note: "",
+        meta: {},
+        capture_channel: "web",
+        created_at: "2026-12-22T08:00:00Z",
+        updated_at: "2026-12-22T08:00:00Z",
+        tags: [],
+      },
+    ];
+
+    const { calls } = createMockFetch({
+      "GET /api/v1/items": () =>
+        jsonResponse({
+          items: itemsFixture,
+          total: itemsFixture.length,
+          limit: 50,
+          offset: 0,
+        }),
+      "POST /api/v1/items/itm_01JBLANK/thumbnail/refresh": () =>
+        jsonResponse({
+          item_id: "itm_01JBLANK",
+          status: "queued",
+          job_id: "job_backfill_1",
+        }),
+      "POST /api/v1/items/itm_01JCOVER/thumbnail/refresh": () =>
+        jsonResponse({
+          item_id: "itm_01JCOVER",
+          status: "queued",
+          job_id: "job_force_1",
+        }),
+    });
+
+    renderApp("/");
+    expect(await screen.findByText("封面视频条目")).toBeInTheDocument();
+    expect(screen.getByText("文档站点图标条目")).toBeInTheDocument();
+    expect(screen.getByText("无缩略图网页条目")).toBeInTheDocument();
+
+    // 1. Verify cache-busted ?v= query param + object-cover vs object-contain framing in List view.
+    const listImgs = Array.from(document.querySelectorAll("img"));
+    const coverImg = listImgs.find((img) =>
+      img.getAttribute("src")?.includes("/api/v1/thumbnails/itm_01JCOVER"),
+    );
+    const iconImg = listImgs.find((img) =>
+      img.getAttribute("src")?.includes("/api/v1/thumbnails/itm_01JICON"),
+    );
+    expect(coverImg?.getAttribute("src")).toBe(
+      "/api/v1/thumbnails/itm_01JCOVER?v=2026-12-20T08%3A00%3A00Z",
+    );
+    expect(coverImg?.className).toContain("object-cover");
+    expect(iconImg?.getAttribute("src")).toBe(
+      "/api/v1/thumbnails/itm_01JICON?v=2026-12-21T09%3A30%3A00Z",
+    );
+    expect(iconImg?.className).toContain("object-contain");
+
+    // 2. Verify Card view also renders icon thumbnail centered with object-contain instead of stretching.
+    fireEvent.click(screen.getByRole("button", { name: /视频卡片/ }));
+    const cardIconImg = Array.from(document.querySelectorAll("img")).find((img) =>
+      img.getAttribute("src")?.includes("/api/v1/thumbnails/itm_01JICON"),
+    );
+    expect(cardIconImg?.className).toContain("object-contain");
+
+    // Switch back to List view and click outbound links:
+    fireEvent.click(screen.getByRole("button", { name: /列表/ }));
+    const outboundLinks = screen.getAllByRole("link", { name: "打开原始链接" });
+    expect(outboundLinks).toHaveLength(3);
+
+    // 3a. Clicking outbound link for item WITH thumbnail_path does NOT trigger refresh.
+    fireEvent.click(outboundLinks[0]);
+    expect(
+      calls.filter((c) => c.url.includes("/thumbnail/refresh")),
+    ).toHaveLength(0);
+
+    // 3b. Clicking outbound link for item WITHOUT thumbnail_path fires keepalive POST force=false.
+    fireEvent.click(outboundLinks[2]);
+    await waitFor(() => {
+      const backfillCalls = calls.filter(
+        (c) =>
+          c.method === "POST" &&
+          c.url === "/api/v1/items/itm_01JBLANK/thumbnail/refresh",
+      );
+      expect(backfillCalls).toHaveLength(1);
+      expect(backfillCalls[0].keepalive).toBe(true);
+      expect(backfillCalls[0].body).toEqual({ force: false });
+    });
+
+    // 4. Open Detail Drawer for blank item, verify 「访问」 link triggers backfill too.
+    fireEvent.click(screen.getByText("无缩略图网页条目"));
+    const drawer = await screen.findByLabelText("条目详情");
+    fireEvent.click(within(drawer).getByRole("link", { name: /访问/ }));
+    await waitFor(() => {
+      const backfillCalls = calls.filter(
+        (c) =>
+          c.method === "POST" &&
+          c.url === "/api/v1/items/itm_01JBLANK/thumbnail/refresh",
+      );
+      expect(backfillCalls).toHaveLength(2);
+      expect(backfillCalls[1].keepalive).toBe(true);
+      expect(backfillCalls[1].body).toEqual({ force: false });
+    });
+
+    // 5. Open Detail Drawer for cover item and click manual 「刷新缩略图」 -> POST force: true.
+    fireEvent.click(screen.getByText("封面视频条目"));
+    const coverDrawer = await screen.findByLabelText("条目详情");
+    const drawerImg = coverDrawer.querySelector("img");
+    expect(drawerImg?.getAttribute("src")).toBe(
+      "/api/v1/thumbnails/itm_01JCOVER?v=2026-12-20T08%3A00%3A00Z",
+    );
+
+    fireEvent.click(within(coverDrawer).getByRole("button", { name: /刷新缩略图/ }));
+    await waitFor(() => {
+      const forceCalls = calls.filter(
+        (c) =>
+          c.method === "POST" &&
+          c.url === "/api/v1/items/itm_01JCOVER/thumbnail/refresh",
+      );
+      expect(forceCalls).toHaveLength(1);
+      expect(forceCalls[0].body).toEqual({ force: true });
+    });
+    expect(
+      await within(coverDrawer).findByText(/已加入缩略图刷新队列/),
+    ).toBeInTheDocument();
   });
 });

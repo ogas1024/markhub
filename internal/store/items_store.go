@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -174,6 +175,67 @@ func (s *Store) UpdateItemThumbnailPath(ctx context.Context, itemID, thumbnailPa
 		return domain.ErrNotFound
 	}
 	return nil
+}
+
+// UpdateItemThumbnail atomically updates thumbnail_path, merges thumbnail presentation metadata
+// into meta_json while preserving all existing keys, and bumps updated_at.
+func (s *Store) UpdateItemThumbnail(ctx context.Context, itemID string, stored domain.StoredThumbnail, updatedAt time.Time) error {
+	return s.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+		row, err := q.GetItemByID(ctx, itemID)
+		if err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return domain.ErrNotFound
+			}
+			return fmt.Errorf("get item before thumbnail update: %w", err)
+		}
+		metaJSON, err := mergeThumbnailMetaJSON(row.MetaJson, stored)
+		if err != nil {
+			return fmt.Errorf("merge thumbnail meta: %w", err)
+		}
+		n, err := q.UpdateItemThumbnailAndMeta(ctx, sqlcgen.UpdateItemThumbnailAndMetaParams{
+			ThumbnailPath: stored.RelPath,
+			MetaJson:      metaJSON,
+			UpdatedAt:     formatTime(updatedAt),
+			ID:            itemID,
+		})
+		if err != nil {
+			return fmt.Errorf("update item thumbnail: %w", err)
+		}
+		if n == 0 {
+			return domain.ErrNotFound
+		}
+		return nil
+	})
+}
+
+func mergeThumbnailMetaJSON(existingMetaJSON string, stored domain.StoredThumbnail) (string, error) {
+	meta := map[string]any{}
+	trimmed := strings.TrimSpace(existingMetaJSON)
+	if trimmed != "" && trimmed != "{}" {
+		_ = json.Unmarshal([]byte(trimmed), &meta)
+		if meta == nil {
+			meta = map[string]any{}
+		}
+	}
+	kind := stored.Kind
+	if kind == "" {
+		kind = domain.ThumbnailKindCover
+	}
+	meta["thumbnail_kind"] = string(kind)
+	if stored.Width > 0 {
+		meta["thumbnail_width"] = stored.Width
+	}
+	if stored.Height > 0 {
+		meta["thumbnail_height"] = stored.Height
+	}
+	if stored.Source != "" {
+		meta["thumbnail_source"] = stored.Source
+	}
+	out, err := json.Marshal(meta)
+	if err != nil {
+		return "", err
+	}
+	return string(out), nil
 }
 
 // UpdateItemAIEnrichment atomically updates ai_summary, keywords, and content_hash on an Item

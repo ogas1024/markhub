@@ -13,9 +13,11 @@ import (
 	"net/netip"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/deepteams/webp"
 	"github.com/ogas1024/markhub/internal/adapter/crypto"
 	"github.com/ogas1024/markhub/internal/adapter/proxyhttp"
 	"github.com/ogas1024/markhub/internal/adapter/thumbnail"
@@ -278,5 +280,310 @@ func TestS2bSearchMatchesAndAuthenticatedThumbnailEndpoint(t *testing.T) {
 	}
 	if _, err := thumbSvc.Read(ctx, thumbPath); err == nil {
 		t.Fatalf("expected cached thumbnail %q to be deleted after purge", thumbPath)
+	}
+}
+
+func TestThumbnailRefreshProbeAndUploadHTTPEndpoints(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	st, err := store.Open(ctx, filepath.Join(tmpDir, "thumb_refresh_http.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	// Generate WebP OG cover, 32x32 PNG icon, and 800x450 PNG upload payload.
+	makePNG := func(w, h int, c color.NRGBA) []byte {
+		img := image.NewNRGBA(image.Rect(0, 0, w, h))
+		for y := range h {
+			for x := range w {
+				img.SetNRGBA(x, y, c)
+			}
+		}
+		var b bytes.Buffer
+		if err := png.Encode(&b, img); err != nil {
+			t.Fatalf("encode png: %v", err)
+		}
+		return b.Bytes()
+	}
+	makeWebP := func(w, h int, c color.NRGBA) []byte {
+		img := image.NewNRGBA(image.Rect(0, 0, w, h))
+		for y := range h {
+			for x := range w {
+				img.SetNRGBA(x, y, c)
+			}
+		}
+		var b bytes.Buffer
+		if err := webp.Encode(&b, img, webp.DefaultOptions()); err != nil {
+			t.Fatalf("encode webp: %v", err)
+		}
+		return b.Bytes()
+	}
+
+	ogWebP := makeWebP(960, 540, color.NRGBA{R: 30, G: 150, B: 220, A: 255})
+	iconPNG := makePNG(48, 48, color.NRGBA{R: 220, G: 80, B: 60, A: 255})
+	uploadCoverPNG := makePNG(800, 450, color.NRGBA{R: 20, G: 180, B: 100, A: 255})
+
+	var mode atomic.Int32 // 0 = serves og:image webp, 1 = serves only apple-touch-icon png
+	originSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/post":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			if mode.Load() == 0 {
+				_, _ = w.Write([]byte(`<html><head><meta property="og:image" content="/og-cover.webp"></head></html>`))
+			} else {
+				_, _ = w.Write([]byte(`<html><head><link rel="apple-touch-icon" sizes="48x48" href="/icon.png"></head></html>`))
+			}
+		case "/og-cover.webp":
+			w.Header().Set("Content-Type", "image/webp")
+			_, _ = w.Write(ogWebP)
+		case "/icon.png":
+			w.Header().Set("Content-Type", "image/png")
+			_, _ = w.Write(iconPNG)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer originSrv.Close()
+
+	outboundHTTP := proxyhttp.New(proxyhttp.Options{
+		LookupIP: func(_ context.Context, _ string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("93.184.216.34")}, nil
+		},
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, originSrv.Listener.Addr().String())
+		},
+	})
+	defer outboundHTTP.CloseIdleConnections()
+
+	thumbSvc, err := thumbnail.New(thumbnail.Options{
+		Dir:  filepath.Join(tmpDir, "thumbnails"),
+		HTTP: outboundHTTP,
+	})
+	if err != nil {
+		t.Fatalf("thumbnail.New: %v", err)
+	}
+
+	jobWorker := worker.New(st, worker.Options{
+		Concurrency:  1,
+		PollInterval: 15 * time.Millisecond,
+	})
+
+	keyHex, _ := crypto.GenerateKeyHex()
+	key, _ := crypto.ParseKey(keyHex)
+	box, _ := crypto.NewSecretBox(key)
+	auth := core.NewAuth(st, box, core.AuthOptions{})
+	if _, err := auth.EnsureInitialAdmin(ctx, "ogas", "super-secret-password"); err != nil {
+		t.Fatalf("EnsureInitialAdmin: %v", err)
+	}
+	lib := core.NewLibrary(st, core.LibraryOptions{
+		Thumbnails: thumbSvc,
+		Jobs:       jobWorker,
+	})
+	jobWorker.Register(domain.JobKindFetchThumbnail, func(jobCtx context.Context, job domain.Job) (string, error) {
+		var payload domain.FetchThumbnailPayload
+		if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
+			return "", worker.Permanent(err)
+		}
+		return lib.ProcessThumbnailJob(jobCtx, payload)
+	})
+	if err := jobWorker.Start(ctx); err != nil {
+		t.Fatalf("jobWorker.Start: %v", err)
+	}
+	t.Cleanup(func() {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = jobWorker.Stop(shutCtx)
+	})
+
+	srv := httpapi.NewServer(auth, lib, httpapi.Config{SecureCookie: true})
+	h := srv.Handler()
+
+	loginRec := doJSON(t, h, http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "ogas",
+		"password": "super-secret-password",
+	}, nil, nil)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login failed: %d", loginRec.Code)
+	}
+	cookies := loginRec.Result().Cookies()
+
+	mintToken := func(name, scope string) map[string]string {
+		rec := doJSON(t, h, http.MethodPost, "/api/v1/tokens", map[string]string{"name": name, "scope": scope}, nil, cookies)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("mint %s token: %d", scope, rec.Code)
+		}
+		var out struct {
+			RawToken string `json:"raw_token"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return map[string]string{"Authorization": "Bearer " + out.RawToken}
+	}
+	roHeader := mintToken("ro", "read_only")
+	rwHeader := mintToken("rw", "read_write")
+
+	// Create ordinary web bookmark WITHOUT thumbnail_source_url.
+	createRec := doJSON(t, h, http.MethodPost, "/api/v1/items", map[string]any{
+		"url":   "http://blog.example.com/post",
+		"title": "Ordinary Web Bookmark",
+		"meta":  map[string]any{"description": "preserved description"},
+	}, nil, cookies)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("POST /items: %d %s", createRec.Code, createRec.Body.String())
+	}
+	var created struct {
+		Item struct {
+			ID            string `json:"id"`
+			ThumbnailPath string `json:"thumbnail_path"`
+			UpdatedAt     string `json:"updated_at"`
+		} `json:"item"`
+	}
+	_ = json.Unmarshal(createRec.Body.Bytes(), &created)
+	itemID := created.Item.ID
+	if created.Item.ThumbnailPath != "" {
+		t.Fatalf("expected empty thumbnail_path initially, got %q", created.Item.ThumbnailPath)
+	}
+
+	// 1. Auth checks on refresh & upload endpoints.
+	if rec := doJSON(t, h, http.MethodPost, "/api/v1/items/"+itemID+"/thumbnail/refresh", nil, nil, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anon refresh: got %d, want 401", rec.Code)
+	}
+	if rec := doJSON(t, h, http.MethodPost, "/api/v1/items/"+itemID+"/thumbnail/refresh", map[string]any{}, roHeader, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("RO refresh: got %d, want 403", rec.Code)
+	}
+
+	// 2. Refresh with empty body queues probe job and fetches remote WebP og:image!
+	emptyRefreshReq := httptest.NewRequest(http.MethodPost, "/api/v1/items/"+itemID+"/thumbnail/refresh", nil)
+	for _, c := range cookies {
+		emptyRefreshReq.AddCookie(c)
+	}
+	refRec := httptest.NewRecorder()
+	h.ServeHTTP(refRec, emptyRefreshReq)
+	if refRec.Code != http.StatusOK {
+		t.Fatalf("POST /thumbnail/refresh (empty body): got %d body=%s", refRec.Code, refRec.Body.String())
+	}
+	var refBody struct {
+		Status string `json:"status"`
+		JobID  string `json:"job_id"`
+	}
+	_ = json.Unmarshal(refRec.Body.Bytes(), &refBody)
+	if refBody.Status != "queued" || refBody.JobID == "" {
+		t.Fatalf("expected queued status with job_id, got %s", refRec.Body.String())
+	}
+
+	type itemState struct {
+		ThumbnailPath string         `json:"thumbnail_path"`
+		UpdatedAt     string         `json:"updated_at"`
+		Meta          map[string]any `json:"meta"`
+	}
+	waitForItem := func(cond func(itemState) bool) itemState {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			rec := doJSON(t, h, http.MethodGet, "/api/v1/items/"+itemID, nil, roHeader, nil)
+			var st itemState
+			_ = json.Unmarshal(rec.Body.Bytes(), &st)
+			if cond(st) {
+				return st
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for item state condition")
+		return itemState{}
+	}
+
+	afterProbe := waitForItem(func(s itemState) bool { return s.ThumbnailPath != "" })
+	if afterProbe.Meta["thumbnail_kind"] != "cover" || afterProbe.Meta["thumbnail_source"] != "og:image" || afterProbe.Meta["description"] != "preserved description" {
+		t.Fatalf("unexpected meta after og:image probe: %+v", afterProbe.Meta)
+	}
+	thumb1 := doJSON(t, h, http.MethodGet, "/api/v1/thumbnails/"+itemID, nil, roHeader, nil)
+	if thumb1.Code != http.StatusOK || thumb1.Header().Get("Content-Type") != "image/webp" {
+		t.Fatalf("GET /thumbnails after probe: %d %q", thumb1.Code, thumb1.Header().Get("Content-Type"))
+	}
+	etag1 := thumb1.Header().Get("ETag")
+
+	// 3. Subsequent refresh with force=false returns already_present no-op and preserves existing cover.
+	mode.Store(1) // origin now only serves small icon
+	noopRec := doJSON(t, h, http.MethodPost, "/api/v1/items/"+itemID+"/thumbnail/refresh", map[string]any{"force": false}, rwHeader, nil)
+	if noopRec.Code != http.StatusOK {
+		t.Fatalf("force=false refresh: got %d %s", noopRec.Code, noopRec.Body.String())
+	}
+	var noopBody struct {
+		Status string `json:"status"`
+	}
+	_ = json.Unmarshal(noopRec.Body.Bytes(), &noopBody)
+	if noopBody.Status != "already_present" {
+		t.Fatalf("expected already_present, got %s", noopRec.Body.String())
+	}
+
+	// 4. Refresh with force=true overwrites existing cover with the new icon & bumps updated_at + ETag.
+	forceRec := doJSON(t, h, http.MethodPost, "/api/v1/items/"+itemID+"/thumbnail/refresh", map[string]any{"force": true}, nil, cookies)
+	if forceRec.Code != http.StatusOK {
+		t.Fatalf("force=true refresh: got %d %s", forceRec.Code, forceRec.Body.String())
+	}
+	afterForce := waitForItem(func(s itemState) bool {
+		return s.Meta["thumbnail_kind"] == "icon" && s.UpdatedAt != afterProbe.UpdatedAt
+	})
+	if afterForce.Meta["thumbnail_source"] != "apple-touch-icon" || afterForce.Meta["description"] != "preserved description" {
+		t.Fatalf("unexpected meta after force refresh: %+v", afterForce.Meta)
+	}
+	thumb2 := doJSON(t, h, http.MethodGet, "/api/v1/thumbnails/"+itemID, nil, roHeader, nil)
+	if thumb2.Code != http.StatusOK || thumb2.Header().Get("ETag") == etag1 {
+		t.Fatalf("expected refreshed WebP with new ETag, got code=%d etag=%q vs %q", thumb2.Code, thumb2.Header().Get("ETag"), etag1)
+	}
+
+	// 5. PUT /api/v1/items/{id}/thumbnail: auth, validation, and both Web Session & RW Bearer Token uploads.
+	doRawPut := func(path string, body []byte, contentType string, headers map[string]string, cks []*http.Cookie) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPut, path, bytes.NewReader(body))
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		for _, c := range cks {
+			req.AddCookie(c)
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+
+	if rec := doRawPut("/api/v1/items/"+itemID+"/thumbnail", uploadCoverPNG, "image/png", nil, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anon PUT thumbnail: got %d, want 401", rec.Code)
+	}
+	if rec := doRawPut("/api/v1/items/"+itemID+"/thumbnail", uploadCoverPNG, "image/png", roHeader, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("RO PUT thumbnail: got %d, want 403", rec.Code)
+	}
+	if rec := doRawPut("/api/v1/items/"+itemID+"/thumbnail", []byte("corrupt-bytes"), "application/octet-stream", rwHeader, nil); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("corrupt PUT thumbnail: got %d, want 422 body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := doRawPut("/api/v1/items/"+itemID+"/thumbnail", make([]byte, (10<<20)+1), "application/octet-stream", rwHeader, nil); rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("oversized PUT thumbnail: got %d, want 413", rec.Code)
+	}
+
+	// Upload cover via RW Bearer Token (simulating Zen Extension #64)
+	upTokenRec := doRawPut("/api/v1/items/"+itemID+"/thumbnail", uploadCoverPNG, "image/png", rwHeader, nil)
+	if upTokenRec.Code != http.StatusOK {
+		t.Fatalf("RW token PUT thumbnail: got %d body=%s", upTokenRec.Code, upTokenRec.Body.String())
+	}
+	var upTokenItem itemState
+	_ = json.Unmarshal(upTokenRec.Body.Bytes(), &upTokenItem)
+	if upTokenItem.ThumbnailPath == "" || upTokenItem.Meta["thumbnail_kind"] != "cover" || upTokenItem.Meta["thumbnail_source"] != "upload" || upTokenItem.Meta["description"] != "preserved description" {
+		t.Fatalf("unexpected item after RW token upload: %+v", upTokenItem)
+	}
+
+	// Upload icon via Web Session Cookie
+	upSessRec := doRawPut("/api/v1/items/"+itemID+"/thumbnail", iconPNG, "image/png", nil, cookies)
+	if upSessRec.Code != http.StatusOK {
+		t.Fatalf("session PUT thumbnail: got %d body=%s", upSessRec.Code, upSessRec.Body.String())
+	}
+	var upSessItem itemState
+	_ = json.Unmarshal(upSessRec.Body.Bytes(), &upSessItem)
+	if upSessItem.Meta["thumbnail_kind"] != "icon" || upSessItem.Meta["thumbnail_source"] != "upload" {
+		t.Fatalf("unexpected item after session icon upload: %+v", upSessItem)
 	}
 }
