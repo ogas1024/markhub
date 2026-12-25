@@ -21,6 +21,11 @@ WHERE id = ?;
 INSERT INTO admin_users (id, username, password_hash, totp_secret_enc, totp_enabled, created_at, updated_at)
 VALUES (?, ?, ?, NULL, 0, ?, ?);
 
+-- name: UpdateAdminUsername :exec
+UPDATE admin_users
+SET username = ?, updated_at = ?
+WHERE id = ?;
+
 -- name: UpdateAdminPassword :exec
 UPDATE admin_users
 SET password_hash = ?, updated_at = ?

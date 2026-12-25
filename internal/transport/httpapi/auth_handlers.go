@@ -61,6 +61,13 @@ type MeOutput struct {
 	Body MeBody
 }
 
+type ChangeUsernameInput struct {
+	Body struct {
+		CurrentPassword string `json:"current_password" minLength:"1" maxLength:"256"`
+		NewUsername     string `json:"new_username" minLength:"1" maxLength:"64"`
+	}
+}
+
 type ChangePasswordInput struct {
 	Body struct {
 		CurrentPassword string `json:"current_password" minLength:"1" maxLength:"256"`
@@ -189,6 +196,29 @@ func (s *Server) registerAuthRoutes() {
 		Middlewares: huma.Middlewares{s.requireAuthMiddleware},
 	}, func(ctx context.Context, _ *struct{}) (*MeOutput, error) {
 		id, err := s.auth.GetMe(ctx, principalFromCtx(ctx))
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return &MeOutput{
+			Body: MeBody{
+				Actor:       id.Actor,
+				AuthMethod:  string(id.AuthMethod),
+				Scope:       id.Scope,
+				TOTPEnabled: id.TOTPEnabled,
+			},
+		}, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "authChangeUsername",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/auth/username",
+		Summary:     "Change admin username (Web session only)",
+		Tags:        []string{"Auth"},
+		Security:    sessionOnly,
+		Middlewares: huma.Middlewares{s.requireWebSessionMiddleware},
+	}, func(ctx context.Context, in *ChangeUsernameInput) (*MeOutput, error) {
+		id, err := s.auth.ChangeUsername(ctx, principalFromCtx(ctx), in.Body.CurrentPassword, in.Body.NewUsername)
 		if err != nil {
 			return nil, mapError(err)
 		}

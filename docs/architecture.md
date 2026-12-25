@@ -52,7 +52,7 @@ flowchart LR
 1. **单二进制多角色**：同一个 `markhub` Go 二进制支持：
    - `markhub serve`（VPS 容器入口）：启动 Web UI、REST API `/api/v1/*`、远程 Streamable HTTP MCP `/mcp` 及进程内 `worker`。
    - `markhub <subcommand>` & `markhub mcp --stdio`（本机运行）：通过 `MARKHUB_URL` + `MARKHUB_TOKEN` 分别调用 VPS 的 REST `/api/v1/*` 与透传桥接远程 Streamable HTTP `/mcp`，所有业务逻辑与 MCP 工具定义单一真源驻留在 VPS `internal/core`，本机任何只支持 stdio MCP 或终端命令的外部 Agent 均可零漂移操控远程库。
-   - `markhub admin reset-password` / `markhub admin reclassify`（容器内运维命令）：直连本地 SQLite 执行运维任务。
+   - `markhub admin update-account` / `markhub admin reset-password` / `markhub admin reclassify` / `markhub admin reindex`（容器内运维命令）：直连本地 SQLite 执行运维任务（如更新管理员用户名/密码、全量重分类与检索重建）。
 2. **端口与反代**：Docker Compose 仅绑定 `127.0.0.1:8080:8080`，由你现有的 Caddy 反代至 `markhub.example.com:443`（不内置第二个 Caddy）。
 
 ---
@@ -576,14 +576,14 @@ REST 路由由 **Chi + Huma v2** 自动生成 `openapi/openapi.json`（OpenAPI 3
 | `GET /healthz`、`POST /api/v1/auth/login` | ✅ | ✅ | ✅ | ✅（登录限流） |
 | 只读查询 / 导出 Digest & YAML / 缩略图 | ✅ | ✅ | ✅ | ❌ 401 |
 | 增量读写 / 提交与应用 Plan / 回滚快照 / 导入 | ✅ | ❌ 403 | ✅ | ❌ 401 |
-| **高危管理**：改密、2FA、管理 Token、**彻底清除条目（Purge）**、空库恢复 JSON、改系统配置 | ✅ | ❌ 403 | ❌ 403 | ❌ 401 |
+| **高危管理**：改用户名/改密、2FA、管理 Token、**彻底清除条目（Purge）**、空库恢复 JSON、改系统配置 | ✅ | ❌ 403 | ❌ 403 | ❌ 401 |
 
 ### 6.2 REST 端点清单（`/api/v1`）
 
 | 分组 | 方法与路径 | 说明 |
 |---|---|---|
 | **鉴权与安全** | `POST /auth/login`、`POST /auth/logout`、`GET /auth/me` | 密码（+可选 TOTP）登录与会话管理 |
-| | `POST /auth/password`、`POST /auth/totp/setup`、`POST /auth/totp/verify`、`DELETE /auth/totp` | 改密与 TOTP 2FA 开关 |
+| | `POST /auth/username`、`POST /auth/password`、`POST /auth/totp/setup`、`POST /auth/totp/verify`、`DELETE /auth/totp` | 修改管理员用户名、改密与 TOTP 2FA 开关（仅 Web Session） |
 | | `GET /tokens`、`POST /tokens`、`DELETE /tokens/{id}` | 签发（仅返回一次明文）与吊销 API Token |
 | **条目与检索** | `GET /items` | 组合筛选（`folder_id` / `inbox` / `trash` / `tag_id` / `platform` / `kind` / `q`）+ 分页 + 命中字段高亮 |
 | | `POST /items`、`POST /ingest` | 新增条目（命中精确去重返回 `200` + `duplicate: true` 与已有条目）；`POST /ingest` 为未来 Stash 契约 |

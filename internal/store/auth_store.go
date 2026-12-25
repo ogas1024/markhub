@@ -58,6 +58,14 @@ func (s *Store) CreateAdminUser(ctx context.Context, user domain.AdminUser) erro
 	})
 }
 
+func (s *Store) UpdateAdminUsername(ctx context.Context, userID, username string, updatedAt time.Time) error {
+	return s.writeQ.UpdateAdminUsername(ctx, sqlcgen.UpdateAdminUsernameParams{
+		ID:        userID,
+		Username:  username,
+		UpdatedAt: formatTime(updatedAt),
+	})
+}
+
 func (s *Store) UpdateAdminPassword(ctx context.Context, userID, passwordHash string, updatedAt time.Time) error {
 	return s.writeQ.UpdateAdminPassword(ctx, sqlcgen.UpdateAdminPasswordParams{
 		ID:           userID,

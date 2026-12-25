@@ -20,6 +20,7 @@ import {
   Sparkles,
   Trash2,
   Upload,
+  UserRound,
 } from "lucide-react";
 import { api, downloadAuthenticatedFile, extractErrorDetail } from "../../api/client";
 import { MarkdownView } from "../../components/MarkdownView";
@@ -67,6 +68,11 @@ function SecuritySection({
   const [disableCode, setDisableCode] = useState("");
   const [showDisableTOTP, setShowDisableTOTP] = useState(false);
   const [totpFeedback, setTotpFeedback] = useState("");
+
+  const [newUsername, setNewUsername] = useState("");
+  const [usernameCurPass, setUsernameCurPass] = useState("");
+  const [usernameError, setUsernameError] = useState("");
+  const [usernameSuccess, setUsernameSuccess] = useState("");
 
   const [curPass, setCurPass] = useState("");
   const [newPass, setNewPass] = useState("");
@@ -156,6 +162,62 @@ function SecuritySection({
     onError: (err) => setTotpFeedback(extractErrorDetail(err, "密码或验证码不正确")),
   });
 
+  const changeUsername = useMutation({
+    mutationFn: async (trimmedUsername: string) => {
+      const { data, error } = await api.POST("/api/v1/auth/username", {
+        body: { current_password: usernameCurPass, new_username: trimmedUsername },
+      });
+      if (error || !data) throw error ?? new Error("修改用户名失败");
+      return data;
+    },
+    onSuccess: (updated) => {
+      setNewUsername("");
+      setUsernameCurPass("");
+      setUsernameError("");
+      setUsernameSuccess(`用户名已更新为 ${updated.actor}，下次登录请使用新用户名。`);
+      qc.setQueryData(["me"], updated);
+      void qc.invalidateQueries({ queryKey: ["me"] });
+    },
+    onError: (err) => {
+      setUsernameSuccess("");
+      const detail = extractErrorDetail(err, "修改用户名失败");
+      setUsernameError(detail === "unauthorized" ? "当前密码不正确" : detail);
+    },
+  });
+
+  const handleUsernameSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const trimmed = newUsername.trim();
+    if (!trimmed) {
+      setUsernameSuccess("");
+      setUsernameError("请输入新用户名");
+      return;
+    }
+    if (/\s/.test(trimmed)) {
+      setUsernameSuccess("");
+      setUsernameError("用户名不能包含空格或换行");
+      return;
+    }
+    if (trimmed.length > 64) {
+      setUsernameSuccess("");
+      setUsernameError("用户名长度不能超过 64 个字符");
+      return;
+    }
+    if (trimmed === me.actor) {
+      setUsernameSuccess("");
+      setUsernameError("新用户名与当前用户名相同");
+      return;
+    }
+    if (!usernameCurPass) {
+      setUsernameSuccess("");
+      setUsernameError("请输入当前密码以确认修改");
+      return;
+    }
+    setUsernameError("");
+    setUsernameSuccess("");
+    changeUsername.mutate(trimmed);
+  };
+
   const changePassword = useMutation({
     mutationFn: async () => {
       const { error } = await api.POST("/api/v1/auth/password", {
@@ -170,7 +232,10 @@ function SecuritySection({
       setPassError("");
       onPasswordChanged();
     },
-    onError: (err) => setPassError(extractErrorDetail(err, "修改密码失败")),
+    onError: (err) => {
+      const detail = extractErrorDetail(err, "修改密码失败");
+      setPassError(detail === "unauthorized" ? "当前密码不正确" : detail);
+    },
   });
 
   const handlePasswordSubmit = (e: FormEvent) => {
@@ -196,6 +261,163 @@ function SecuritySection({
 
   return (
     <div className="space-y-5">
+      <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-zinc-100 pb-4 dark:border-zinc-800">
+          <div className="flex items-start gap-2.5">
+            <UserRound className="mt-0.5 h-4 w-4 shrink-0 text-zinc-500" />
+            <div>
+              <h2 className="text-sm font-medium">管理员账号</h2>
+              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                环境变量 <code className="font-mono">MARKHUB_INIT_USER</code> /{" "}
+                <code className="font-mono">MARKHUB_INIT_PASS</code>{" "}
+                仅在首次空库启动时生效；后续请在此处或通过{" "}
+                <code className="font-mono">markhub admin update-account</code> 修改。
+              </p>
+            </div>
+          </div>
+          <div className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 py-1 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-300">
+            <span className="text-zinc-400 dark:text-zinc-500">当前用户名</span>
+            <code
+              data-testid="current-admin-username"
+              className="font-mono font-medium text-zinc-900 dark:text-zinc-100"
+            >
+              {me.actor}
+            </code>
+          </div>
+        </div>
+
+        <div className="mt-4 grid gap-6 md:grid-cols-2">
+          <form onSubmit={handleUsernameSubmit} className="space-y-3" noValidate>
+            <h3 className="text-xs font-medium text-zinc-700 dark:text-zinc-300">修改用户名</h3>
+            <div>
+              <label htmlFor="admin-new-username" className="mb-1 block text-[11px] text-zinc-500">
+                新用户名
+              </label>
+              <input
+                id="admin-new-username"
+                type="text"
+                required
+                maxLength={64}
+                autoComplete="username"
+                placeholder={me.actor}
+                value={newUsername}
+                onChange={(e) => setNewUsername(e.target.value)}
+                className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="admin-username-password"
+                className="mb-1 block text-[11px] text-zinc-500"
+              >
+                当前密码（修改用户名确认）
+              </label>
+              <input
+                id="admin-username-password"
+                type="password"
+                required
+                autoComplete="current-password"
+                placeholder="输入当前密码以确认"
+                value={usernameCurPass}
+                onChange={(e) => setUsernameCurPass(e.target.value)}
+                className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+              />
+            </div>
+            {usernameError && (
+              <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                {usernameError}
+              </p>
+            )}
+            {usernameSuccess && (
+              <p className="text-xs text-emerald-600 dark:text-emerald-400">{usernameSuccess}</p>
+            )}
+            <div>
+              <button
+                type="submit"
+                disabled={changeUsername.isPending}
+                className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+              >
+                {changeUsername.isPending ? "更新中…" : "更新用户名"}
+              </button>
+            </div>
+          </form>
+
+          <form
+            onSubmit={handlePasswordSubmit}
+            className="space-y-3 border-t border-zinc-100 pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-6 dark:border-zinc-800"
+          >
+            <h3 className="text-xs font-medium text-zinc-700 dark:text-zinc-300">修改密码</h3>
+            <div>
+              <label
+                htmlFor="admin-current-password"
+                className="mb-1 block text-[11px] text-zinc-500"
+              >
+                当前密码
+              </label>
+              <input
+                id="admin-current-password"
+                type="password"
+                required
+                autoComplete="current-password"
+                placeholder="当前密码"
+                value={curPass}
+                onChange={(e) => setCurPass(e.target.value)}
+                className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+              />
+            </div>
+            <div>
+              <label htmlFor="admin-new-password" className="mb-1 block text-[11px] text-zinc-500">
+                新密码（至少 8 位）
+              </label>
+              <input
+                id="admin-new-password"
+                type="password"
+                required
+                minLength={8}
+                autoComplete="new-password"
+                placeholder="新密码（至少 8 位）"
+                value={newPass}
+                onChange={(e) => setNewPass(e.target.value)}
+                className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+              />
+            </div>
+            <div>
+              <label
+                htmlFor="admin-confirm-password"
+                className="mb-1 block text-[11px] text-zinc-500"
+              >
+                确认新密码
+              </label>
+              <input
+                id="admin-confirm-password"
+                type="password"
+                required
+                minLength={8}
+                autoComplete="new-password"
+                placeholder="确认新密码"
+                value={confirmPass}
+                onChange={(e) => setConfirmPass(e.target.value)}
+                className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
+              />
+            </div>
+            {passError && (
+              <p role="alert" className="text-xs text-red-600 dark:text-red-400">
+                {passError}
+              </p>
+            )}
+            <div>
+              <button
+                type="submit"
+                disabled={changePassword.isPending}
+                className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
+              >
+                {changePassword.isPending ? "更新中…" : "更新密码并重新登录"}
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+
       <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -299,55 +521,6 @@ function SecuritySection({
         )}
 
         {totpFeedback && <p className="mt-3 text-xs text-zinc-500">{totpFeedback}</p>}
-      </section>
-
-      <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
-        <h2 className="mb-3 text-sm font-medium">修改管理员密码</h2>
-        <form onSubmit={handlePasswordSubmit} className="grid max-w-md gap-3">
-          <input
-            type="password"
-            required
-            autoComplete="current-password"
-            placeholder="当前密码"
-            value={curPass}
-            onChange={(e) => setCurPass(e.target.value)}
-            className="rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
-          />
-          <input
-            type="password"
-            required
-            minLength={8}
-            autoComplete="new-password"
-            placeholder="新密码（至少 8 位）"
-            value={newPass}
-            onChange={(e) => setNewPass(e.target.value)}
-            className="rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
-          />
-          <input
-            type="password"
-            required
-            minLength={8}
-            autoComplete="new-password"
-            placeholder="确认新密码"
-            value={confirmPass}
-            onChange={(e) => setConfirmPass(e.target.value)}
-            className="rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
-          />
-          {passError && (
-            <p role="alert" className="text-xs text-red-600 dark:text-red-400">
-              {passError}
-            </p>
-          )}
-          <div>
-            <button
-              type="submit"
-              disabled={changePassword.isPending}
-              className="rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900"
-            >
-              {changePassword.isPending ? "更新中…" : "更新密码并重新登录"}
-            </button>
-          </div>
-        </form>
       </section>
 
       <section className="rounded-xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900">
