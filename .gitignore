@@ -10,12 +10,15 @@ Thumbs.db
 .env.*
 !.env.example
 
-# Runtime data & SQLite databases
+# Local data & SQLite databases
 data/
 *.db
 *.db-shm
 *.db-wal
 *.sqlite*
+
+# Isolated agent git worktrees
+.worktrees/
 
 # Go build outputs
 bin/
