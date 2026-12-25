@@ -1059,14 +1059,16 @@ describe("MarkHub Web UI (S5b)", () => {
     expect(screen.getByText("命中：README")).toBeInTheDocument();
     expect(screen.getByText("OpenWrt").tagName.toLowerCase()).toBe("mark");
 
-    // Switch to Video Card view
-    fireEvent.click(screen.getByRole("button", { name: /视频卡片/ }));
+    // Switch to Card view
+    fireEvent.click(screen.getByRole("button", { name: "卡片" }));
     expect(screen.getByText("10:05")).toBeInTheDocument();
+    expect(screen.getByText("bilibili.com/video/BV1xx411c7mD")).toBeInTheDocument();
 
-    // Switch to Repo Table view
-    fireEvent.click(screen.getByRole("button", { name: /仓库表格/ }));
+    // Switch to Table view
+    fireEvent.click(screen.getByRole("button", { name: "表格" }));
     expect(screen.getByText("Archived")).toBeInTheDocument();
-    expect(screen.getByText("1.3k")).toBeInTheDocument();
+    expect(screen.getByText("github.com/example/openwrt-tool")).toBeInTheDocument();
+    expect(screen.queryByText("Stars")).not.toBeInTheDocument();
 
     // Open Draft Tags view and copy Agent cleanup prompt
     fireEvent.click(screen.getByRole("button", { name: /草稿标签/ }));
@@ -2528,7 +2530,7 @@ describe("MarkHub Web UI (S5b)", () => {
     expect(iconImg?.className).toContain("object-contain");
 
     // 2. Verify Card view also renders icon thumbnail centered with object-contain instead of stretching.
-    fireEvent.click(screen.getByRole("button", { name: /视频卡片/ }));
+    fireEvent.click(screen.getByRole("button", { name: "卡片" }));
     const cardIconImg = Array.from(document.querySelectorAll("img")).find((img) =>
       img.getAttribute("src")?.includes("/api/v1/thumbnails/itm_01JICON"),
     );
@@ -2658,20 +2660,22 @@ describe("MarkHub Web UI (S5b)", () => {
     expect(screen.getByLabelText("按类型筛选")).toBeInTheDocument();
     expect(screen.getByLabelText("排序方式")).toBeInTheDocument();
 
-    // 2. List, Card, and Table views display real domains instead of hardcoded platform labels ("网页", "B 站").
-    expect(screen.getByText("docs.rs")).toBeInTheDocument();
-    expect(screen.getByText("bilibili.com")).toBeInTheDocument();
+    // 2. List, Card, and Table views display clean URLs instead of hardcoded platform labels ("网页", "B 站").
+    expect(screen.getByText("docs.rs/tokio/latest/tokio")).toBeInTheDocument();
+    expect(screen.getByText("bilibili.com/video/BV1xx411c7mD")).toBeInTheDocument();
     expect(screen.queryByText(/网页 · 链接/)).not.toBeInTheDocument();
     expect(screen.queryByText(/B 站 · 视频/)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /视频卡片/ }));
-    expect(screen.getByText("docs.rs")).toBeInTheDocument();
-    expect(screen.getByText("bilibili.com")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "卡片" }));
+    expect(screen.getByText("docs.rs/tokio/latest/tokio")).toBeInTheDocument();
+    expect(screen.getByText("bilibili.com/video/BV1xx411c7mD")).toBeInTheDocument();
     expect(screen.queryByText("B 站")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /仓库表格/ }));
-    expect(screen.getByText("docs.rs · 链接")).toBeInTheDocument();
-    expect(screen.getByText("bilibili.com · 视频")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "表格" }));
+    expect(screen.getByText("docs.rs/tokio/latest/tokio")).toBeInTheDocument();
+    expect(screen.getByText("bilibili.com/video/BV1xx411c7mD")).toBeInTheDocument();
+    expect(screen.queryByText("语言 / 类型")).not.toBeInTheDocument();
+    expect(screen.queryByText("Stars")).not.toBeInTheDocument();
 
     // 3. ItemDetailDrawer header shows real domain + kind instead of "网页".
     fireEvent.click(screen.getByText("Tokio Rust Docs"));
