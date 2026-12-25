@@ -541,3 +541,106 @@ func TestImporter_RaindropPreserveFoldersAndBilibiliUnifiedJSON(t *testing.T) {
 		t.Fatalf("expected 1 bilibili account, total=%d err=%v", accounts.Total, err)
 	}
 }
+
+func TestImporter_BatchStructureVersionBump(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	rw := domain.Principal{Method: domain.AuthMethodToken, TokenScope: domain.ScopeReadWrite}
+
+	st, lib, imp, _ := newTestImporterEnv(t, nil, nil)
+
+	v0, err := st.GetStructureVersion(ctx)
+	if err != nil {
+		t.Fatalf("GetStructureVersion initial: %v", err)
+	}
+
+	// 1. Batch import creating multiple nested folders (5) and draft tags (8) bumps structure_version AT MOST ONCE (+1, not +13).
+	batchEntries := []domain.ImportEntry{
+		{
+			URL:        "https://example.com/a",
+			Title:      "Item A",
+			FolderPath: []string{"Tech", "Networking", "OpenWrt"},
+			TagNames:   []string{"router", "linux", "gateway", "vpn"},
+		},
+		{
+			URL:        "https://example.com/b",
+			Title:      "Item B",
+			FolderPath: []string{"Tech", "AI"},
+			TagNames:   []string{"llm", "agents", "go", "sqlite"},
+		},
+		{
+			URL:        "https://example.com/c",
+			Title:      "Item C",
+			FolderPath: []string{"Reading"},
+			TagNames:   []string{"router", "llm"}, // already created in same batch
+		},
+	}
+
+	r1, err := imp.ImportEntries(ctx, domain.ImportSourceRaindrop, batchEntries, domain.ImportOptions{
+		PreserveFolders: true,
+		SkipThumbnails:  true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("ImportEntries batch 1: %v", err)
+	}
+	if r1.Created != 3 || r1.FoldersCreated != 5 || r1.DraftTagsCreated != 8 {
+		t.Fatalf("unexpected batch 1 counts: %+v", r1)
+	}
+	v1, err := st.GetStructureVersion(ctx)
+	if err != nil {
+		t.Fatalf("GetStructureVersion after batch 1: %v", err)
+	}
+	if v1 != v0+1 {
+		t.Fatalf("expected single structure_version bump (%d -> %d) for 5 folders + 8 tags, got %d", v0, v0+1, v1)
+	}
+
+	// 2. Re-importing identical entries creates 0 folders/tags -> 0 bumps!
+	r2, err := imp.ImportEntries(ctx, domain.ImportSourceRaindrop, batchEntries, domain.ImportOptions{
+		PreserveFolders: true,
+		SkipThumbnails:  true,
+	}, nil)
+	if err != nil {
+		t.Fatalf("ImportEntries batch 2: %v", err)
+	}
+	if r2.FoldersCreated != 0 || r2.DraftTagsCreated != 0 {
+		t.Fatalf("expected 0 folders/tags created on re-import, got %+v", r2)
+	}
+	v2, err := st.GetStructureVersion(ctx)
+	if err != nil {
+		t.Fatalf("GetStructureVersion after batch 2: %v", err)
+	}
+	if v2 != v1 {
+		t.Fatalf("expected 0 structure_version bumps on idempotent re-import, got %d -> %d", v1, v2)
+	}
+
+	// 3. Importing new items into Inbox with no new folders/tags -> 0 bumps!
+	r3, err := imp.ImportEntries(ctx, domain.ImportSourceRaindrop, []domain.ImportEntry{
+		{URL: "https://example.com/d", Title: "Inbox Only Item"},
+	}, domain.ImportOptions{SkipThumbnails: true}, nil)
+	if err != nil || r3.Created != 1 || r3.FoldersCreated != 0 || r3.DraftTagsCreated != 0 {
+		t.Fatalf("ImportEntries inbox-only: r=%+v err=%v", r3, err)
+	}
+	v3, err := st.GetStructureVersion(ctx)
+	if err != nil {
+		t.Fatalf("GetStructureVersion after batch 3: %v", err)
+	}
+	if v3 != v2 {
+		t.Fatalf("expected 0 structure_version bumps when no folders/tags created, got %d -> %d", v2, v3)
+	}
+
+	// 4. Normal non-import CreateFolder and CreateTag calls still bump structure_version as before.
+	if _, err := lib.CreateFolder(ctx, rw, core.CreateFolderInput{Name: "ManualDir"}); err != nil {
+		t.Fatalf("CreateFolder manual: %v", err)
+	}
+	v4, _ := st.GetStructureVersion(ctx)
+	if v4 != v3+1 {
+		t.Fatalf("manual CreateFolder must still bump structure_version: got %d -> %d", v3, v4)
+	}
+	if _, err := lib.CreateTag(ctx, rw, core.CreateTagInput{Name: "manual-tag", Status: domain.TagStatusFormal}); err != nil {
+		t.Fatalf("CreateTag manual: %v", err)
+	}
+	v5, _ := st.GetStructureVersion(ctx)
+	if v5 != v4+1 {
+		t.Fatalf("manual CreateTag must still bump structure_version: got %d -> %d", v4, v5)
+	}
+}

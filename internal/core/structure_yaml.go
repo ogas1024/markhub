@@ -330,12 +330,21 @@ type compiledStructurePlan struct {
 	Diff          domain.PlanDiff
 }
 
+type compilePlanOptions struct {
+	GenerateRealIDs    bool
+	ReconcileMidFlight bool
+	BaselineItemIDs    *[]string
+	PlanCreatedAt      time.Time
+	Now                time.Time
+}
+
 func compileStructurePlan(
 	live domain.StructureState,
 	doc yamlStructureDoc,
-	generateRealIDs bool,
-	now time.Time,
+	opts compilePlanOptions,
 ) (compiledStructurePlan, error) {
+	generateRealIDs := opts.GenerateRealIDs
+	now := opts.Now
 	if doc.SchemaVersion != domain.StructureSchemaVersion {
 		return compiledStructurePlan{}, fmt.Errorf(
 			"%w: unsupported schema_version %d (expected %d)",
@@ -710,13 +719,66 @@ func compileStructurePlan(
 	for _, it := range live.ActiveItems {
 		activeByID[it.ID] = it
 	}
-	for itemID, patch := range doc.Items {
-		if _, ok := activeByID[itemID]; !ok {
-			return compiledStructurePlan{}, fmt.Errorf("%w: item %q does not exist or is in trash", domain.ErrInvalidInput, itemID)
-		}
+	allByID := make(map[string]domain.ItemAssignmentRow, len(live.AllItems))
+	for _, row := range live.AllItems {
+		allByID[row.ID] = row
+	}
+
+	warnings := make([]domain.PlanWarning, 0)
+	docItemIDs := make([]string, 0, len(doc.Items))
+	for itemID := range doc.Items {
+		docItemIDs = append(docItemIDs, itemID)
+	}
+	slices.Sort(docItemIDs)
+	for _, itemID := range docItemIDs {
+		patch := doc.Items[itemID]
 		if patch.Tags.Set && (len(patch.AddTags) > 0 || len(patch.RemoveTags) > 0) {
 			return compiledStructurePlan{}, fmt.Errorf("%w: item %s cannot combine 'tags' with 'add_tags' or 'remove_tags'", domain.ErrInvalidInput, itemID)
 		}
+		if _, ok := activeByID[itemID]; !ok {
+			if !opts.ReconcileMidFlight {
+				return compiledStructurePlan{}, fmt.Errorf("%w: item %q does not exist or is in trash", domain.ErrInvalidInput, itemID)
+			}
+			if row, existed := allByID[itemID]; existed && row.IsTrashed {
+				warnings = append(warnings, domain.PlanWarning{
+					Code:      domain.PlanWarningItemTrashedSkipped,
+					Message:   fmt.Sprintf("Item %q (%s) was moved to Trash after plan creation and was skipped", row.Title, itemID),
+					ItemID:    itemID,
+					ItemTitle: row.Title,
+				})
+			} else {
+				warnings = append(warnings, domain.PlanWarning{
+					Code:    domain.PlanWarningItemMissingSkipped,
+					Message: fmt.Sprintf("Item %s was deleted after plan creation and was skipped", itemID),
+					ItemID:  itemID,
+				})
+			}
+		}
+	}
+
+	var baselineSet map[string]struct{}
+	if opts.BaselineItemIDs != nil {
+		baselineSet = make(map[string]struct{}, len(*opts.BaselineItemIDs))
+		for _, id := range *opts.BaselineItemIDs {
+			baselineSet[id] = struct{}{}
+		}
+	}
+	isPostPlanItem := func(it domain.StructureItemSummary) bool {
+		if baselineSet != nil {
+			_, existedAtPropose := baselineSet[it.ID]
+			return !existedAtPropose
+		}
+		if !opts.PlanCreatedAt.IsZero() {
+			return it.CreatedAt.After(opts.PlanCreatedAt)
+		}
+		return false
+	}
+
+	liveFolderDisplayName := func(fid string) string {
+		if f, ok := liveFoldersByID[fid]; ok && strings.TrimSpace(f.Name) != "" {
+			return f.Name
+		}
+		return fid
 	}
 
 	resolveTargetTag := func(ref string) (string, bool) {
@@ -745,6 +807,7 @@ func compileStructurePlan(
 		beforeItemTags[it.ID] = curTags
 
 		patch, listed := doc.Items[it.ID]
+		postPlan := opts.ReconcileMidFlight && isPostPlanItem(it)
 
 		// Target folder resolution.
 		var targetFolder *string
@@ -758,7 +821,34 @@ func compileStructurePlan(
 				targetFolder = &cid
 			}
 		} else if itemMode == "full" {
-			targetFolder = nil
+			if postPlan && it.FolderID != nil {
+				if _, survives := targetFolderByID[*it.FolderID]; survives {
+					// Preserve newly added/restored post-plan items in their surviving folder under item_mode: full.
+					targetFolder = cloneStringPtr(it.FolderID)
+					folderName := liveFolderDisplayName(*it.FolderID)
+					warnings = append(warnings, domain.PlanWarning{
+						Code:       domain.PlanWarningPostPlanItemPreserved,
+						Message:    fmt.Sprintf("Post-plan item %q (%s) in surviving folder %q was preserved (not reset to Inbox under item_mode: full)", it.Title, it.ID, folderName),
+						ItemID:     it.ID,
+						ItemTitle:  it.Title,
+						FolderID:   *it.FolderID,
+						FolderName: folderName,
+					})
+				} else {
+					targetFolder = nil
+					folderName := liveFolderDisplayName(*it.FolderID)
+					warnings = append(warnings, domain.PlanWarning{
+						Code:       domain.PlanWarningItemMovedToInboxDeletedDir,
+						Message:    fmt.Sprintf("Item %q (%s) was in deleted folder %q; moved to Inbox", it.Title, it.ID, folderName),
+						ItemID:     it.ID,
+						ItemTitle:  it.Title,
+						FolderID:   *it.FolderID,
+						FolderName: folderName,
+					})
+				}
+			} else {
+				targetFolder = nil
+			}
 		} else {
 			targetFolder = cloneStringPtr(it.FolderID)
 		}
@@ -766,7 +856,21 @@ func compileStructurePlan(
 		// Intercept deletion of non-empty folders if active items would be left orphaned.
 		if targetFolder != nil {
 			if _, survives := targetFolderByID[*targetFolder]; !survives {
-				orphanedByDeletedFolder[*targetFolder]++
+				if opts.ReconcileMidFlight {
+					deletedFID := *targetFolder
+					targetFolder = nil
+					folderName := liveFolderDisplayName(deletedFID)
+					warnings = append(warnings, domain.PlanWarning{
+						Code:       domain.PlanWarningItemMovedToInboxDeletedDir,
+						Message:    fmt.Sprintf("Item %q (%s) was in deleted folder %q; moved to Inbox", it.Title, it.ID, folderName),
+						ItemID:     it.ID,
+						ItemTitle:  it.Title,
+						FolderID:   deletedFID,
+						FolderName: folderName,
+					})
+				} else {
+					orphanedByDeletedFolder[*targetFolder]++
+				}
 			}
 		}
 		afterItemFolder[it.ID] = targetFolder
@@ -927,6 +1031,9 @@ func compileStructurePlan(
 		beforeItemTags,
 		afterItemTags,
 	)
+	if len(warnings) > 0 {
+		diff.Warnings = warnings
+	}
 
 	return compiledStructurePlan{
 		Intent:        strings.TrimSpace(doc.Intent),

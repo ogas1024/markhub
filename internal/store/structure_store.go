@@ -127,6 +127,10 @@ func loadStructureStateWithQ(ctx context.Context, q *sqlcgen.Queries) (domain.St
 	}
 	activeItems := make([]domain.StructureItemSummary, 0, len(activeRows))
 	for _, ar := range activeRows {
+		createdAt, err := parseTime(ar.CreatedAt)
+		if err != nil {
+			return domain.StructureState{}, err
+		}
 		activeItems = append(activeItems, domain.StructureItemSummary{
 			ID:        ar.ID,
 			URL:       ar.Url,
@@ -136,6 +140,7 @@ func loadStructureStateWithQ(ctx context.Context, q *sqlcgen.Queries) (domain.St
 			FolderID:  nullStringPtr(ar.FolderID),
 			AISummary: ar.AiSummary,
 			HasNote:   strings.TrimSpace(ar.Note) != "",
+			CreatedAt: createdAt,
 		})
 	}
 
@@ -147,6 +152,7 @@ func loadStructureStateWithQ(ctx context.Context, q *sqlcgen.Queries) (domain.St
 	for _, r := range allRows {
 		allItems = append(allItems, domain.ItemAssignmentRow{
 			ID:        r.ID,
+			Title:     r.Title,
 			FolderID:  nullStringPtr(r.FolderID),
 			IsTrashed: r.DeletedAt.Valid,
 		})
@@ -185,23 +191,33 @@ func loadStructureStateWithQ(ctx context.Context, q *sqlcgen.Queries) (domain.St
 	}, nil
 }
 
-// InsertPendingPlan persists a newly validated PendingPlan.
+// InsertPendingPlan atomically supersedes any existing unapplied pending plans
+// (marking them discarded) and persists the newly validated PendingPlan so at most
+// one active pending draft exists at any time.
 func (s *Store) InsertPendingPlan(ctx context.Context, plan domain.PendingPlan) error {
 	diffBytes, err := json.Marshal(plan.Diff)
 	if err != nil {
 		return fmt.Errorf("marshal plan diff: %w", err)
 	}
-	return s.writeQ.InsertPendingPlan(ctx, sqlcgen.InsertPendingPlanParams{
-		ID:          plan.ID,
-		Title:       plan.Title,
-		Actor:       plan.Actor,
-		Status:      string(plan.Status),
-		BaseVersion: plan.BaseVersion,
-		PlanYaml:    plan.PlanYAML,
-		DiffJson:    string(diffBytes),
-		SnapshotID:  nullString(plan.SnapshotID),
-		CreatedAt:   formatTime(plan.CreatedAt),
-		AppliedAt:   nullTimeString(plan.AppliedAt),
+	return s.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+		if _, err := q.DiscardAllPendingPlans(ctx); err != nil {
+			return fmt.Errorf("supersede prior pending plans: %w", err)
+		}
+		if err := q.InsertPendingPlan(ctx, sqlcgen.InsertPendingPlanParams{
+			ID:          plan.ID,
+			Title:       plan.Title,
+			Actor:       plan.Actor,
+			Status:      string(plan.Status),
+			BaseVersion: plan.BaseVersion,
+			PlanYaml:    plan.PlanYAML,
+			DiffJson:    string(diffBytes),
+			SnapshotID:  nullString(plan.SnapshotID),
+			CreatedAt:   formatTime(plan.CreatedAt),
+			AppliedAt:   nullTimeString(plan.AppliedAt),
+		}); err != nil {
+			return fmt.Errorf("insert pending plan: %w", err)
+		}
+		return nil
 	})
 }
 
@@ -410,10 +426,17 @@ func (s *Store) ApplyStructurePlan(
 			return err
 		}
 
-		// 7. Mark plan applied and bump structure_version.
+		// 7. Persist reconciled applied diff (without pending baseline IDs), mark plan applied, and bump structure_version.
+		appliedDiff := mutation.AppliedDiff
+		appliedDiff.BaselineItemIDs = nil
+		appliedDiffBytes, err := json.Marshal(appliedDiff)
+		if err != nil {
+			return fmt.Errorf("marshal applied plan diff: %w", err)
+		}
 		n, err := q.MarkPendingPlanApplied(ctx, sqlcgen.MarkPendingPlanAppliedParams{
 			SnapshotID: sql.NullString{String: mutation.PreSnapshot.ID, Valid: true},
 			AppliedAt:  sql.NullString{String: ts, Valid: true},
+			DiffJson:   string(appliedDiffBytes),
 			ID:         planID,
 		})
 		if err != nil {
@@ -442,6 +465,7 @@ func (s *Store) ApplyStructurePlan(
 			Plan:             updatedPlan,
 			Snapshot:         mutation.PreSnapshot,
 			StructureVersion: newVer,
+			Warnings:         slices.Clone(appliedDiff.Warnings),
 		}
 		return nil
 	})

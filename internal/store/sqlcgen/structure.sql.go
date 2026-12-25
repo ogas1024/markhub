@@ -52,6 +52,20 @@ func (q *Queries) DeleteAllTagAliases(ctx context.Context) error {
 	return err
 }
 
+const discardAllPendingPlans = `-- name: DiscardAllPendingPlans :execrows
+UPDATE pending_plans
+SET status = 'discarded'
+WHERE status = 'pending'
+`
+
+func (q *Queries) DiscardAllPendingPlans(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, discardAllPendingPlans)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getPendingPlanByID = `-- name: GetPendingPlanByID :one
 SELECT id, title, actor, status, base_version, plan_yaml, diff_json, snapshot_id, created_at, applied_at
 FROM pending_plans
@@ -172,7 +186,7 @@ func (q *Queries) InsertStructureSnapshot(ctx context.Context, arg InsertStructu
 }
 
 const listActiveItemSummaries = `-- name: ListActiveItemSummaries :many
-SELECT id, url, platform, kind, title, folder_id, ai_summary, note
+SELECT id, url, platform, kind, title, folder_id, ai_summary, note, created_at
 FROM items
 WHERE deleted_at IS NULL
 ORDER BY id ASC
@@ -187,6 +201,7 @@ type ListActiveItemSummariesRow struct {
 	FolderID  sql.NullString
 	AiSummary string
 	Note      string
+	CreatedAt string
 }
 
 func (q *Queries) ListActiveItemSummaries(ctx context.Context) ([]ListActiveItemSummariesRow, error) {
@@ -207,6 +222,7 @@ func (q *Queries) ListActiveItemSummaries(ctx context.Context) ([]ListActiveItem
 			&i.FolderID,
 			&i.AiSummary,
 			&i.Note,
+			&i.CreatedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -222,13 +238,14 @@ func (q *Queries) ListActiveItemSummaries(ctx context.Context) ([]ListActiveItem
 }
 
 const listAllItemAssignments = `-- name: ListAllItemAssignments :many
-SELECT id, folder_id, deleted_at
+SELECT id, title, folder_id, deleted_at
 FROM items
 ORDER BY id ASC
 `
 
 type ListAllItemAssignmentsRow struct {
 	ID        string
+	Title     string
 	FolderID  sql.NullString
 	DeletedAt sql.NullString
 }
@@ -242,7 +259,12 @@ func (q *Queries) ListAllItemAssignments(ctx context.Context) ([]ListAllItemAssi
 	items := []ListAllItemAssignmentsRow{}
 	for rows.Next() {
 		var i ListAllItemAssignmentsRow
-		if err := rows.Scan(&i.ID, &i.FolderID, &i.DeletedAt); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.Title,
+			&i.FolderID,
+			&i.DeletedAt,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -439,18 +461,24 @@ func (q *Queries) ListStructureSnapshots(ctx context.Context, arg ListStructureS
 
 const markPendingPlanApplied = `-- name: MarkPendingPlanApplied :execrows
 UPDATE pending_plans
-SET status = 'applied', snapshot_id = ?, applied_at = ?
+SET status = 'applied', snapshot_id = ?, applied_at = ?, diff_json = ?
 WHERE id = ? AND status = 'pending'
 `
 
 type MarkPendingPlanAppliedParams struct {
 	SnapshotID sql.NullString
 	AppliedAt  sql.NullString
+	DiffJson   string
 	ID         string
 }
 
 func (q *Queries) MarkPendingPlanApplied(ctx context.Context, arg MarkPendingPlanAppliedParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, markPendingPlanApplied, arg.SnapshotID, arg.AppliedAt, arg.ID)
+	result, err := q.db.ExecContext(ctx, markPendingPlanApplied,
+		arg.SnapshotID,
+		arg.AppliedAt,
+		arg.DiffJson,
+		arg.ID,
+	)
 	if err != nil {
 		return 0, err
 	}

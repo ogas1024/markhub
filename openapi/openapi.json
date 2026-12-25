@@ -488,6 +488,15 @@
           "structure_version": {
             "format": "int64",
             "type": "integer"
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PlanWarningDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3909,6 +3918,15 @@
               "array",
               "null"
             ]
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/PlanWarningDTO"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3982,6 +4000,40 @@
           "items_moved",
           "items_retagged",
           "total_item_ops"
+        ],
+        "type": "object"
+      },
+      "PlanWarningDTO": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "enum": [
+              "item_trashed_skipped",
+              "item_missing_skipped",
+              "item_moved_to_inbox_deleted_folder",
+              "post_plan_item_preserved"
+            ],
+            "type": "string"
+          },
+          "folder_id": {
+            "type": "string"
+          },
+          "folder_name": {
+            "type": "string"
+          },
+          "item_id": {
+            "type": "string"
+          },
+          "item_title": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
         ],
         "type": "object"
       },
@@ -9023,7 +9075,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Validate a target structure.yaml and create a dry-run PendingPlan with tree diff and move samples",
+        "summary": "Validate a target structure.yaml and create the active dry-run PendingPlan (atomically superseding any prior pending draft)",
         "tags": [
           "Plans"
         ]

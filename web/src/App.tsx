@@ -210,18 +210,12 @@ function AuthenticatedShell({
   );
   const tags = tagsQuery.data?.tags ?? [];
   const pendingPlansList = pendingPlansQuery.data?.plans ?? [];
-  const activePendingInPage = pendingPlansList.filter(
+  const activePendingPlansCount = pendingPlansList.filter(
     (p) => p.status === "pending" && !p.is_stale,
   ).length;
-  const stalePendingInPage = pendingPlansList.filter(
+  const stalePendingPlansCount = pendingPlansList.filter(
     (p) => p.status === "pending" && p.is_stale,
   ).length;
-  const totalPendingPlans = pendingPlansQuery.data?.total ?? pendingPlansList.length;
-  const activePendingPlansCount =
-    pendingPlansList.length > 0
-      ? Math.max(activePendingInPage, totalPendingPlans - stalePendingInPage)
-      : totalPendingPlans;
-  const stalePendingPlansCount = stalePendingInPage;
 
   const handleDeleteFolder = (folder: FolderDTO) => {
     if (window.confirm(`确认删除文件夹「${folder.name}」？其下条目将移回收件箱 (Inbox)。`)) {
@@ -273,7 +267,6 @@ function AuthenticatedShell({
         setQuickSaveOpen(true);
         setMobileMenuOpen(false);
       }}
-      structureVersion={foldersQuery.data?.structure_version ?? 0}
       inboxCount={foldersQuery.data?.inbox_count ?? 0}
       trashCount={foldersQuery.data?.trash_count ?? 0}
       pendingPlansCount={activePendingPlansCount}

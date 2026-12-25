@@ -304,6 +304,15 @@ type ItemRetagSample struct {
 	RemovedTags []string `json:"removed_tags,omitempty"`
 }
 
+type PlanWarning struct {
+	Code       string `json:"code"`
+	Message    string `json:"message"`
+	ItemID     string `json:"item_id,omitempty"`
+	ItemTitle  string `json:"item_title,omitempty"`
+	FolderID   string `json:"folder_id,omitempty"`
+	FolderName string `json:"folder_name,omitempty"`
+}
+
 type PlanDiff struct {
 	Intent           string            `json:"intent,omitempty"`
 	ItemMode         string            `json:"item_mode"`
@@ -314,6 +323,7 @@ type PlanDiff struct {
 	TagChanges       []TagChange       `json:"tag_changes"`
 	ItemMoves        []ItemMoveGroup   `json:"item_moves"`
 	ItemRetagSamples []ItemRetagSample `json:"item_retag_samples,omitempty"`
+	Warnings         []PlanWarning     `json:"warnings,omitempty"`
 }
 
 type PendingPlanSummary struct {
@@ -391,6 +401,7 @@ type ApplyPlanResponse struct {
 	Plan             PendingPlan     `json:"plan"`
 	Snapshot         SnapshotSummary `json:"snapshot"`
 	StructureVersion int64           `json:"structure_version"`
+	Warnings         []PlanWarning   `json:"warnings,omitempty"`
 }
 
 type SnapshotDiffResponse struct {

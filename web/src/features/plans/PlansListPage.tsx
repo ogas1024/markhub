@@ -1,47 +1,65 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertTriangle, ChevronRight, Download, FileCode2, GitPullRequest } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  Download,
+  FileCode2,
+  GitPullRequest,
+  History,
+} from "lucide-react";
 import { api, downloadAuthenticatedFile, extractErrorDetail } from "../../api/client";
 import { formatDateTime } from "../../lib/format";
 import type { PendingPlanSummaryDTO } from "../../lib/types";
-
-const STATUS_BADGE: Record<PendingPlanSummaryDTO["status"], { label: string; cls: string }> = {
-  pending: {
-    label: "待审",
-    cls: "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200",
-  },
-  applied: {
-    label: "已应用",
-    cls: "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300",
-  },
-  discarded: {
-    label: "已放弃",
-    cls: "border-zinc-200 bg-zinc-100 text-zinc-500 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-400",
-  },
-};
+import { PLAN_STATUS_BADGE } from "./planMeta";
+import { PlanActionFooter, PlanReviewBody } from "./PlanReviewView";
 
 export function PlansListPage({ onNavigate }: { onNavigate: (to: string) => void }) {
   const qc = useQueryClient();
-  const [statusFilter, setStatusFilter] = useState<"" | "pending" | "applied" | "discarded">("");
   const [showSubmit, setShowSubmit] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [planTitle, setPlanTitle] = useState("");
   const [yamlText, setYamlText] = useState("");
-  const [errorMsg, setErrorMsg] = useState("");
+  const [submitError, setSubmitError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [justAppliedPlanId, setJustAppliedPlanId] = useState<string | null>(null);
+  const [appliedSnapshotId, setAppliedSnapshotId] = useState<string | null>(null);
   const lastSyncedVersionRef = useRef<number | null>(null);
   const lastSyncedPendingSigRef = useRef<string | null>(null);
 
   const plansQuery = useQuery({
-    queryKey: ["plans", statusFilter],
+    queryKey: ["plans", ""],
     queryFn: async () => {
       const { data, error } = await api.GET("/api/v1/plans", {
         params: {
           query: {
-            ...(statusFilter ? { status: statusFilter } : {}),
             limit: 50,
           },
         },
       });
       if (error || !data) throw error ?? new Error("加载变更计划失败");
+      return data;
+    },
+  });
+
+  const plans = plansQuery.data?.plans ?? [];
+  const currentVersion = plansQuery.data?.current_structure_version ?? 0;
+
+  const activePendingSummary =
+    plans.find((p) => p.status === "pending" && !p.is_stale) ??
+    plans.find((p) => p.status === "pending") ??
+    null;
+  const historyPlans = plans.filter((p) => p.status !== "pending");
+  const reviewPlanId = activePendingSummary?.id ?? justAppliedPlanId;
+
+  const activePlanQuery = useQuery({
+    queryKey: ["plan", reviewPlanId],
+    enabled: Boolean(reviewPlanId),
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/plans/{id}", {
+        params: { path: { id: reviewPlanId! } },
+      });
+      if (error || !data) throw error ?? new Error("加载待审计划详情失败");
       return data;
     },
   });
@@ -64,27 +82,25 @@ export function PlansListPage({ onNavigate }: { onNavigate: (to: string) => void
       void qc.invalidateQueries({ queryKey: ["items"] });
     }
 
-    if (statusFilter === "") {
-      const loadedPending = (data.plans ?? []).filter((p) => p.status === "pending");
-      const loadedSig = `${observedVersion}|${loadedPending
+    const loadedPending = (data.plans ?? []).filter((p) => p.status === "pending");
+    const loadedSig = `${observedVersion}|${loadedPending
+      .map((p) => `${p.id}:${p.is_stale ? 1 : 0}`)
+      .join(",")}`;
+    const pendingCache = qc.getQueryData<{
+      current_structure_version?: number;
+      plans?: PendingPlanSummaryDTO[] | null;
+    }>(["plans", "pending"]);
+    if (pendingCache !== undefined) {
+      const cachedPending = (pendingCache.plans ?? []).filter((p) => p.status === "pending");
+      const cachedSig = `${pendingCache.current_structure_version ?? ""}|${cachedPending
         .map((p) => `${p.id}:${p.is_stale ? 1 : 0}`)
         .join(",")}`;
-      const pendingCache = qc.getQueryData<{
-        current_structure_version?: number;
-        plans?: PendingPlanSummaryDTO[] | null;
-      }>(["plans", "pending"]);
-      if (pendingCache !== undefined) {
-        const cachedPending = (pendingCache.plans ?? []).filter((p) => p.status === "pending");
-        const cachedSig = `${pendingCache.current_structure_version ?? ""}|${cachedPending
-          .map((p) => `${p.id}:${p.is_stale ? 1 : 0}`)
-          .join(",")}`;
-        if (cachedSig !== loadedSig && lastSyncedPendingSigRef.current !== loadedSig) {
-          lastSyncedPendingSigRef.current = loadedSig;
-          void qc.invalidateQueries({ queryKey: ["plans", "pending"] });
-        }
+      if (cachedSig !== loadedSig && lastSyncedPendingSigRef.current !== loadedSig) {
+        lastSyncedPendingSigRef.current = loadedSig;
+        void qc.invalidateQueries({ queryKey: ["plans", "pending"] });
       }
     }
-  }, [plansQuery.data, qc, statusFilter]);
+  }, [plansQuery.data, qc]);
 
   const createPlanMutation = useMutation({
     mutationFn: async () => {
@@ -101,17 +117,62 @@ export function PlansListPage({ onNavigate }: { onNavigate: (to: string) => void
       setYamlText("");
       setPlanTitle("");
       setShowSubmit(false);
-      setErrorMsg("");
+      setSubmitError("");
+      setActionError("");
+      setJustAppliedPlanId(null);
+      setAppliedSnapshotId(null);
+      qc.setQueryData(["plan", created.id], created);
       void qc.invalidateQueries({ queryKey: ["plans"] });
-      onNavigate(`/plans/${encodeURIComponent(created.id)}`);
     },
-    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+    onError: (err) => setSubmitError(extractErrorDetail(err)),
+  });
+
+  const applyMutation = useMutation({
+    mutationFn: async (planId: string) => {
+      const { data, error } = await api.POST("/api/v1/plans/{id}/apply", {
+        params: { path: { id: planId } },
+      });
+      if (error || !data) throw error ?? new Error("应用计划失败");
+      return data;
+    },
+    onSuccess: (res) => {
+      setActionError("");
+      setJustAppliedPlanId(res.plan.id);
+      setAppliedSnapshotId(res.snapshot.id);
+      qc.setQueryData(["plan", res.plan.id], res.plan);
+      void qc.invalidateQueries({ queryKey: ["plans"] });
+      void qc.invalidateQueries({ queryKey: ["folders"] });
+      void qc.invalidateQueries({ queryKey: ["tags"] });
+      void qc.invalidateQueries({ queryKey: ["items"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
+      void qc.invalidateQueries({ queryKey: ["snapshots"] });
+    },
+    onError: (err) => setActionError(extractErrorDetail(err)),
+  });
+
+  const discardMutation = useMutation({
+    mutationFn: async (planId: string) => {
+      const { data, error } = await api.POST("/api/v1/plans/{id}/discard", {
+        params: { path: { id: planId } },
+      });
+      if (error || !data) throw error ?? new Error("放弃计划失败");
+      return data;
+    },
+    onSuccess: (updated) => {
+      setActionError("");
+      setJustAppliedPlanId(null);
+      setAppliedSnapshotId(null);
+      qc.setQueryData(["plan", updated.id], updated);
+      void qc.invalidateQueries({ queryKey: ["plans"] });
+    },
+    onError: (err) => setActionError(extractErrorDetail(err)),
   });
 
   const handleCreate = (e: FormEvent) => {
     e.preventDefault();
     if (!yamlText.trim()) return;
-    setErrorMsg("");
+    setSubmitError("");
     createPlanMutation.mutate();
   };
 
@@ -119,39 +180,87 @@ export function PlansListPage({ onNavigate }: { onNavigate: (to: string) => void
     try {
       await downloadAuthenticatedFile("/api/v1/export/structure", "structure.yaml");
     } catch (err) {
-      setErrorMsg(extractErrorDetail(err));
+      setSubmitError(extractErrorDetail(err));
     }
   };
 
-  const plans = plansQuery.data?.plans ?? [];
-  const currentVersion = plansQuery.data?.current_structure_version ?? 0;
+  const activePlan = activePlanQuery.data;
+  const headerPlanTitle = activePlan?.title ?? activePendingSummary?.title;
+  const headerStatusKey = activePlan
+    ? activePlan.status === "pending" && activePlan.is_stale
+      ? "stale"
+      : activePlan.status
+    : activePendingSummary
+      ? activePendingSummary.is_stale
+        ? "stale"
+        : activePendingSummary.status
+      : null;
+  const headerBadge = headerStatusKey ? PLAN_STATUS_BADGE[headerStatusKey] : null;
 
   return (
     <div className="flex h-full flex-1 flex-col overflow-hidden">
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 py-3 sm:px-6 sm:py-3.5 dark:border-zinc-800 dark:bg-zinc-950">
-        <div>
-          <div className="flex items-center gap-2">
-            <GitPullRequest className="h-4 w-4 text-zinc-500" />
-            <h1 className="text-sm font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
-              待审变更计划（Pending Plans）
-            </h1>
-            <span className="shrink-0 whitespace-nowrap rounded border border-zinc-200 px-1.5 py-0 font-mono text-[11px] tabular-nums text-zinc-500 dark:border-zinc-800">
-              当前结构 v{currentVersion}
-            </span>
-          </div>
-          <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-            由外部 Agent（CLI / MCP）或手动提交的 Dry-run 结构重构方案；应用前自动保存完整结构快照。
-          </p>
+        <div className="min-w-0">
+          {reviewPlanId && headerPlanTitle ? (
+            <>
+              <div className="flex flex-wrap items-center gap-2">
+                <GitPullRequest className="h-4 w-4 shrink-0 text-zinc-500" />
+                <h1 className="truncate text-sm font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
+                  {headerPlanTitle}
+                </h1>
+                {headerBadge && (
+                  <span
+                    className={`inline-flex shrink-0 items-center whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium ${headerBadge.cls}`}
+                  >
+                    {headerBadge.label}
+                  </span>
+                )}
+              </div>
+              {activePlan && (
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-3 font-mono text-[11px] tabular-nums text-zinc-400">
+                  <span>{activePlan.id}</span>
+                  <span>提交者：{activePlan.actor}</span>
+                  <span>基线 v{activePlan.base_version}</span>
+                  <span>模式：{activePlan.diff.item_mode}</span>
+                  <span>创建于 {formatDateTime(activePlan.created_at)}</span>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="flex items-center gap-2">
+                <GitPullRequest className="h-4 w-4 text-zinc-500" />
+                <h1 className="text-sm font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
+                  待审变更计划
+                </h1>
+              </div>
+              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                单活跃草稿模式：外部 Agent 或手动提交新方案时会自动替换未应用的旧草稿；应用前自动保存完整结构快照。
+              </p>
+            </>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
+          {justAppliedPlanId && !activePendingSummary && (
+            <button
+              type="button"
+              onClick={() => {
+                setJustAppliedPlanId(null);
+                setAppliedSnapshotId(null);
+              }}
+              className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+            >
+              完成审阅
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void handleDownloadStructure()}
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
           >
             <Download className="h-3.5 w-3.5" />
-            导出当前 structure.yaml
+            导出 structure.yaml
           </button>
           <button
             type="button"
@@ -159,19 +268,19 @@ export function PlansListPage({ onNavigate }: { onNavigate: (to: string) => void
             className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
           >
             <FileCode2 className="h-3.5 w-3.5" />
-            {showSubmit ? "收起 YAML 提交" : "提交 structure.yaml"}
+            {showSubmit ? "收起 YAML 提交" : activePendingSummary ? "提交新 YAML" : "提交 structure.yaml"}
           </button>
         </div>
       </header>
 
-      <div className="flex-1 overflow-y-auto px-6 py-5">
+      <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
         <div className="mx-auto max-w-5xl space-y-5">
           {showSubmit && (
             <form
               onSubmit={handleCreate}
               className="space-y-3 rounded-xl border border-zinc-200 bg-white p-4 dark:border-zinc-800 dark:bg-zinc-900"
             >
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
                   提交目标 structure.yaml（Dry-run 校验）
                 </h2>
@@ -179,6 +288,11 @@ export function PlansListPage({ onNavigate }: { onNavigate: (to: string) => void
                   需匹配 base_version: {currentVersion}
                 </span>
               </div>
+              {activePendingSummary && (
+                <p className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                  当前存在未应用的待审草稿，提交新方案通过校验后将自动替换旧草稿。
+                </p>
+              )}
               <input
                 type="text"
                 value={planTitle}
@@ -194,9 +308,9 @@ export function PlansListPage({ onNavigate }: { onNavigate: (to: string) => void
                 placeholder="schema_version: 1&#10;base_version: ..."
                 className="w-full resize-y rounded-lg border border-zinc-200 bg-zinc-50/70 px-3 py-2 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800 dark:bg-zinc-950"
               />
-              {errorMsg && (
+              {submitError && (
                 <p role="alert" className="text-xs text-red-600 dark:text-red-400">
-                  {errorMsg}
+                  {submitError}
                 </p>
               )}
               <div className="flex justify-end gap-2">
@@ -218,89 +332,142 @@ export function PlansListPage({ onNavigate }: { onNavigate: (to: string) => void
             </form>
           )}
 
-          <div className="flex items-center gap-1.5">
-            {(
-              [
-                { id: "", label: "全部" },
-                { id: "pending", label: "待审" },
-                { id: "applied", label: "已应用" },
-                { id: "discarded", label: "已放弃" },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id || "all"}
-                type="button"
-                onClick={() => setStatusFilter(tab.id)}
-                className={`rounded-lg px-3 py-1.5 text-xs transition ${
-                  statusFilter === tab.id
-                    ? "bg-zinc-900 font-medium text-white dark:bg-zinc-100 dark:text-zinc-900"
-                    : "border border-zinc-200 bg-white text-zinc-600 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800"
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
           {plansQuery.isPending ? (
-            <div className="py-16 text-center text-xs text-zinc-400">正在加载计划列表…</div>
-          ) : plans.length === 0 ? (
-            <div className="rounded-xl border border-zinc-200 bg-white px-6 py-14 text-center dark:border-zinc-800 dark:bg-zinc-900">
-              <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">暂无变更计划</p>
-              <p className="mt-1 text-xs text-zinc-400">
-                在终端运行 <code className="font-mono">markhub plan apply structure.yaml</code> 或经 MCP 调用{" "}
-                <code className="font-mono">propose_structure_plan</code> 后，计划会出现在此处。
-              </p>
+            <div className="py-16 text-center text-xs text-zinc-400">正在加载待审计划…</div>
+          ) : plansQuery.isError ? (
+            <div className="rounded-xl border border-red-200 bg-red-50/70 p-4 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+              {extractErrorDetail(plansQuery.error, "加载待审计划失败")}
             </div>
+          ) : reviewPlanId ? (
+            activePlanQuery.isPending ? (
+              <div className="py-16 text-center text-xs text-zinc-400">正在加载变更计划详情…</div>
+            ) : activePlanQuery.isError ? (
+              <div className="rounded-xl border border-red-200 bg-red-50/70 p-4 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+                {extractErrorDetail(activePlanQuery.error, "无法加载计划详情")}
+              </div>
+            ) : activePlan ? (
+              <PlanReviewBody
+                plan={activePlan}
+                appliedSnapshotId={appliedSnapshotId}
+                actionError={actionError}
+                isDiscarding={discardMutation.isPending}
+                onDiscardStale={() => discardMutation.mutate(activePlan.id)}
+                onNavigate={onNavigate}
+              />
+            ) : null
           ) : (
-            <div className="divide-y divide-zinc-100 overflow-hidden rounded-xl border border-zinc-200 bg-white dark:divide-zinc-800 dark:border-zinc-800 dark:bg-zinc-900">
-              {plans.map((p) => {
-                const badge = STATUS_BADGE[p.status];
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => onNavigate(`/plans/${encodeURIComponent(p.id)}`)}
-                    className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium ${badge.cls}`}>
-                          {badge.label}
-                        </span>
-                        <span className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
-                          {p.title}
-                        </span>
-                        {p.status === "pending" && p.is_stale && (
-                          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-red-300 bg-red-50 px-1.5 py-0.5 text-[10px] text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
-                            <AlertTriangle className="h-3 w-3" />
-                            已过期（基线 v{p.base_version} ≠ v{p.current_structure_version}）
-                          </span>
-                        )}
-                      </div>
-
-                      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">
-                        <span>{p.id}</span>
-                        <span>提交者: {p.actor}</span>
-                        <span>
-                          文件夹 +{p.summary.folders_created}/~{p.summary.folders_updated}/-{p.summary.folders_deleted}
-                        </span>
-                        <span>
-                          标签 ↑{p.summary.tags_promoted} ⇄{p.summary.tags_merged} +{p.summary.tags_created}
-                        </span>
-                        <span>搬迁 {p.summary.items_moved} 条</span>
-                        <span>{formatDateTime(p.created_at)}</span>
-                      </div>
-                    </div>
-
-                    <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" />
-                  </button>
-                );
-              })}
+            <div className="rounded-xl border border-zinc-200 bg-white px-6 py-14 text-center dark:border-zinc-800 dark:bg-zinc-900">
+              <p className="text-sm font-medium text-zinc-800 dark:text-zinc-200">
+                当前无待审变更计划
+              </p>
+              <p className="mx-auto mt-1.5 max-w-xl text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+                在终端运行 <code className="font-mono">markhub plan apply structure.yaml</code> 或经 MCP 调用{" "}
+                <code className="font-mono">propose_structure_plan</code> 后，方案会直接在此进入审阅。
+                已应用的结构差异与一键回滚随时可在「结构快照」查看。
+              </p>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleDownloadStructure()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  导出当前 structure.yaml
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowSubmit(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
+                >
+                  <FileCode2 className="h-3.5 w-3.5" />
+                  手动提交 YAML
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onNavigate("/snapshots")}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-600 transition hover:bg-zinc-50 dark:border-zinc-800 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                >
+                  <History className="h-3.5 w-3.5" />
+                  查看结构快照
+                </button>
+              </div>
             </div>
+          )}
+
+          {historyPlans.length > 0 && (
+            <section className="rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+              <button
+                type="button"
+                aria-expanded={historyOpen}
+                onClick={() => setHistoryOpen((v) => !v)}
+                className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-xs font-medium text-zinc-700 transition hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800/40"
+              >
+                <span className="flex items-center gap-2">
+                  <span>历史计划记录（{historyPlans.length}）</span>
+                  <span className="font-normal text-[11px] text-zinc-400">
+                    完整结构差异与一键回滚请前往「结构快照」
+                  </span>
+                </span>
+                {historyOpen ? (
+                  <ChevronDown className="h-4 w-4 shrink-0 text-zinc-400" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" />
+                )}
+              </button>
+
+              {historyOpen && (
+                <div className="divide-y divide-zinc-100 border-t border-zinc-100 dark:divide-zinc-800 dark:border-zinc-800">
+                  {historyPlans.map((p) => {
+                    const badge = PLAN_STATUS_BADGE[p.status];
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => onNavigate(`/plans/${encodeURIComponent(p.id)}`)}
+                        className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left transition hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span
+                              className={`inline-flex shrink-0 items-center whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium ${badge.cls}`}
+                            >
+                              {badge.label}
+                            </span>
+                            <span className="truncate text-xs font-medium text-zinc-900 dark:text-zinc-100">
+                              {p.title}
+                            </span>
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">
+                            <span>{p.id}</span>
+                            <span>提交者: {p.actor}</span>
+                            <span>
+                              文件夹 +{p.summary.folders_created}/~{p.summary.folders_updated}/-
+                              {p.summary.folders_deleted}
+                            </span>
+                            <span>搬迁 {p.summary.items_moved} 条</span>
+                            <span>{formatDateTime(p.created_at)}</span>
+                          </div>
+                        </div>
+                        <ChevronRight className="h-4 w-4 shrink-0 text-zinc-400" />
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
           )}
         </div>
       </div>
+
+      {activePlan && (
+        <PlanActionFooter
+          plan={activePlan}
+          isApplying={applyMutation.isPending}
+          isDiscarding={discardMutation.isPending}
+          onApply={() => applyMutation.mutate(activePlan.id)}
+          onDiscard={() => discardMutation.mutate(activePlan.id)}
+        />
+      )}
     </div>
   );
 }

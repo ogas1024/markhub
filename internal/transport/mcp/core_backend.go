@@ -314,6 +314,7 @@ func (b *coreBackend) ApplyPlan(ctx context.Context, planID string) (ApplyPlanOu
 		SnapshotID:       res.Snapshot.ID,
 		SnapshotTrigger:  string(res.Snapshot.Trigger),
 		Summary:          toCLIPlanDiffSummary(res.Plan.Diff.Summary),
+		Warnings:         toCLIPlanWarnings(res.Warnings),
 	}, nil
 }
 
@@ -592,7 +593,26 @@ func toCLIPlanDiff(d domain.PlanDiff) cli.PlanDiff {
 		TagChanges:       tChanges,
 		ItemMoves:        moves,
 		ItemRetagSamples: retags,
+		Warnings:         toCLIPlanWarnings(d.Warnings),
 	}
+}
+
+func toCLIPlanWarnings(src []domain.PlanWarning) []cli.PlanWarning {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]cli.PlanWarning, 0, len(src))
+	for _, w := range src {
+		out = append(out, cli.PlanWarning{
+			Code:       w.Code,
+			Message:    w.Message,
+			ItemID:     w.ItemID,
+			ItemTitle:  w.ItemTitle,
+			FolderID:   w.FolderID,
+			FolderName: w.FolderName,
+		})
+	}
+	return out
 }
 
 func toCLIPendingPlan(p domain.PendingPlan) cli.PendingPlan {

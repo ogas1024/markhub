@@ -648,12 +648,6 @@ items:
 		t.Fatalf("unexpected move paths: %+v", plan.Diff.ItemMoves[0])
 	}
 
-	// Create a second plan at the same base_version to test stale rejection after Plan 1 applies.
-	stalePlan, err := svc.ProposePlan(ctx, rw, core.ProposePlanInput{YAML: planYAML, Title: "Stale Duplicate"})
-	if err != nil {
-		t.Fatalf("ProposePlan stalePlan: %v", err)
-	}
-
 	// Apply Plan 1!
 	applied, err := svc.ApplyPlan(ctx, rw, plan.ID)
 	if err != nil {
@@ -669,20 +663,9 @@ items:
 		t.Fatalf("expected structure_version %d, got %d", verBefore+1, applied.StructureVersion)
 	}
 
-	// Re-applying Plan 1 or applying stalePlan must fail with ErrConflict.
+	// Re-applying Plan 1 must fail with ErrConflict.
 	if _, err := svc.ApplyPlan(ctx, rw, plan.ID); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("re-applying plan: got %v, want ErrConflict", err)
-	}
-	if _, err := svc.ApplyPlan(ctx, rw, stalePlan.ID); !errors.Is(err, domain.ErrConflict) {
-		t.Fatalf("applying stale plan: got %v, want ErrConflict", err)
-	}
-	// Stale plan shows IsStale=true on GetPlan and can be discarded cleanly.
-	staleCheck, err := svc.GetPlan(ctx, rw, stalePlan.ID)
-	if err != nil || !staleCheck.IsStale {
-		t.Fatalf("expected staleCheck.IsStale=true, got %+v err=%v", staleCheck, err)
-	}
-	if discarded, err := svc.DiscardPlan(ctx, rw, stalePlan.ID); err != nil || discarded.Status != domain.PlanStatusDiscarded {
-		t.Fatalf("DiscardPlan: got %+v err=%v", discarded, err)
 	}
 
 	// Verify post-apply state: SmartList cascaded, merged tag alias added, Notes untouched, search works!
@@ -1014,7 +997,8 @@ items:
 		t.Fatalf("expected ItemsMissingCount=1, got %d", res.ItemsMissingCount)
 	}
 
-	// Verify in-transaction live drift re-validation: propose deleting an empty folder, then add an item into it before ApplyPlan!
+	// Verify mid-flight late arrival into a folder slated for deletion:
+	// instead of crashing ApplyPlan with 422, GetPlan surfaces a clear warning and ApplyPlan safely moves it to Inbox!
 	fEmpty, _ := lib.CreateFolder(ctx, rw, core.CreateFolderInput{Name: "TempEmpty"})
 	verNow, _ := st.GetStructureVersion(ctx)
 	delEmptyYAML := fmt.Sprintf(`schema_version: 1
@@ -1032,26 +1016,337 @@ tags: []
 		t.Fatalf("ProposePlan delete empty folder: %v", err)
 	}
 	// Now save a brand-new item into fEmpty (CreateItem does not bump structure_version).
-	if _, err := lib.CreateItem(ctx, rw, core.CreateItemInput{
+	lateRes, err := lib.CreateItem(ctx, rw, core.CreateItemInput{
 		URL:      "https://example.com/late-arrival",
 		Title:    "Late Arrival",
+		Note:     "Keep late note",
 		FolderID: &fEmpty.ID,
-	}); err != nil {
+	})
+	if err != nil {
 		t.Fatalf("CreateItem late arrival: %v", err)
 	}
-	// ApplyPlan MUST re-validate live items inside transaction and reject deleting non-empty fEmpty!
-	if _, err := svc.ApplyPlan(ctx, rw, delPlan.ID); !errors.Is(err, domain.ErrInvalidInput) {
-		t.Fatalf("ApplyPlan after live item arrival into deleted folder: got %v, want ErrInvalidInput", err)
+	// Inspecting the pending plan BEFORE apply surfaces the warning clearly.
+	inspectedDel, err := svc.GetPlan(ctx, rw, delPlan.ID)
+	if err != nil {
+		t.Fatalf("GetPlan before apply: %v", err)
+	}
+	if len(inspectedDel.Diff.Warnings) != 1 || inspectedDel.Diff.Warnings[0].Code != domain.PlanWarningItemMovedToInboxDeletedDir {
+		t.Fatalf("expected pre-apply deleted-folder warning, got %+v", inspectedDel.Diff.Warnings)
+	}
+
+	// ApplyPlan succeeds cleanly, moves Late Arrival safely to Inbox, and preserves its Note.
+	appliedDel, err := svc.ApplyPlan(ctx, rw, delPlan.ID)
+	if err != nil {
+		t.Fatalf("ApplyPlan after live item arrival into deleted folder: got %v, want nil", err)
+	}
+	if len(appliedDel.Warnings) != 1 || appliedDel.Warnings[0].Code != domain.PlanWarningItemMovedToInboxDeletedDir || appliedDel.Warnings[0].ItemID != lateRes.Item.ID {
+		t.Fatalf("expected deleted-folder warning on apply result, got %+v", appliedDel.Warnings)
+	}
+	gotLate, err := lib.GetItem(ctx, rw, lateRes.Item.ID)
+	if err != nil {
+		t.Fatalf("GetItem late arrival after apply: %v", err)
+	}
+	if gotLate.FolderID != nil || gotLate.Note != "Keep late note" {
+		t.Fatalf("expected Late Arrival moved safely to Inbox with Note intact, got folder=%v note=%q", gotLate.FolderID, gotLate.Note)
 	}
 
 	// ListPlans filtered by status works cleanly.
 	pendingList, err := svc.ListPlans(ctx, rw, core.ListPlansInput{Status: "pending"})
-	if err != nil || pendingList.Total != 1 || pendingList.Plans[0].ID != delPlan.ID {
+	if err != nil || pendingList.Total != 0 {
 		t.Fatalf("ListPlans pending: got %+v err=%v", pendingList, err)
 	}
 	appliedList, err := svc.ListPlans(ctx, rw, core.ListPlansInput{Status: "applied"})
-	if err != nil || appliedList.Total != 1 || appliedList.Plans[0].ID != plan.ID {
+	if err != nil || appliedList.Total != 2 {
 		t.Fatalf("ListPlans applied: got %+v err=%v", appliedList, err)
+	}
+}
+
+func TestSingleActivePendingPlanSupersedeAndStaleDetection(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc, lib, st, _ := setupStructureTest(t)
+	rw := readWritePrincipal()
+
+	f1, err := lib.CreateFolder(ctx, rw, core.CreateFolderInput{Name: "Alpha"})
+	if err != nil {
+		t.Fatalf("CreateFolder: %v", err)
+	}
+	ver1, err := st.GetStructureVersion(ctx)
+	if err != nil {
+		t.Fatalf("GetStructureVersion: %v", err)
+	}
+
+	makeYAML := func(baseVer int64, intent, folderName string) string {
+		return fmt.Sprintf(`schema_version: 1
+base_version: %d
+intent: %q
+folders:
+  - id: %s
+    name: %s
+tags: []
+`, baseVer, intent, f1.ID, folderName)
+	}
+
+	// 1. Propose Plan 1 -> single active pending plan.
+	plan1, err := svc.ProposePlan(ctx, rw, core.ProposePlanInput{YAML: makeYAML(ver1, "Draft 1", "Alpha-1")})
+	if err != nil {
+		t.Fatalf("ProposePlan 1: %v", err)
+	}
+	pendingList, err := svc.ListPlans(ctx, rw, core.ListPlansInput{Status: "pending"})
+	if err != nil || pendingList.Total != 1 || pendingList.Plans[0].ID != plan1.ID {
+		t.Fatalf("expected only plan1 pending, got %+v err=%v", pendingList, err)
+	}
+
+	// 2. An invalid second proposal MUST NOT discard Plan 1!
+	if _, err := svc.ProposePlan(ctx, rw, core.ProposePlanInput{YAML: makeYAML(ver1+99, "Bad version", "Broken")}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("expected ErrConflict on stale base_version proposal, got %v", err)
+	}
+	plan1StillPending, err := svc.GetPlan(ctx, rw, plan1.ID)
+	if err != nil || plan1StillPending.Status != domain.PlanStatusPending {
+		t.Fatalf("failed proposal must leave plan1 pending, got %+v err=%v", plan1StillPending, err)
+	}
+
+	// 3. Proposing a valid Plan 2 atomically supersedes Plan 1 (marks it discarded).
+	plan2, err := svc.ProposePlan(ctx, rw, core.ProposePlanInput{YAML: makeYAML(ver1, "Draft 2", "Alpha-2")})
+	if err != nil {
+		t.Fatalf("ProposePlan 2: %v", err)
+	}
+	plan1After, err := svc.GetPlan(ctx, rw, plan1.ID)
+	if err != nil || plan1After.Status != domain.PlanStatusDiscarded {
+		t.Fatalf("expected plan1 superseded to discarded, got %+v err=%v", plan1After, err)
+	}
+	if _, err := svc.ApplyPlan(ctx, rw, plan1.ID); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("applying superseded plan1: got %v, want ErrConflict", err)
+	}
+	pendingList, err = svc.ListPlans(ctx, rw, core.ListPlansInput{Status: "pending"})
+	if err != nil || pendingList.Total != 1 || pendingList.Plans[0].ID != plan2.ID {
+		t.Fatalf("expected at most 1 pending plan (plan2), got %+v err=%v", pendingList, err)
+	}
+
+	// 4. Manual structural edit bumps structure_version -> Plan 2 turns stale, ApplyPlan rejects, DiscardPlan cleans up.
+	f2, err := lib.CreateFolder(ctx, rw, core.CreateFolderInput{Name: "ManualFolder"})
+	if err != nil {
+		t.Fatalf("CreateFolder ManualFolder: %v", err)
+	}
+	plan2Stale, err := svc.GetPlan(ctx, rw, plan2.ID)
+	if err != nil || !plan2Stale.IsStale || plan2Stale.CurrentStructureVersion != ver1+1 {
+		t.Fatalf("expected plan2 stale at v%d, got %+v err=%v", ver1+1, plan2Stale, err)
+	}
+	if _, err := svc.ApplyPlan(ctx, rw, plan2.ID); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("applying stale plan2: got %v, want ErrConflict", err)
+	}
+
+	// 5. Proposing Plan 3 at the new structure_version supersedes the stale Plan 2 cleanly.
+	ver2, _ := st.GetStructureVersion(ctx)
+	plan3YAML := fmt.Sprintf(`schema_version: 1
+base_version: %d
+intent: "Fresh Draft 3"
+folders:
+  - id: %s
+    name: Alpha-3
+  - id: %s
+    name: ManualFolder
+tags: []
+`, ver2, f1.ID, f2.ID)
+	plan3, err := svc.ProposePlan(ctx, rw, core.ProposePlanInput{YAML: plan3YAML})
+	if err != nil {
+		t.Fatalf("ProposePlan 3: %v", err)
+	}
+	plan2After, err := svc.GetPlan(ctx, rw, plan2.ID)
+	if err != nil || plan2After.Status != domain.PlanStatusDiscarded {
+		t.Fatalf("expected stale plan2 superseded to discarded, got %+v err=%v", plan2After, err)
+	}
+	pendingList, err = svc.ListPlans(ctx, rw, core.ListPlansInput{Status: "pending"})
+	if err != nil || pendingList.Total != 1 || pendingList.Plans[0].ID != plan3.ID || pendingList.Plans[0].IsStale {
+		t.Fatalf("expected only healthy plan3 pending, got %+v err=%v", pendingList, err)
+	}
+	if discarded, err := svc.DiscardPlan(ctx, rw, plan3.ID); err != nil || discarded.Status != domain.PlanStatusDiscarded {
+		t.Fatalf("DiscardPlan plan3: got %+v err=%v", discarded, err)
+	}
+}
+
+func TestApplyPlanMidFlightItemEdits(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dbPath := filepath.Join(t.TempDir(), "midflight.db")
+	st, err := store.Open(ctx, dbPath)
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	// Use a FIXED timestamp to prove post-plan detection does NOT misclassify items created in the same millisecond!
+	fixedNow := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
+	fixedClock := func() time.Time { return fixedNow }
+	lib := core.NewLibrary(st, core.LibraryOptions{Now: fixedClock})
+	svc := core.NewStructure(st, core.StructureOptions{Now: fixedClock})
+
+	rw := readWritePrincipal()
+	admin := domain.Principal{Method: domain.AuthMethodSession, Actor: "ogas", UserID: "usr_admin"}
+
+	fKeep, _ := lib.CreateFolder(ctx, rw, core.CreateFolderInput{Name: "Surviving"})
+	fDelete, _ := lib.CreateFolder(ctx, rw, core.CreateFolderInput{Name: "ToDelete"})
+	tKeep, _ := lib.CreateTag(ctx, rw, core.CreateTagInput{Name: "tech/go", Status: domain.TagStatusFormal})
+
+	itTrash, _ := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL:      "https://example.com/will-trash",
+		Title:    "Will Be Trashed",
+		FolderID: &fDelete.ID,
+	})
+	itPurge, _ := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL:      "https://example.com/will-purge",
+		Title:    "Will Be Purged",
+		FolderID: &fDelete.ID,
+	})
+	itBaselineListed, _ := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL:      "https://example.com/baseline-listed",
+		Title:    "Baseline Listed",
+		FolderID: &fDelete.ID,
+	})
+	itBaselineOmitted, _ := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL:      "https://example.com/baseline-omitted",
+		Title:    "Baseline Omitted",
+		FolderID: &fKeep.ID,
+	})
+	// Item created BEFORE plan and already in Trash at proposal time -> later restored mid-flight!
+	itRestoredLater, _ := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL:      "https://example.com/restored-midflight",
+		Title:    "Restored Mid-Flight",
+		FolderID: &fKeep.ID,
+	})
+	if err := lib.SoftDeleteItem(ctx, rw, itRestoredLater.Item.ID); err != nil {
+		t.Fatalf("SoftDeleteItem pre-plan: %v", err)
+	}
+
+	ver, _ := st.GetStructureVersion(ctx)
+	fullYAML := fmt.Sprintf(`schema_version: 1
+base_version: %d
+intent: "Full-mode reorganize with mid-flight resilience"
+folders:
+  - id: %s
+    name: SurvivingRenamed
+tags:
+  - id: %s
+    name: tech/go
+    status: formal
+item_mode: full
+items:
+  %s:
+    folder: %s
+    add_tags: [tech/go]
+  %s:
+    folder: %s
+  %s:
+    folder: %s
+`, ver, fKeep.ID, tKeep.ID, itTrash.Item.ID, fKeep.ID, itPurge.Item.ID, fKeep.ID, itBaselineListed.Item.ID, fKeep.ID)
+
+	plan, err := svc.ProposePlan(ctx, rw, core.ProposePlanInput{YAML: fullYAML})
+	if err != nil {
+		t.Fatalf("ProposePlan: %v", err)
+	}
+
+	// Simulate mid-flight user activity at the EXACT SAME timestamp (no structure_version bump):
+	// 1. Trash itTrash (referenced in plan.items).
+	if err := lib.SoftDeleteItem(ctx, rw, itTrash.Item.ID); err != nil {
+		t.Fatalf("SoftDeleteItem itTrash: %v", err)
+	}
+	// 2. Trash & purge itPurge (referenced in plan.items).
+	if err := lib.SoftDeleteItem(ctx, admin, itPurge.Item.ID); err != nil {
+		t.Fatalf("SoftDeleteItem itPurge: %v", err)
+	}
+	if _, err := lib.PurgeItem(ctx, admin, itPurge.Item.ID); err != nil {
+		t.Fatalf("PurgeItem itPurge: %v", err)
+	}
+	// 3. Create new post-plan item in surviving folder (MUST be preserved under item_mode: full!).
+	itNewSurviving, err := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL:      "https://example.com/new-surviving",
+		Title:    "New In Surviving",
+		Note:     "Must stay in SurvivingRenamed",
+		FolderID: &fKeep.ID,
+		TagIDs:   []string{tKeep.ID},
+	})
+	if err != nil {
+		t.Fatalf("CreateItem itNewSurviving: %v", err)
+	}
+	// 4. Create new post-plan item in folder slated for deletion (MUST move to Inbox with warning!).
+	itNewDeleted, err := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL:      "https://example.com/new-deleted",
+		Title:    "New In Deleted",
+		Note:     "Must safely go to Inbox",
+		FolderID: &fDelete.ID,
+	})
+	if err != nil {
+		t.Fatalf("CreateItem itNewDeleted: %v", err)
+	}
+	// 5. Restore previously trashed item back into fKeep (same/older created_at, MUST be treated as post-plan and preserved!).
+	if _, err := lib.RestoreItem(ctx, rw, itRestoredLater.Item.ID); err != nil {
+		t.Fatalf("RestoreItem itRestoredLater: %v", err)
+	}
+
+	// Preview via GetPlan BEFORE apply must surface all 5 mid-flight warnings cleanly.
+	preview, err := svc.GetPlan(ctx, rw, plan.ID)
+	if err != nil {
+		t.Fatalf("GetPlan mid-flight preview: %v", err)
+	}
+	warningByItem := make(map[string]domain.PlanWarning, len(preview.Diff.Warnings))
+	for _, w := range preview.Diff.Warnings {
+		warningByItem[w.ItemID] = w
+	}
+	if warningByItem[itTrash.Item.ID].Code != domain.PlanWarningItemTrashedSkipped {
+		t.Fatalf("expected item_trashed_skipped for %s, got %+v", itTrash.Item.ID, preview.Diff.Warnings)
+	}
+	if warningByItem[itPurge.Item.ID].Code != domain.PlanWarningItemMissingSkipped {
+		t.Fatalf("expected item_missing_skipped for %s, got %+v", itPurge.Item.ID, preview.Diff.Warnings)
+	}
+	if warningByItem[itNewSurviving.Item.ID].Code != domain.PlanWarningPostPlanItemPreserved {
+		t.Fatalf("expected post_plan_item_preserved for %s, got %+v", itNewSurviving.Item.ID, preview.Diff.Warnings)
+	}
+	if warningByItem[itRestoredLater.Item.ID].Code != domain.PlanWarningPostPlanItemPreserved {
+		t.Fatalf("expected post_plan_item_preserved for restored item %s, got %+v", itRestoredLater.Item.ID, preview.Diff.Warnings)
+	}
+	if warningByItem[itNewDeleted.Item.ID].Code != domain.PlanWarningItemMovedToInboxDeletedDir {
+		t.Fatalf("expected item_moved_to_inbox_deleted_folder for %s, got %+v", itNewDeleted.Item.ID, preview.Diff.Warnings)
+	}
+
+	// ApplyPlan MUST succeed cleanly without 422!
+	applied, err := svc.ApplyPlan(ctx, rw, plan.ID)
+	if err != nil {
+		t.Fatalf("ApplyPlan with mid-flight edits failed: %v", err)
+	}
+	if len(applied.Warnings) != 5 {
+		t.Fatalf("expected 5 apply warnings, got %d: %+v", len(applied.Warnings), applied.Warnings)
+	}
+
+	// Verify final DB state for every single item:
+	gotListed, err := lib.GetItem(ctx, rw, itBaselineListed.Item.ID)
+	if err != nil || gotListed.FolderID == nil || *gotListed.FolderID != fKeep.ID || gotListed.FolderName != "SurvivingRenamed" {
+		t.Fatalf("baseline listed item should be in SurvivingRenamed, got %+v err=%v", gotListed, err)
+	}
+	gotOmitted, err := lib.GetItem(ctx, rw, itBaselineOmitted.Item.ID)
+	if err != nil || gotOmitted.FolderID != nil {
+		t.Fatalf("baseline omitted item under item_mode=full should move to Inbox, got folder=%v err=%v", gotOmitted.FolderID, err)
+	}
+	gotNewSurviving, err := lib.GetItem(ctx, rw, itNewSurviving.Item.ID)
+	if err != nil || gotNewSurviving.FolderID == nil || *gotNewSurviving.FolderID != fKeep.ID || gotNewSurviving.Note != "Must stay in SurvivingRenamed" {
+		t.Fatalf("post-plan item in surviving folder MUST be preserved under item_mode=full, got %+v err=%v", gotNewSurviving, err)
+	}
+	gotRestored, err := lib.GetItem(ctx, rw, itRestoredLater.Item.ID)
+	if err != nil || gotRestored.FolderID == nil || *gotRestored.FolderID != fKeep.ID {
+		t.Fatalf("post-plan restored item in surviving folder MUST be preserved under item_mode=full, got %+v err=%v", gotRestored, err)
+	}
+	gotNewDeleted, err := lib.GetItem(ctx, rw, itNewDeleted.Item.ID)
+	if err != nil || gotNewDeleted.FolderID != nil || gotNewDeleted.Note != "Must safely go to Inbox" {
+		t.Fatalf("post-plan item in deleted folder MUST safely move to Inbox, got %+v err=%v", gotNewDeleted, err)
+	}
+	gotTrashed, err := lib.GetItem(ctx, rw, itTrash.Item.ID)
+	if err != nil || gotTrashed.DeletedAt == nil {
+		t.Fatalf("trashed item should remain in Trash, got %+v err=%v", gotTrashed, err)
+	}
+
+	// Reloading the applied plan via GetPlan preserves the recorded apply warnings.
+	reloadedPlan, err := svc.GetPlan(ctx, rw, plan.ID)
+	if err != nil || reloadedPlan.Status != domain.PlanStatusApplied || len(reloadedPlan.Diff.Warnings) != 5 {
+		t.Fatalf("expected applied plan to retain 5 warnings, got %+v err=%v", reloadedPlan.Diff.Warnings, err)
 	}
 }
 
