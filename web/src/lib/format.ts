@@ -125,6 +125,31 @@ export function extractDomain(rawUrl: string): string {
   }
 }
 
+export function formatDisplayUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return "";
+  try {
+    const u = new URL(trimmed);
+    if (u.protocol !== "http:" && u.protocol !== "https:") {
+      return trimmed;
+    }
+    const host = u.host.replace(/^www\./i, "");
+    let pathname = u.pathname;
+    try {
+      pathname = decodeURI(pathname);
+    } catch {
+      // keep raw pathname when percent-encoding is malformed
+    }
+    const cleanPath = pathname.replace(/\/+$/, "");
+    return `${host}${cleanPath}${u.search}`;
+  } catch {
+    return trimmed
+      .replace(/^https?:\/\//i, "")
+      .replace(/^www\./i, "")
+      .replace(/\/+$/, "");
+  }
+}
+
 export function safeExternalHref(rawUrl: string): string | undefined {
   try {
     const u = new URL(rawUrl);

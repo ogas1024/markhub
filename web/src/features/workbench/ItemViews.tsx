@@ -15,9 +15,9 @@ import {
 import { HighlightedMatches } from "../../components/HighlightedSnippet";
 import { TagBadge } from "../../components/TagBadge";
 import {
-  extractDomain,
   formatCompactNumber,
   formatDateShort,
+  formatDisplayUrl,
   formatDuration,
   formatRelativeDate,
   kindLabel,
@@ -32,6 +32,45 @@ import {
   triggerMissingThumbnailRefresh,
 } from "../../lib/thumbnail";
 import type { ItemDTO, ViewMode } from "../../lib/types";
+
+function ItemDisplayUrl({
+  item,
+  className = "",
+}: {
+  item: ItemDTO;
+  className?: string;
+}) {
+  const displayUrl = formatDisplayUrl(item.url);
+  const href = safeExternalHref(item.url);
+  if (!displayUrl) return null;
+
+  const baseClass =
+    "block w-fit max-w-full truncate font-mono text-xs text-zinc-600 dark:text-zinc-300";
+
+  if (!href) {
+    return (
+      <span title={item.url} className={`${baseClass} ${className}`.trim()}>
+        {displayUrl}
+      </span>
+    );
+  }
+
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={item.url}
+      onClick={(e) => {
+        e.stopPropagation();
+        triggerMissingThumbnailRefresh(item);
+      }}
+      className={`${baseClass} transition hover:text-zinc-900 hover:underline dark:hover:text-zinc-100 ${className}`.trim()}
+    >
+      {displayUrl}
+    </a>
+  );
+}
 
 function ItemThumb({
   item,
@@ -200,7 +239,7 @@ export function ItemViews({
 
               <div className="flex flex-1 flex-col p-3.5">
                 <div className="flex items-start justify-between gap-2">
-                  <h3 className="line-clamp-2 text-xs font-medium leading-snug text-zinc-900 dark:text-zinc-100">
+                  <h3 className="line-clamp-2 text-sm font-medium leading-snug text-zinc-900 dark:text-zinc-100">
                     {item.title}
                   </h3>
                   {href && (
@@ -220,16 +259,19 @@ export function ItemViews({
                   )}
                 </div>
 
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                  <span className="truncate">{extractDomain(item.url)}</span>
-                  {uploader && <span className="truncate">· {uploader}</span>}
-                  {item.folder_name && (
-                    <span className="inline-flex items-center gap-1 rounded bg-zinc-100 px-1.5 py-0 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                      <Folder className="h-2.5 w-2.5" />
-                      {item.folder_name}
-                    </span>
-                  )}
-                </div>
+                <ItemDisplayUrl item={item} className="mt-1" />
+
+                {(uploader || item.folder_name) && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {uploader && <span className="truncate">{uploader}</span>}
+                    {item.folder_name && (
+                      <span className="inline-flex items-center gap-1 rounded bg-zinc-100 px-1.5 py-0 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                        <Folder className="h-2.5 w-2.5" />
+                        {item.folder_name}
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {item.ai_summary && (!item.matches || item.matches.length === 0) && (
                   <p className="mt-1 line-clamp-2 text-[11px] text-zinc-500 dark:text-zinc-400">
@@ -257,15 +299,42 @@ export function ItemViews({
                   </div>
                 )}
 
-                <div className="mt-auto flex items-center justify-between pt-2.5 text-[10px] text-zinc-400">
-                  <span className="font-mono tabular-nums">
-                    {formatRelativeDate(item.source_created_at || item.created_at)}
-                  </span>
-                  {item.note && (
-                    <span className="inline-flex items-center gap-1 text-zinc-500 dark:text-zinc-400">
-                      <FileText className="h-3 w-3" />
-                      有笔记
-                    </span>
+                <div className="mt-auto flex items-center justify-between gap-2 pt-2.5 text-[10px] text-zinc-400">
+                  {isTrash ? (
+                    <div className="flex w-full items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+                      {onRestoreItem && (
+                        <button
+                          type="button"
+                          onClick={() => onRestoreItem(item)}
+                          className="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-0.5 text-[11px] text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                        >
+                          <RotateCcw className="h-3 w-3" />
+                          还原
+                        </button>
+                      )}
+                      {onPurgeItem && (
+                        <button
+                          type="button"
+                          onClick={() => onPurgeItem(item)}
+                          className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2 py-0.5 text-[11px] text-red-600 transition hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                          彻底清除
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <span className="font-mono tabular-nums">
+                        {formatRelativeDate(item.source_created_at || item.created_at)}
+                      </span>
+                      {item.note && (
+                        <span className="inline-flex items-center gap-1 text-zinc-500 dark:text-zinc-400">
+                          <FileText className="h-3 w-3" />
+                          有笔记
+                        </span>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -284,21 +353,18 @@ export function ItemViews({
             <thead>
               <tr className="border-b border-zinc-100 text-[11px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
                 {!isTrash && <th className="w-8 px-3 py-2.5" />}
-                <th className="px-3 py-2.5 font-medium">仓库 / 条目</th>
-                <th className="px-3 py-2.5 font-medium">语言 / 类型</th>
-                <th className="px-3 py-2.5 text-right font-medium">Stars</th>
-                <th className="px-3 py-2.5 font-medium">文件夹与标签</th>
-                <th className="px-3 py-2.5 text-right font-medium">更新时间</th>
+                <th className="px-3 py-2.5 font-medium">条目</th>
+                <th className="whitespace-nowrap px-3 py-2.5 font-medium">文件夹</th>
+                <th className="px-3 py-2.5 font-medium">标签</th>
+                <th className="whitespace-nowrap px-3 py-2.5 text-right font-medium">
+                  {isTrash ? "操作" : "时间"}
+                </th>
               </tr>
             </thead>
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
               {items.map((item) => {
                 const active = item.id === selectedItemId;
-                const desc = item.ai_summary || metaString(item.meta, "description");
-                const lang = metaString(item.meta, "primary_language");
-                const stars = metaNumber(item.meta, "stars");
                 const archived = metaBoolean(item.meta, "archived");
-                const pushedAt = metaString(item.meta, "pushed_at");
                 const href = safeExternalHref(item.url);
 
                 return (
@@ -318,89 +384,112 @@ export function ItemViews({
                           aria-label={`选择条目 ${item.title}`}
                           checked={selectedIds.has(item.id)}
                           onChange={() => onToggleSelectId(item.id)}
-                          className="mt-0.5 rounded border-zinc-300"
+                          className="mt-1 rounded border-zinc-300 dark:border-zinc-700"
                         />
                       </td>
                     )}
                     <td className="max-w-md px-3 py-2.5 align-top">
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-start gap-2.5">
                         <ItemThumb
                           item={item}
                           variant="table"
-                          className="h-6 w-8 shrink-0 rounded border border-zinc-200/70 dark:border-zinc-800"
+                          className="mt-0.5 h-7 w-9 shrink-0 rounded border border-zinc-200/70 dark:border-zinc-800"
                         />
-                        <span className="truncate font-medium text-zinc-900 dark:text-zinc-100">
-                          {item.title}
-                        </span>
-                        {archived && (
-                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-zinc-200 px-1 py-0 text-[10px] text-zinc-500 dark:border-zinc-700">
-                            <Archive className="h-2.5 w-2.5" />
-                            Archived
-                          </span>
-                        )}
-                        {href && (
-                          <a
-                            href={href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              triggerMissingThumbnailRefresh(item);
-                            }}
-                            aria-label="打开原始链接"
-                            className="shrink-0 text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-100"
-                          >
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
-                        )}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-[13px] font-medium text-zinc-900 dark:text-zinc-100">
+                              {item.title}
+                            </span>
+                            {archived && (
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded border border-zinc-200 px-1 py-0 text-[10px] text-zinc-500 dark:border-zinc-700">
+                                <Archive className="h-2.5 w-2.5" />
+                                Archived
+                              </span>
+                            )}
+                            {href && (
+                              <a
+                                href={href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  triggerMissingThumbnailRefresh(item);
+                                }}
+                                aria-label="打开原始链接"
+                                className="shrink-0 text-zinc-400 opacity-70 transition hover:text-zinc-900 hover:opacity-100 dark:hover:text-zinc-100"
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
+                          </div>
+                          <ItemDisplayUrl item={item} className="mt-0.5" />
+                          <HighlightedMatches matches={item.matches} maxItems={1} />
+                        </div>
                       </div>
-                      {desc && (
-                        <p className="mt-0.5 line-clamp-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                          {desc}
-                        </p>
-                      )}
-                      <HighlightedMatches matches={item.matches} maxItems={1} />
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 align-top text-zinc-600 dark:text-zinc-400">
-                      {lang ? (
-                        <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] dark:bg-zinc-800">
-                          {lang}
+                    <td className="whitespace-nowrap px-3 py-2.5 align-top">
+                      {item.folder_name ? (
+                        <span className="inline-flex items-center gap-1 rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+                          <Folder className="h-2.5 w-2.5 shrink-0" />
+                          {item.folder_name}
                         </span>
                       ) : (
-                        <span className="text-[11px] text-zinc-400">
-                          {extractDomain(item.url)} · {kindLabel(item.kind)}
+                        <span className="inline-flex rounded bg-zinc-100/70 px-1.5 py-0.5 text-[11px] text-zinc-400 dark:bg-zinc-800/50 dark:text-zinc-500">
+                          Inbox
                         </span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right align-top font-mono tabular-nums text-zinc-700 dark:text-zinc-300">
-                      {stars !== undefined ? (
-                        <span className="inline-flex items-center justify-end gap-1">
-                          <Star className="h-3 w-3 text-zinc-400" />
-                          {formatCompactNumber(stars)}
-                        </span>
-                      ) : (
-                        "—"
                       )}
                     </td>
                     <td className="px-3 py-2.5 align-top">
-                      <div className="flex flex-wrap items-center gap-1">
-                        {item.folder_name && (
-                          <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                            {item.folder_name}
-                          </span>
-                        )}
-                        {(item.tags ?? []).slice(0, 3).map((t) => (
-                          <TagBadge
-                            key={t.id}
-                            tag={t}
-                            compact
-                            onClick={() => onClickTag(t.id)}
-                          />
-                        ))}
-                      </div>
+                      {item.tags && item.tags.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1">
+                          {item.tags.slice(0, 4).map((t) => (
+                            <TagBadge
+                              key={t.id}
+                              tag={t}
+                              compact
+                              onClick={() => onClickTag(t.id)}
+                            />
+                          ))}
+                          {item.tags.length > 4 && (
+                            <span className="font-mono text-[10px] text-zinc-400">
+                              +{item.tags.length - 4}
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
-                    <td className="whitespace-nowrap px-3 py-2.5 text-right align-top font-mono text-[11px] tabular-nums text-zinc-400">
-                      {formatDateShort(pushedAt || item.source_created_at || item.created_at)}
+                    <td className="whitespace-nowrap px-3 py-2.5 text-right align-top">
+                      {isTrash ? (
+                        <div
+                          className="inline-flex items-center justify-end gap-1"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {onRestoreItem && (
+                            <button
+                              type="button"
+                              onClick={() => onRestoreItem(item)}
+                              className="inline-flex items-center gap-1 rounded-md border border-zinc-200 px-2 py-0.5 text-[11px] text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              还原
+                            </button>
+                          )}
+                          {onPurgeItem && (
+                            <button
+                              type="button"
+                              onClick={() => onPurgeItem(item)}
+                              className="inline-flex items-center gap-1 rounded-md border border-red-200 px-2 py-0.5 text-[11px] text-red-600 transition hover:bg-red-50 dark:border-red-900 dark:text-red-400 dark:hover:bg-red-950/40"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                              彻底清除
+                            </button>
+                          )}
+                        </div>
+                      ) : (
+                        <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                          {formatDateShort(item.source_created_at || item.created_at)}
+                        </span>
+                      )}
                     </td>
                   </tr>
                 );
@@ -506,10 +595,9 @@ export function ItemViews({
                 </div>
               </div>
 
+              <ItemDisplayUrl item={item} className="mt-0.5" />
+
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                <span className="truncate text-zinc-500 dark:text-zinc-400">
-                  {extractDomain(item.url)}
-                </span>
                 <span className="font-mono text-[10px] text-zinc-400">
                   {kindLabel(item.kind)}
                 </span>

@@ -16,6 +16,10 @@ import {
   buildFolderPathMap,
   flattenFolderTree,
 } from "../../lib/format";
+import {
+  readStoredViewMode,
+  writeStoredViewMode,
+} from "../../lib/viewMode";
 import type {
   DraftTagStatsDTO,
   FolderDTO,
@@ -100,10 +104,13 @@ export function WorkbenchPage({
     [scope, smartLists],
   );
 
-  const [viewModeState, setViewModeState] = useState<{ key: string; mode: ViewMode }>({
-    key: scopeKey,
-    mode: "list",
-  });
+  const [preferredViewMode, setPreferredViewMode] = useState<ViewMode>(() =>
+    readStoredViewMode(),
+  );
+  const [smartListViewOverride, setSmartListViewOverride] = useState<{
+    key: string;
+    mode: ViewMode;
+  } | null>(null);
   const [kindFilter, setKindFilter] = useState<"" | ItemKind>("");
   const [sortState, setSortState] = useState<{
     key: string;
@@ -130,13 +137,19 @@ export function WorkbenchPage({
   const isTrash = scope.type === "trash";
   const isSmartList = scope.type === "smartlist";
 
-  const viewMode: ViewMode =
-    viewModeState.key === scopeKey
-      ? viewModeState.mode
-      : isSmartList && activeSmartList
-        ? activeSmartList.view_mode
-        : "list";
-  const setViewMode = (mode: ViewMode) => setViewModeState({ key: scopeKey, mode });
+  const viewMode: ViewMode = isSmartList
+    ? smartListViewOverride?.key === scopeKey
+      ? smartListViewOverride.mode
+      : (activeSmartList?.view_mode ?? "list")
+    : preferredViewMode;
+  const setViewMode = (mode: ViewMode) => {
+    if (isSmartList) {
+      setSmartListViewOverride({ key: scopeKey, mode });
+      return;
+    }
+    setPreferredViewMode(mode);
+    writeStoredViewMode(mode);
+  };
 
   const sortBy: SmartListSortBy =
     sortState.key === scopeKey
@@ -251,6 +264,7 @@ export function WorkbenchPage({
       return data;
     },
     onSuccess: () => {
+      setSmartListViewOverride(null);
       void qc.invalidateQueries({ queryKey: ["smartlists"] });
       void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
     },
@@ -495,8 +509,6 @@ export function WorkbenchPage({
                     const next = e.target.value as "" | ItemKind;
                     setKindFilter(next);
                     setOffset(0);
-                    if (next === "video") setViewMode("card");
-                    else if (next === "repo") setViewMode("table");
                   }}
                   className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
                 >
@@ -578,13 +590,14 @@ export function WorkbenchPage({
                 {(
                   [
                     { id: "list", label: "列表", icon: List },
-                    { id: "card", label: "视频卡片", icon: LayoutGrid },
-                    { id: "table", label: "仓库表格", icon: Table2 },
+                    { id: "card", label: "卡片", icon: LayoutGrid },
+                    { id: "table", label: "表格", icon: Table2 },
                   ] as const
                 ).map(({ id, label, icon: Icon }) => (
                   <button
                     key={id}
                     type="button"
+                    aria-pressed={viewMode === id}
                     onClick={() => setViewMode(id)}
                     className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] transition ${
                       viewMode === id
