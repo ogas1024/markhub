@@ -144,6 +144,10 @@ func (r *Runner) PrintUsage() {
   markhub snapshots restore <snapshot_id> [--label TEXT] [--restore-guide] [--json]
   markhub snapshots create [--label TEXT] [--json]
   markhub tags list [--draft] [--formal] [--status formal|draft] [-q QUERY] [--json]
+  markhub tags create --name NAME [--alias A ...] [--status formal|draft] [--parent ID] [--description TEXT] [--json]
+  markhub tags update <id-or-name> [--name NEW] [--keep-old-name] [--promote-alias ALIAS] [--add-alias A ...] [--remove-alias A ...] [--aliases A,B] [--status formal|draft] [--parent ID|--clear-parent] [--description TEXT] [--json]
+  markhub tags merge <source-id-or-name> --into <target-id-or-name> [--add-as-alias=true|false] [--json]
+  markhub tags delete <id-or-name> [--json]
   markhub search <query> [--folder ID] [--inbox] [--tag ID] [--platform P] [--kind K] [--json]
   markhub item get <item_id> [--json]
   markhub whoami [--json]`)
@@ -612,11 +616,25 @@ func (r *Runner) runSnapshots(ctx context.Context, defaults connFlags, args []st
 
 func (r *Runner) runTags(ctx context.Context, defaults connFlags, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: markhub tags list [--draft|--formal|--status S] [-q QUERY] [--json]")
+		return errors.New("usage: markhub tags <list|create|update|merge|delete> [args]")
 	}
-	if args[0] != "list" {
-		return fmt.Errorf("unknown tags subcommand %q (expected: list)", args[0])
+	switch args[0] {
+	case "list":
+		return r.runTagsList(ctx, defaults, args[1:])
+	case "create":
+		return r.runTagsCreate(ctx, defaults, args[1:])
+	case "update":
+		return r.runTagsUpdate(ctx, defaults, args[1:])
+	case "merge":
+		return r.runTagsMerge(ctx, defaults, args[1:])
+	case "delete":
+		return r.runTagsDelete(ctx, defaults, args[1:])
+	default:
+		return fmt.Errorf("unknown tags subcommand %q (expected: list, create, update, merge, delete)", args[0])
 	}
+}
+
+func (r *Runner) runTagsList(ctx context.Context, defaults connFlags, args []string) error {
 	fs := r.newFlagSet("tags list")
 	cf := r.bindConnFlags(fs, defaults)
 	draft := fs.Bool("draft", false, "Only list Draft Tags")
@@ -626,7 +644,7 @@ func (r *Runner) runTags(ctx context.Context, defaults connFlags, args []string)
 	fs.StringVar(query, "q", "", "Alias for --query")
 	asJSON := fs.Bool("json", false, "Output raw JSON")
 
-	if err := parseFlexibleFlags(fs, args[1:]); err != nil {
+	if err := parseFlexibleFlags(fs, args); err != nil {
 		return err
 	}
 	if *draft && *formal {
@@ -658,6 +676,291 @@ func (r *Runner) runTags(ctx context.Context, defaults connFlags, args []string)
 	}
 	_, err = io.WriteString(r.Out, FormatTagList(res))
 	return err
+}
+
+func (r *Runner) runTagsCreate(ctx context.Context, defaults connFlags, args []string) error {
+	fs := r.newFlagSet("tags create")
+	cf := r.bindConnFlags(fs, defaults)
+	name := fs.String("name", "", "Primary tag name (required)")
+	var aliases multiStringFlag
+	fs.Var(&aliases, "alias", "Initial alias (repeatable)")
+	status := fs.String("status", "", "Tag status (formal or draft)")
+	parent := fs.String("parent", "", "Optional parent tag ID or name (max depth 2)")
+	description := fs.String("description", "", "Optional tag description")
+	asJSON := fs.Bool("json", false, "Output raw JSON")
+
+	if err := parseFlexibleFlags(fs, args); err != nil {
+		return err
+	}
+	trimmedName := strings.TrimSpace(*name)
+	if trimmedName == "" {
+		return errors.New("usage: markhub tags create --name NAME [--alias A ...] [--status formal|draft] [--parent ID] [--description TEXT] [--json]")
+	}
+	client, err := r.newClient(cf)
+	if err != nil {
+		return err
+	}
+	var parentID *string
+	if strings.TrimSpace(*parent) != "" {
+		resolved, err := resolveTagID(ctx, client, *parent)
+		if err != nil {
+			return fmt.Errorf("resolve --parent: %w", err)
+		}
+		parentID = &resolved
+	}
+	tag, err := client.CreateTag(ctx, CreateTagRequest{
+		ParentID:    parentID,
+		Name:        trimmedName,
+		Aliases:     []string(aliases),
+		Status:      strings.TrimSpace(*status),
+		Description: *description,
+	})
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return r.writeJSON(tag)
+	}
+	_, err = io.WriteString(r.Out, FormatTagMutation("Created", tag))
+	return err
+}
+
+func (r *Runner) runTagsUpdate(ctx context.Context, defaults connFlags, args []string) error {
+	fs := r.newFlagSet("tags update")
+	cf := r.bindConnFlags(fs, defaults)
+	name := fs.String("name", "", "New primary tag name")
+	keepOldName := fs.Bool("keep-old-name", false, "Preserve previous primary name at aliases[0] when renaming")
+	promoteAlias := fs.String("promote-alias", "", "Atomically promote an existing alias to primary name (moving old name to aliases[0])")
+	var addAliases multiStringFlag
+	fs.Var(&addAliases, "add-alias", "Incrementally add an alias (repeatable)")
+	var removeAliases multiStringFlag
+	fs.Var(&removeAliases, "remove-alias", "Incrementally remove an alias (repeatable)")
+	aliasesCSV := fs.String("aliases", "", "Replace full alias list (comma-separated, preserving order; empty string clears all)")
+	status := fs.String("status", "", "Update tag status (formal or draft)")
+	parent := fs.String("parent", "", "Set parent tag ID or name (max depth 2)")
+	clearParent := fs.Bool("clear-parent", false, "Clear parent tag (make top-level)")
+	description := fs.String("description", "", "Update tag description")
+	asJSON := fs.Bool("json", false, "Output raw JSON")
+
+	if err := parseFlexibleFlags(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 {
+		return errors.New("usage: markhub tags update <id-or-name> [--name NEW] [--keep-old-name] [--promote-alias ALIAS] [--add-alias A ...] [--remove-alias A ...] [--aliases A,B] [--status formal|draft] [--parent ID|--clear-parent] [--description TEXT] [--json]")
+	}
+	if flagWasSet(fs, "parent") && *clearParent {
+		return errors.New("--parent and --clear-parent cannot be combined")
+	}
+
+	req := UpdateTagRequest{}
+	hasChange := false
+	if flagWasSet(fs, "name") {
+		v := *name
+		req.Name = &v
+		hasChange = true
+	}
+	if *keepOldName {
+		req.KeepOldNameAsAlias = true
+		hasChange = true
+	}
+	if flagWasSet(fs, "promote-alias") {
+		v := *promoteAlias
+		req.PromoteAlias = &v
+		hasChange = true
+	}
+	if flagWasSet(fs, "aliases") {
+		req.AliasesSet = true
+		req.Aliases = splitCSVAliases(*aliasesCSV)
+		hasChange = true
+	}
+	if len(addAliases) > 0 {
+		req.AddAliases = []string(addAliases)
+		hasChange = true
+	}
+	if len(removeAliases) > 0 {
+		req.RemoveAliases = []string(removeAliases)
+		hasChange = true
+	}
+	if flagWasSet(fs, "status") {
+		v := strings.TrimSpace(*status)
+		req.Status = &v
+		hasChange = true
+	}
+	if flagWasSet(fs, "description") {
+		v := *description
+		req.Description = &v
+		hasChange = true
+	}
+	if *clearParent {
+		req.ParentIDSet = true
+		req.ParentID = nil
+		hasChange = true
+	}
+	if flagWasSet(fs, "parent") {
+		hasChange = true
+	}
+	if !hasChange {
+		return errors.New("at least one update flag is required (e.g. --name, --promote-alias, --add-alias, --remove-alias, --aliases, --status, --parent, --clear-parent, --description)")
+	}
+
+	client, err := r.newClient(cf)
+	if err != nil {
+		return err
+	}
+	tagID, err := resolveTagID(ctx, client, fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	if flagWasSet(fs, "parent") {
+		if strings.TrimSpace(*parent) == "" {
+			req.ParentIDSet = true
+			req.ParentID = nil
+		} else {
+			resolvedParent, err := resolveTagID(ctx, client, *parent)
+			if err != nil {
+				return fmt.Errorf("resolve --parent: %w", err)
+			}
+			req.ParentIDSet = true
+			req.ParentID = &resolvedParent
+		}
+	}
+
+	tag, err := client.UpdateTag(ctx, tagID, req)
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return r.writeJSON(tag)
+	}
+	_, err = io.WriteString(r.Out, FormatTagMutation("Updated", tag))
+	return err
+}
+
+func (r *Runner) runTagsMerge(ctx context.Context, defaults connFlags, args []string) error {
+	fs := r.newFlagSet("tags merge")
+	cf := r.bindConnFlags(fs, defaults)
+	into := fs.String("into", "", "Target tag ID or name (required)")
+	addAsAlias := fs.Bool("add-as-alias", true, "Add source tag's primary name as an alias on the target tag")
+	asJSON := fs.Bool("json", false, "Output raw JSON")
+
+	if err := parseFlexibleFlags(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 || strings.TrimSpace(*into) == "" {
+		return errors.New("usage: markhub tags merge <source-id-or-name> --into <target-id-or-name> [--add-as-alias=true|false] [--json]")
+	}
+	client, err := r.newClient(cf)
+	if err != nil {
+		return err
+	}
+	sourceID, err := resolveTagID(ctx, client, fs.Arg(0))
+	if err != nil {
+		return fmt.Errorf("resolve source tag: %w", err)
+	}
+	targetID, err := resolveTagID(ctx, client, *into)
+	if err != nil {
+		return fmt.Errorf("resolve target tag: %w", err)
+	}
+	tag, err := client.MergeTag(ctx, sourceID, MergeTagRequest{
+		TargetTagID: targetID,
+		AddAsAlias:  *addAsAlias,
+	})
+	if err != nil {
+		return err
+	}
+	if *asJSON {
+		return r.writeJSON(tag)
+	}
+	_, err = io.WriteString(r.Out, FormatTagMutation("Merged into", tag))
+	return err
+}
+
+func (r *Runner) runTagsDelete(ctx context.Context, defaults connFlags, args []string) error {
+	fs := r.newFlagSet("tags delete")
+	cf := r.bindConnFlags(fs, defaults)
+	asJSON := fs.Bool("json", false, "Output raw JSON")
+
+	if err := parseFlexibleFlags(fs, args); err != nil {
+		return err
+	}
+	if fs.NArg() < 1 {
+		return errors.New("usage: markhub tags delete <id-or-name> [--json]")
+	}
+	client, err := r.newClient(cf)
+	if err != nil {
+		return err
+	}
+	tagID, err := resolveTagID(ctx, client, fs.Arg(0))
+	if err != nil {
+		return err
+	}
+	if err := client.DeleteTag(ctx, tagID); err != nil {
+		return err
+	}
+	if *asJSON {
+		return r.writeJSON(struct {
+			OK bool   `json:"ok"`
+			ID string `json:"id"`
+		}{OK: true, ID: tagID})
+	}
+	_, err = fmt.Fprintf(r.Out, "Deleted Tag: %s\n", tagID)
+	return err
+}
+
+func resolveTagID(ctx context.Context, client *Client, ref string) (string, error) {
+	trimmed := strings.TrimSpace(ref)
+	if trimmed == "" {
+		return "", errors.New("tag id or name is required")
+	}
+	if strings.HasPrefix(trimmed, "tag_") {
+		return trimmed, nil
+	}
+	res, err := client.ListTags(ctx, "", "")
+	if err != nil {
+		return "", err
+	}
+	for _, t := range res.Tags {
+		if t.ID == trimmed {
+			return t.ID, nil
+		}
+	}
+	for _, t := range res.Tags {
+		if strings.EqualFold(t.Name, trimmed) {
+			return t.ID, nil
+		}
+	}
+	for _, t := range res.Tags {
+		for _, a := range t.Aliases {
+			if strings.EqualFold(a, trimmed) {
+				return t.ID, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("tag %q not found", trimmed)
+}
+
+type multiStringFlag []string
+
+func (m *multiStringFlag) String() string {
+	return strings.Join(*m, ",")
+}
+
+func (m *multiStringFlag) Set(val string) error {
+	*m = append(*m, val)
+	return nil
+}
+
+func splitCSVAliases(raw string) []string {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ',' || r == '，'
+	})
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 func (r *Runner) runSearch(ctx context.Context, defaults connFlags, args []string) error {

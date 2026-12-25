@@ -71,6 +71,7 @@ import type {
 export type WorkbenchScope =
   | { type: "all" }
   | { type: "inbox" }
+  | { type: "tags"; initialTab?: "all" | "formal" | "draft" }
   | { type: "draft_tags" }
   | { type: "trash" }
   | { type: "folder"; folderId: string }
@@ -852,7 +853,8 @@ export function Sidebar({
     ];
   })();
 
-  const formalTags = tags.filter((t) => t.status === "formal").slice(0, 24);
+  const allFormalTags = tags.filter((t) => t.status === "formal");
+  const formalTags = allFormalTags.slice(0, 24);
   const draftCount = draftStats?.draft_count ?? tags.filter((t) => t.status === "draft").length;
   const needsCleanup = draftStats?.needs_cleanup ?? false;
   const overdueCount = draftStats?.overdue_draft_count ?? 0;
@@ -1109,48 +1111,74 @@ export function Sidebar({
           )}
         </div>
 
-        {formalTags.length > 0 && (
-          <div>
+        <div>
+          <div className="mb-1 flex items-center justify-between gap-1 pr-2.5 pl-2.5">
             <button
               type="button"
               onClick={() => setTagsExpanded((v) => !v)}
-              className="mb-1 flex w-full items-center justify-between pr-3 pl-2.5 text-[11px] font-medium text-zinc-400 hover:text-zinc-600 dark:text-zinc-500 dark:hover:text-zinc-300"
+              className="flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-600 dark:text-zinc-500 dark:hover:text-zinc-300"
             >
-              <span>正式标签</span>
               {tagsExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+              <span>正式标签</span>
             </button>
-            {tagsExpanded && (
-              <ul className="space-y-0.5">
-                {formalTags.map((tag) => {
-                  const isActive = activeTagId === tag.id;
-                  return (
-                    <li key={tag.id}>
-                      <button
-                        type="button"
-                        title={
-                          tag.aliases && tag.aliases.length > 0
-                            ? `${tag.name} · 别名: ${tag.aliases.join(", ")}`
-                            : tag.name
-                        }
-                        onClick={() => selectWorkbench({ type: "tag", tagId: tag.id })}
-                        className={`flex w-full items-center justify-between gap-2 rounded-lg py-1 pr-3 pl-2.5 text-xs transition ${
-                          isActive
-                            ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
-                            : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-900"
-                        }`}
-                      >
-                        <span className="truncate font-mono text-[11px]">#{tag.name}</span>
-                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400">
-                          {tag.total_item_count ?? tag.item_count ?? 0}
-                        </span>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
+            <button
+              type="button"
+              onClick={() => selectWorkbench({ type: "tags", initialTab: "all" })}
+              className={`rounded px-1.5 py-0.5 text-[11px] transition ${
+                isWorkbench && scope.type === "tags"
+                  ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
+                  : "text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-800 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              }`}
+            >
+              标签管理
+            </button>
           </div>
-        )}
+          {tagsExpanded && (
+            <>
+              {formalTags.length === 0 ? (
+                <p className="px-2.5 py-1.5 text-[11px] text-zinc-400">暂无正式标签</p>
+              ) : (
+                <ul className="space-y-0.5">
+                  {formalTags.map((tag) => {
+                    const isActive = activeTagId === tag.id;
+                    return (
+                      <li key={tag.id}>
+                        <button
+                          type="button"
+                          title={
+                            tag.aliases && tag.aliases.length > 0
+                              ? `${tag.name} · 别名: ${tag.aliases.join(", ")}`
+                              : tag.name
+                          }
+                          onClick={() => selectWorkbench({ type: "tag", tagId: tag.id })}
+                          className={`flex w-full items-center justify-between gap-2 rounded-lg py-1 pr-3 pl-2.5 text-xs transition ${
+                            isActive
+                              ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
+                              : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-900"
+                          }`}
+                        >
+                          <span className="truncate font-mono text-[11px]">#{tag.name}</span>
+                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400">
+                            {tag.total_item_count ?? tag.item_count ?? 0}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {allFormalTags.length > 24 && (
+                <button
+                  type="button"
+                  onClick={() => selectWorkbench({ type: "tags", initialTab: "formal" })}
+                  className="mt-1 flex w-full items-center justify-between rounded-lg py-1 pr-3 pl-2.5 text-[11px] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+                >
+                  <span>查看全部 {allFormalTags.length} 个正式标签…</span>
+                </button>
+              )}
+            </>
+          )}
+        </div>
 
         <div className="space-y-0.5 border-t border-zinc-200 pt-3 dark:border-zinc-800">
           <button

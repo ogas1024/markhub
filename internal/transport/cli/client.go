@@ -186,6 +186,33 @@ type ListTagsResponse struct {
 	Stats DraftTagStats `json:"stats"`
 }
 
+type CreateTagRequest struct {
+	ParentID    *string
+	Name        string
+	Aliases     []string
+	Status      string
+	Description string
+}
+
+type UpdateTagRequest struct {
+	ParentIDSet        bool
+	ParentID           *string
+	Name               *string
+	KeepOldNameAsAlias bool
+	AliasesSet         bool
+	Aliases            []string
+	AddAliases         []string
+	RemoveAliases      []string
+	PromoteAlias       *string
+	Status             *string
+	Description        *string
+}
+
+type MergeTagRequest struct {
+	TargetTagID string
+	AddAsAlias  bool
+}
+
 type Item struct {
 	ID                 string         `json:"id"`
 	URL                string         `json:"url"`
@@ -578,6 +605,79 @@ func (c *Client) ListTags(ctx context.Context, query, status string) (ListTagsRe
 	var out ListTagsResponse
 	err := c.doJSON(ctx, http.MethodGet, "/api/v1/tags", params, nil, &out)
 	return out, err
+}
+
+func (c *Client) CreateTag(ctx context.Context, in CreateTagRequest) (Tag, error) {
+	body := map[string]any{
+		"name": strings.TrimSpace(in.Name),
+	}
+	if in.ParentID != nil && strings.TrimSpace(*in.ParentID) != "" {
+		body["parent_id"] = strings.TrimSpace(*in.ParentID)
+	}
+	if len(in.Aliases) > 0 {
+		body["aliases"] = in.Aliases
+	}
+	if strings.TrimSpace(in.Status) != "" {
+		body["status"] = strings.TrimSpace(in.Status)
+	}
+	if strings.TrimSpace(in.Description) != "" {
+		body["description"] = strings.TrimSpace(in.Description)
+	}
+	var out Tag
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/tags", nil, body, &out)
+	return out, err
+}
+
+func (c *Client) UpdateTag(ctx context.Context, id string, in UpdateTagRequest) (Tag, error) {
+	body := map[string]any{}
+	if in.ParentIDSet {
+		body["parent_id"] = in.ParentID
+	}
+	if in.Name != nil {
+		body["name"] = *in.Name
+	}
+	if in.KeepOldNameAsAlias {
+		body["keep_old_name_as_alias"] = true
+	}
+	if in.AliasesSet {
+		aliases := in.Aliases
+		if aliases == nil {
+			aliases = []string{}
+		}
+		body["aliases"] = aliases
+	}
+	if len(in.AddAliases) > 0 {
+		body["add_aliases"] = in.AddAliases
+	}
+	if len(in.RemoveAliases) > 0 {
+		body["remove_aliases"] = in.RemoveAliases
+	}
+	if in.PromoteAlias != nil {
+		body["promote_alias"] = *in.PromoteAlias
+	}
+	if in.Status != nil {
+		body["status"] = *in.Status
+	}
+	if in.Description != nil {
+		body["description"] = *in.Description
+	}
+	var out Tag
+	err := c.doJSON(ctx, http.MethodPatch, "/api/v1/tags/"+url.PathEscape(strings.TrimSpace(id)), nil, body, &out)
+	return out, err
+}
+
+func (c *Client) MergeTag(ctx context.Context, sourceID string, in MergeTagRequest) (Tag, error) {
+	body := map[string]any{
+		"target_tag_id": strings.TrimSpace(in.TargetTagID),
+		"add_as_alias":  in.AddAsAlias,
+	}
+	var out Tag
+	err := c.doJSON(ctx, http.MethodPost, "/api/v1/tags/"+url.PathEscape(strings.TrimSpace(sourceID))+"/merge", nil, body, &out)
+	return out, err
+}
+
+func (c *Client) DeleteTag(ctx context.Context, id string) error {
+	return c.doJSON(ctx, http.MethodDelete, "/api/v1/tags/"+url.PathEscape(strings.TrimSpace(id)), nil, nil, nil)
 }
 
 func (c *Client) CreatePlan(ctx context.Context, yamlText, title string) (PendingPlan, error) {

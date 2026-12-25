@@ -51,7 +51,7 @@ import type {
   TagDTO,
   ViewMode,
 } from "../../lib/types";
-import { DraftTagsPanel } from "./DraftTagsPanel";
+import { TagsPanel } from "./TagsPanel";
 import { ItemDetailDrawer } from "./ItemDetailDrawer";
 import { ItemViews } from "./ItemViews";
 import type { WorkbenchScope } from "./Sidebar";
@@ -87,6 +87,8 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
 
 function getScopeKey(scope: WorkbenchScope): string {
   switch (scope.type) {
+    case "tags":
+      return `tags:${scope.initialTab ?? "all"}`;
     case "folder":
       return `folder:${scope.folderId}`;
     case "tag":
@@ -211,7 +213,7 @@ export function WorkbenchPage({
     };
   }, []);
 
-  const isDraftView = scope.type === "draft_tags";
+  const isTagsManagerView = scope.type === "tags" || scope.type === "draft_tags";
   const isTrash = scope.type === "trash";
   const isSmartList = scope.type === "smartlist";
 
@@ -274,7 +276,7 @@ export function WorkbenchPage({
       sortBy,
       offset,
     ],
-    enabled: !isDraftView && !isSmartList,
+    enabled: !isTagsManagerView && !isSmartList,
     queryFn: async () => {
       const regularSortBy =
         sortBy === "stars" || sortBy === "duration" ? "created_at" : sortBy;
@@ -559,6 +561,8 @@ export function WorkbenchPage({
         return "全部条目";
       case "inbox":
         return "收件箱";
+      case "tags":
+        return "标签管理";
       case "draft_tags":
         return "草稿标签";
       case "trash":
@@ -579,7 +583,7 @@ export function WorkbenchPage({
   const total = activeQuery.data?.total ?? 0;
 
   const canSaveCurrentAsSmartList =
-    !isDraftView &&
+    !isTagsManagerView &&
     !isTrash &&
     !isSmartList &&
     Boolean(
@@ -802,7 +806,7 @@ export function WorkbenchPage({
             <h1 className="truncate text-sm font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
               {heading}
             </h1>
-            {!isDraftView && (
+            {!isTagsManagerView && (
               <span className="rounded-md bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] tabular-nums text-zinc-500 dark:bg-zinc-900 dark:text-zinc-400">
                 {total}
               </span>
@@ -810,7 +814,7 @@ export function WorkbenchPage({
           </div>
 
           <div className="flex min-w-0 flex-1 flex-wrap items-center justify-end gap-2">
-            {!isDraftView && (
+            {!isTagsManagerView && (
               <div className="relative flex w-full min-w-0 flex-1 items-center sm:min-w-48 sm:max-w-xs">
                 <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-zinc-400" />
                 <input
@@ -859,7 +863,7 @@ export function WorkbenchPage({
           </div>
         </header>
 
-        {!isDraftView && (
+        {!isTagsManagerView && (
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-zinc-50/50 px-3 py-2 text-xs sm:px-5 dark:border-zinc-800/80 dark:bg-zinc-950/60">
             <div className="flex flex-wrap items-center gap-2">
               {!isSmartList && (
@@ -1013,10 +1017,12 @@ export function WorkbenchPage({
             </p>
           )}
 
-          {isDraftView ? (
-            <DraftTagsPanel
+          {isTagsManagerView ? (
+            <TagsPanel
+              key={scopeKey}
               tags={tags}
               stats={draftStats}
+              initialTab={scope.type === "draft_tags" ? "draft" : (scope.initialTab ?? "all")}
               onSelectTagFilter={(tagId) => {
                 onSelectScope({ type: "tag", tagId });
                 setOffset(0);
