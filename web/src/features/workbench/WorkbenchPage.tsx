@@ -104,7 +104,6 @@ export function WorkbenchPage({
     key: scopeKey,
     mode: "list",
   });
-  const [platformFilter, setPlatformFilter] = useState("");
   const [kindFilter, setKindFilter] = useState<"" | ItemKind>("");
   const [sortState, setSortState] = useState<{
     key: string;
@@ -179,7 +178,6 @@ export function WorkbenchPage({
       "items",
       scope,
       searchQueryText.trim(),
-      platformFilter,
       kindFilter,
       sortBy,
       offset,
@@ -195,7 +193,6 @@ export function WorkbenchPage({
             ...(scope.type === "trash" ? { trash: true } : {}),
             ...(scope.type === "folder" ? { folder_id: scope.folderId, include_subfolders: true } : {}),
             ...(scope.type === "tag" ? { tag_id: scope.tagId } : {}),
-            ...(platformFilter ? { platform: platformFilter } : {}),
             ...(kindFilter ? { kind: kindFilter } : {}),
             ...(searchQueryText.trim() ? { q: searchQueryText.trim() } : {}),
             sort_by: regularSortBy,
@@ -369,7 +366,6 @@ export function WorkbenchPage({
     !isSmartList &&
     Boolean(
       searchQueryText.trim() ||
-        platformFilter ||
         kindFilter ||
         scope.type === "folder" ||
         scope.type === "tag" ||
@@ -384,9 +380,6 @@ export function WorkbenchPage({
       clauses.push({ field: "folder_id", op: "eq", value: scope.folderId });
     } else if (scope.type === "tag") {
       clauses.push({ field: "tag_id", op: "eq", value: scope.tagId });
-    }
-    if (platformFilter) {
-      clauses.push({ field: "platform", op: "eq", value: platformFilter });
     }
     if (kindFilter) {
       clauses.push({ field: "kind", op: "eq", value: kindFilter });
@@ -495,46 +488,24 @@ export function WorkbenchPage({
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-zinc-200/80 bg-zinc-50/50 px-3 py-2 text-xs sm:px-5 dark:border-zinc-800/80 dark:bg-zinc-950/60">
             <div className="flex flex-wrap items-center gap-2">
               {!isSmartList && (
-                <>
-                  <select
-                    aria-label="按平台筛选"
-                    value={platformFilter}
-                    onChange={(e) => {
-                      setPlatformFilter(e.target.value);
-                      setOffset(0);
-                    }}
-                    className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
-                  >
-                    <option value="">全部平台</option>
-                    <option value="bilibili">B 站</option>
-                    <option value="github">GitHub</option>
-                    <option value="youtube">YouTube</option>
-                    <option value="x">X</option>
-                    <option value="linuxdo">Linux.DO</option>
-                    <option value="nodeseek">NodeSeek</option>
-                    <option value="reddit">Reddit</option>
-                    <option value="web">网页</option>
-                  </select>
-
-                  <select
-                    aria-label="按类型筛选"
-                    value={kindFilter}
-                    onChange={(e) => {
-                      const next = e.target.value as "" | ItemKind;
-                      setKindFilter(next);
-                      setOffset(0);
-                      if (next === "video") setViewMode("card");
-                      else if (next === "repo") setViewMode("table");
-                    }}
-                    className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
-                  >
-                    <option value="">全部类型</option>
-                    <option value="video">视频 (video)</option>
-                    <option value="repo">仓库 (repo)</option>
-                    <option value="account">账号 (account)</option>
-                    <option value="link">链接 (link)</option>
-                  </select>
-                </>
+                <select
+                  aria-label="按类型筛选"
+                  value={kindFilter}
+                  onChange={(e) => {
+                    const next = e.target.value as "" | ItemKind;
+                    setKindFilter(next);
+                    setOffset(0);
+                    if (next === "video") setViewMode("card");
+                    else if (next === "repo") setViewMode("table");
+                  }}
+                  className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-900"
+                >
+                  <option value="">全部类型</option>
+                  <option value="video">视频 (video)</option>
+                  <option value="repo">仓库 (repo)</option>
+                  <option value="account">账号 (account)</option>
+                  <option value="link">链接 (link)</option>
+                </select>
               )}
 
               <select

@@ -18,6 +18,7 @@ import { api, extractErrorDetail } from "../../api/client";
 import { MarkdownView } from "../../components/MarkdownView";
 import { TagInput, type SelectedTagChip } from "../../components/TagInput";
 import {
+  extractDomain,
   formatCompactNumber,
   formatDateTime,
   formatDuration,
@@ -25,7 +26,6 @@ import {
   metaBoolean,
   metaNumber,
   metaString,
-  platformLabel,
   safeExternalHref,
   type FlatFolderOption,
 } from "../../lib/format";
@@ -290,21 +290,24 @@ export function ItemDetailDrawer({
       onKeyDown={handleShortcutSave}
       className="safe-bottom flex h-full w-full flex-col border-l border-zinc-200 bg-white lg:w-[420px] lg:shrink-0 dark:border-zinc-800 dark:bg-zinc-900"
     >
-      <div className="flex h-13 shrink-0 items-center justify-between border-b border-zinc-200 px-4 dark:border-zinc-800">
-        <div className="flex items-center gap-1.5 text-xs">
-          <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200">
-            {platformLabel(item.platform)}
+      <div className="flex h-13 shrink-0 items-center justify-between gap-2 border-b border-zinc-200 px-4 dark:border-zinc-800">
+        <div className="flex min-w-0 items-center gap-1.5 text-xs">
+          <span
+            title={extractDomain(item.url)}
+            className="truncate rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-200"
+          >
+            {extractDomain(item.url)}
           </span>
-          <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+          <span className="shrink-0 rounded bg-zinc-100 px-1.5 py-0.5 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
             {kindLabel(item.kind)}
           </span>
           {isTrashed && (
-            <span className="rounded bg-red-50 px-1.5 py-0.5 text-[11px] text-red-600 dark:bg-red-950/50 dark:text-red-300">
+            <span className="shrink-0 rounded bg-red-50 px-1.5 py-0.5 text-[11px] text-red-600 dark:bg-red-950/50 dark:text-red-300">
               回收站
             </span>
           )}
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           {href && (
             <a
               href={href}

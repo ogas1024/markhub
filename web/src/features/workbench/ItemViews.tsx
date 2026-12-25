@@ -24,7 +24,6 @@ import {
   metaBoolean,
   metaNumber,
   metaString,
-  platformLabel,
   safeExternalHref,
 } from "../../lib/format";
 import {
@@ -222,7 +221,7 @@ export function ItemViews({
                 </div>
 
                 <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                  <span>{platformLabel(item.platform)}</span>
+                  <span className="truncate">{extractDomain(item.url)}</span>
                   {uploader && <span className="truncate">· {uploader}</span>}
                   {item.folder_name && (
                     <span className="inline-flex items-center gap-1 rounded bg-zinc-100 px-1.5 py-0 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
@@ -369,7 +368,7 @@ export function ItemViews({
                         </span>
                       ) : (
                         <span className="text-[11px] text-zinc-400">
-                          {platformLabel(item.platform)} · {kindLabel(item.kind)}
+                          {extractDomain(item.url)} · {kindLabel(item.kind)}
                         </span>
                       )}
                     </td>
@@ -508,10 +507,12 @@ export function ItemViews({
               </div>
 
               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                <span className="font-mono text-[10px] text-zinc-500">
-                  {platformLabel(item.platform)} · {kindLabel(item.kind)}
+                <span className="truncate text-zinc-500 dark:text-zinc-400">
+                  {extractDomain(item.url)}
                 </span>
-                <span className="truncate text-zinc-400">{extractDomain(item.url)}</span>
+                <span className="font-mono text-[10px] text-zinc-400">
+                  {kindLabel(item.kind)}
+                </span>
                 {uploader && <span className="truncate">UP: {uploader}</span>}
                 {duration && <span className="font-mono tabular-nums">{duration}</span>}
                 {lang && <span className="font-mono">{lang}</span>}

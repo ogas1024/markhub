@@ -27,7 +27,6 @@ import {
   kindLabel,
   metaNumber,
   metaString,
-  platformLabel,
   safeExternalHref,
 } from "../../lib/format";
 import {
@@ -407,10 +406,8 @@ export function StartPage({
                                   {item.title}
                                 </div>
                                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-zinc-400">
-                                  <span>
-                                    {platformLabel(item.platform)} · {kindLabel(item.kind)}
-                                  </span>
                                   <span className="truncate">{extractDomain(item.url)}</span>
+                                  <span>{kindLabel(item.kind)}</span>
                                   {item.folder_name && (
                                     <span className="inline-flex items-center gap-0.5 rounded bg-zinc-100 px-1 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                                       <Folder className="h-2.5 w-2.5" />

@@ -13,8 +13,8 @@ import {
 } from "lucide-react";
 import { api, extractErrorDetail } from "../api/client";
 import {
+  extractDomain,
   kindLabel,
-  platformLabel,
   type FlatFolderOption,
 } from "../lib/format";
 import type {
@@ -344,8 +344,8 @@ export function QuickSaveModal({
             />
             {checkResult && (
               <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-500">
-                <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                  {platformLabel(checkResult.platform)}
+                <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                  {extractDomain(checkResult.normalized_url || url)}
                 </span>
                 <span className="rounded bg-zinc-100 px-1.5 py-0.5 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
                   {kindLabel(checkResult.kind)}

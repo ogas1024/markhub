@@ -2595,4 +2595,135 @@ describe("MarkHub Web UI (S5b)", () => {
       await within(coverDrawer).findByText(/已加入缩略图刷新队列/),
     ).toBeInTheDocument();
   });
+
+  it("de-emphasizes platform in everyday browsing/saving UI while keeping platform in SmartList and Imports (#50)", async () => {
+    const itemsFixture = [
+      {
+        id: "itm_01JDOCS",
+        url: "https://docs.rs/tokio/latest/tokio/",
+        canonical_key: "url:https://docs.rs/tokio/latest/tokio/",
+        platform: "web",
+        kind: "link",
+        title: "Tokio Rust Docs",
+        original_title: "Tokio Rust Docs",
+        note: "",
+        meta: {},
+        capture_channel: "web",
+        created_at: "2026-12-22T08:00:00Z",
+        updated_at: "2026-12-22T08:00:00Z",
+        tags: [],
+      },
+      {
+        id: "itm_01JBILI",
+        url: "https://www.bilibili.com/video/BV1xx411c7mD",
+        canonical_key: "bilibili:video:BV1xx411c7mD",
+        platform: "bilibili",
+        kind: "video",
+        title: "软路由实操视频",
+        original_title: "软路由实操视频",
+        note: "",
+        meta: { uploader: "网络实验室", duration: 605 },
+        capture_channel: "web",
+        created_at: "2026-12-21T08:00:00Z",
+        updated_at: "2026-12-21T08:00:00Z",
+        tags: [],
+      },
+    ];
+
+    createMockFetch({
+      "GET /api/v1/items": () =>
+        jsonResponse({
+          items: itemsFixture,
+          total: itemsFixture.length,
+          limit: 50,
+          offset: 0,
+        }),
+      "POST /api/v1/items/check-url": () =>
+        jsonResponse({
+          normalized_url: "https://docs.rs/serde/latest/serde/",
+          canonical_key: "url:https://docs.rs/serde/latest/serde/",
+          platform: "web",
+          kind: "link",
+          exists: false,
+          tombstoned: false,
+        }),
+    });
+
+    renderApp("/");
+    expect(await screen.findByText("Tokio Rust Docs")).toBeInTheDocument();
+
+    // 1. Main workbench toolbar has no hardcoded platform dropdown, but keeps kind filter & sort.
+    expect(screen.queryByLabelText("按平台筛选")).not.toBeInTheDocument();
+    expect(screen.queryByText("全部平台")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("按类型筛选")).toBeInTheDocument();
+    expect(screen.getByLabelText("排序方式")).toBeInTheDocument();
+
+    // 2. List, Card, and Table views display real domains instead of hardcoded platform labels ("网页", "B 站").
+    expect(screen.getByText("docs.rs")).toBeInTheDocument();
+    expect(screen.getByText("bilibili.com")).toBeInTheDocument();
+    expect(screen.queryByText(/网页 · 链接/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/B 站 · 视频/)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /视频卡片/ }));
+    expect(screen.getByText("docs.rs")).toBeInTheDocument();
+    expect(screen.getByText("bilibili.com")).toBeInTheDocument();
+    expect(screen.queryByText("B 站")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /仓库表格/ }));
+    expect(screen.getByText("docs.rs · 链接")).toBeInTheDocument();
+    expect(screen.getByText("bilibili.com · 视频")).toBeInTheDocument();
+
+    // 3. ItemDetailDrawer header shows real domain + kind instead of "网页".
+    fireEvent.click(screen.getByText("Tokio Rust Docs"));
+    const drawer = await screen.findByLabelText("条目详情");
+    expect(within(drawer).getByText("docs.rs")).toBeInTheDocument();
+    expect(within(drawer).getByText("链接")).toBeInTheDocument();
+    expect(within(drawer).queryByText("网页")).not.toBeInTheDocument();
+    fireEvent.click(within(drawer).getByRole("button", { name: "关闭详情抽屉" }));
+
+    // 4. QuickSaveModal shows real domain + kind on URL check instead of "网页".
+    fireEvent.click(screen.getByRole("button", { name: "保存链接" }));
+    const quickDialog = await screen.findByRole("dialog", { name: "保存新链接" });
+    const urlInput = within(quickDialog).getByLabelText("URL");
+    fireEvent.change(urlInput, { target: { value: "https://docs.rs/serde/latest/serde/" } });
+    fireEvent.blur(urlInput);
+    expect(await within(quickDialog).findByText("docs.rs")).toBeInTheDocument();
+    expect(within(quickDialog).getByText("链接")).toBeInTheDocument();
+    expect(within(quickDialog).queryByText("网页")).not.toBeInTheDocument();
+    fireEvent.click(within(quickDialog).getByRole("button", { name: "关闭弹窗" }));
+
+    // 5. CommandPalette shows real domain + kind without hardcoded platformLabel.
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const palette = await screen.findByRole("dialog", { name: "全局命令面板" });
+    fireEvent.change(within(palette).getByPlaceholderText(/搜索标题、笔记/), {
+      target: { value: "Tokio" },
+    });
+    expect(await within(palette).findByText("docs.rs")).toBeInTheDocument();
+    expect(within(palette).queryByText(/网页 · 链接/)).not.toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+
+    // 6. SmartListDialog defaults new condition rules to tag_id while keeping platform selectable.
+    fireEvent.click(screen.getByRole("button", { name: "新建 SmartList 视图" }));
+    const slDialog = await screen.findByRole("dialog", { name: "新建 SmartList 视图" });
+    fireEvent.click(within(slDialog).getByRole("button", { name: "添加条件" }));
+    const fieldSelect = within(slDialog).getByLabelText("条件字段") as HTMLSelectElement;
+    expect(fieldSelect.value).toBe("tag_id");
+    expect(within(fieldSelect).getByRole("option", { name: "平台 (platform)" })).toBeInTheDocument();
+    fireEvent.change(fieldSelect, { target: { value: "platform" } });
+    expect(within(slDialog).getByLabelText("选择平台")).toBeInTheDocument();
+    fireEvent.click(within(slDialog).getByRole("button", { name: "关闭视图编辑器" }));
+
+    // 7. StartPage live search shows real domain + kind without hardcoded platformLabel.
+    fireEvent.click(screen.getByRole("button", { name: /\/start/ }));
+    const startSearch = await screen.findByLabelText("启动页全局检索");
+    fireEvent.change(startSearch, { target: { value: "Tokio" } });
+    expect(await screen.findByText("docs.rs")).toBeInTheDocument();
+    expect(screen.queryByText(/网页 · 链接/)).not.toBeInTheDocument();
+
+    // 8. Imports/Tombstones keeps its platform filter intact.
+    fireEvent.click(screen.getByRole("button", { name: "工作台" }));
+    fireEvent.click(await screen.findByRole("button", { name: "导入与墓碑" }));
+    fireEvent.click(await screen.findByRole("button", { name: /墓碑列表/ }));
+    expect(await screen.findByLabelText("按平台筛选墓碑")).toBeInTheDocument();
+  });
 });
