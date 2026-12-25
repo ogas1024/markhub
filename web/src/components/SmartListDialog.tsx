@@ -15,8 +15,8 @@ import {
 } from "lucide-react";
 import { api, extractErrorDetail } from "../api/client";
 import {
+  extractDomain,
   kindLabel,
-  platformLabel,
   type FlatFolderOption,
   type FlatSmartListOption,
 } from "../lib/format";
@@ -77,26 +77,15 @@ interface FieldSpec {
 
 const FIELD_SPECS: FieldSpec[] = [
   {
-    value: "platform",
-    label: "平台 (platform)",
+    value: "tag_id",
+    label: "标签 (tag)",
     group: "基础",
     ops: [
-      { value: "eq", label: "等于" },
-      { value: "neq", label: "不等于" },
+      { value: "eq", label: "包含" },
+      { value: "neq", label: "不含" },
     ],
     defaultOp: "eq",
-    defaultValue: "bilibili",
-  },
-  {
-    value: "kind",
-    label: "类型 (kind)",
-    group: "基础",
-    ops: [
-      { value: "eq", label: "等于" },
-      { value: "neq", label: "不等于" },
-    ],
-    defaultOp: "eq",
-    defaultValue: "video",
+    defaultValue: "",
   },
   {
     value: "folder_id",
@@ -110,15 +99,26 @@ const FIELD_SPECS: FieldSpec[] = [
     defaultValue: "",
   },
   {
-    value: "tag_id",
-    label: "标签 (tag)",
+    value: "kind",
+    label: "类型 (kind)",
     group: "基础",
     ops: [
-      { value: "eq", label: "包含" },
-      { value: "neq", label: "不含" },
+      { value: "eq", label: "等于" },
+      { value: "neq", label: "不等于" },
     ],
     defaultOp: "eq",
-    defaultValue: "",
+    defaultValue: "video",
+  },
+  {
+    value: "platform",
+    label: "平台 (platform)",
+    group: "基础",
+    ops: [
+      { value: "eq", label: "等于" },
+      { value: "neq", label: "不等于" },
+    ],
+    defaultOp: "eq",
+    defaultValue: "bilibili",
   },
   {
     value: "tag_status",
@@ -281,7 +281,7 @@ const FIELD_SPECS: FieldSpec[] = [
 
 const FIELD_MAP = new Map(FIELD_SPECS.map((s) => [s.value, s]));
 
-function makeRule(field = "platform", partial?: Partial<ConditionRule>): ConditionRule {
+function makeRule(field = "tag_id", partial?: Partial<ConditionRule>): ConditionRule {
   const spec = FIELD_MAP.get(field) ?? FIELD_SPECS[0];
   return {
     kind: "rule",
@@ -723,6 +723,8 @@ export function SmartListDialog({
 
   const folderIdSet = useMemo(() => new Set(folderOptions.map((f) => f.id)), [folderOptions]);
   const tagIdSet = useMemo(() => new Set(allTags.map((t) => t.id)), [allTags]);
+  const makeDefaultRule = () =>
+    makeRule("tag_id", allTags.length > 0 ? { value: allTags[0].id } : undefined);
 
   const updateGroupRecursive = (
     group: ConditionGroup,
@@ -808,7 +810,7 @@ export function SmartListDialog({
                 setRootGroup((prev) =>
                   updateGroupRecursive(prev, group.id, (g) => ({
                     ...g,
-                    children: [...g.children, makeRule("platform")],
+                    children: [...g.children, makeDefaultRule()],
                   })),
                 )
               }
@@ -828,7 +830,7 @@ export function SmartListDialog({
                         ...g.children,
                         {
                           ...makeEmptyGroup(g.combinator === "and" ? "or" : "and"),
-                          children: [makeRule("platform")],
+                          children: [makeDefaultRule()],
                         },
                       ],
                     })),
@@ -1503,7 +1505,7 @@ export function SmartListDialog({
                             {it.title}
                           </span>
                           <span className="shrink-0 font-mono text-[10px] text-zinc-400">
-                            {platformLabel(it.platform)} · {kindLabel(it.kind)}
+                            {extractDomain(it.url)} · {kindLabel(it.kind)}
                           </span>
                         </li>
                       ))}

@@ -14,7 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { api } from "../api/client";
-import { extractDomain, kindLabel, platformLabel } from "../lib/format";
+import { extractDomain, kindLabel } from "../lib/format";
 import type { ItemDTO } from "../lib/types";
 import { HighlightedMatches } from "./HighlightedSnippet";
 
@@ -233,7 +233,7 @@ export function CommandPalette({
                         {item.title}
                       </span>
                       <span className="shrink-0 font-mono text-[10px] text-zinc-400">
-                        {platformLabel(item.platform)} · {kindLabel(item.kind)}
+                        {kindLabel(item.kind)}
                       </span>
                     </div>
                     <div className="mt-0.5 flex items-center gap-2 text-[11px] text-zinc-400">
