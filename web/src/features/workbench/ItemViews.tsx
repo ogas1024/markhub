@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import {
   Archive,
   ExternalLink,
@@ -153,9 +153,11 @@ interface ItemViewsProps {
   items: ItemDTO[];
   viewMode: ViewMode;
   selectedItemId?: string;
+  contextMenuItemId?: string;
   selectedIds: Set<string>;
   onToggleSelectId: (id: string) => void;
   onSelectItem: (item: ItemDTO) => void;
+  onItemContextMenu?: (item: ItemDTO, event: MouseEvent) => void;
   onClickTag: (tagId: string) => void;
   isTrash?: boolean;
   onRestoreItem?: (item: ItemDTO) => void;
@@ -166,9 +168,11 @@ export function ItemViews({
   items,
   viewMode,
   selectedItemId,
+  contextMenuItemId,
   selectedIds,
   onToggleSelectId,
   onSelectItem,
+  onItemContextMenu,
   onClickTag,
   isTrash = false,
   onRestoreItem,
@@ -194,6 +198,7 @@ export function ItemViews({
       <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
         {items.map((item) => {
           const active = item.id === selectedItemId;
+          const menuOpen = item.id === contextMenuItemId;
           const duration = formatDuration(metaNumber(item.meta, "duration"));
           const uploader = metaString(item.meta, "uploader") || metaString(item.meta, "nickname");
           const isInvalid = metaBoolean(item.meta, "is_invalid");
@@ -203,10 +208,13 @@ export function ItemViews({
             <article
               key={item.id}
               onClick={() => onSelectItem(item)}
+              onContextMenu={onItemContextMenu ? (e) => onItemContextMenu(item, e) : undefined}
               className={`group flex cursor-pointer flex-col overflow-hidden rounded-xl border bg-white transition dark:bg-zinc-900 ${
                 active
                   ? "border-zinc-900 ring-1 ring-zinc-900/10 dark:border-zinc-300 dark:ring-zinc-100/15"
-                  : "border-zinc-200 hover:border-zinc-300 dark:border-zinc-800 dark:hover:border-zinc-700"
+                  : menuOpen
+                    ? "border-zinc-400 ring-1 ring-zinc-400/25 dark:border-zinc-600 dark:ring-zinc-500/25"
+                    : "border-zinc-200 hover:border-zinc-300 dark:border-zinc-800 dark:hover:border-zinc-700"
               }`}
             >
               <div className="relative aspect-video w-full overflow-hidden border-b border-zinc-100 bg-zinc-100 dark:border-zinc-800 dark:bg-zinc-950">
@@ -364,6 +372,7 @@ export function ItemViews({
             <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
               {items.map((item) => {
                 const active = item.id === selectedItemId;
+                const menuOpen = item.id === contextMenuItemId;
                 const archived = metaBoolean(item.meta, "archived");
                 const href = safeExternalHref(item.url);
 
@@ -371,10 +380,13 @@ export function ItemViews({
                   <tr
                     key={item.id}
                     onClick={() => onSelectItem(item)}
+                    onContextMenu={onItemContextMenu ? (e) => onItemContextMenu(item, e) : undefined}
                     className={`cursor-pointer transition ${
                       active
                         ? "bg-zinc-100/90 dark:bg-zinc-800/70"
-                        : "hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
+                        : menuOpen
+                          ? "bg-zinc-100/70 dark:bg-zinc-800/50"
+                          : "hover:bg-zinc-50 dark:hover:bg-zinc-800/40"
                     }`}
                   >
                     {!isTrash && (
@@ -506,6 +518,7 @@ export function ItemViews({
     <div className="divide-y divide-zinc-100 overflow-hidden rounded-xl border border-zinc-200 bg-white dark:divide-zinc-800/80 dark:border-zinc-800 dark:bg-zinc-900">
       {items.map((item) => {
         const active = item.id === selectedItemId;
+        const menuOpen = item.id === contextMenuItemId;
         const href = safeExternalHref(item.url);
         const stars = metaNumber(item.meta, "stars");
         const lang = metaString(item.meta, "primary_language");
@@ -516,10 +529,13 @@ export function ItemViews({
           <div
             key={item.id}
             onClick={() => onSelectItem(item)}
+            onContextMenu={onItemContextMenu ? (e) => onItemContextMenu(item, e) : undefined}
             className={`group flex cursor-pointer items-start gap-2.5 px-3 py-2.5 transition sm:gap-3 sm:px-4 sm:py-3 ${
               active
                 ? "bg-zinc-100/90 dark:bg-zinc-800/70"
-                : "hover:bg-zinc-50 dark:hover:bg-zinc-800/35"
+                : menuOpen
+                  ? "bg-zinc-100/70 dark:bg-zinc-800/50"
+                  : "hover:bg-zinc-50 dark:hover:bg-zinc-800/35"
             }`}
           >
             {!isTrash && (
