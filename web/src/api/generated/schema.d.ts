@@ -635,7 +635,7 @@ export interface paths {
         delete: operations["softDeleteItem"];
         options?: never;
         head?: never;
-        /** Update an Item's title, Note, Folder, Tags, or metadata */
+        /** Update an Item's URL, title, Note, Folder, Tags, or metadata */
         patch: operations["updateItem"];
         trace?: never;
     };
@@ -3150,6 +3150,7 @@ export interface components {
             tag_names?: string[];
             thumbnail_source_url?: string;
             title?: string;
+            url?: string;
         };
         UpdateSettingsInputBody: {
             /**

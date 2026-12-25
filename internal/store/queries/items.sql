@@ -42,7 +42,8 @@ WHERE platform = ? AND external_id = ? AND deleted_at IS NULL;
 
 -- name: UpdateItem :execrows
 UPDATE items
-SET title = ?, note = ?, folder_id = ?, external_id = ?,
+SET url = ?, canonical_key = ?, platform = ?, kind = ?,
+    title = ?, note = ?, folder_id = ?, external_id = ?,
     thumbnail_source_url = ?, keywords = ?, meta_json = ?,
     updated_at = ?
 WHERE id = ?;

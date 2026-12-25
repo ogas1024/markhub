@@ -36,6 +36,13 @@ import {
 } from "../../lib/thumbnail";
 import type { ItemDTO, TagDTO } from "../../lib/types";
 
+class UrlFieldError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UrlFieldError";
+  }
+}
+
 export function ItemDetailDrawer({
   item,
   folderOptions,
@@ -55,6 +62,7 @@ export function ItemDetailDrawer({
 }) {
   const qc = useQueryClient();
   const [title, setTitle] = useState(item.title);
+  const [url, setUrl] = useState(item.url);
   const [folderId, setFolderId] = useState(item.folder_id ?? "");
   const [selectedTags, setSelectedTags] = useState<SelectedTagChip[]>(() =>
     (item.tags ?? []).map((t) => ({
@@ -71,6 +79,7 @@ export function ItemDetailDrawer({
   const [thumbFailedUrl, setThumbFailedUrl] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [urlError, setUrlError] = useState("");
   const pollTimersRef = useRef<number[]>([]);
 
   useEffect(() => {
@@ -190,11 +199,29 @@ export function ItemDetailDrawer({
 
   const saveMutation = useMutation({
     mutationFn: async () => {
+      const trimmedUrl = url.trim();
+      if (!trimmedUrl) {
+        throw new UrlFieldError("链接 URL 不能为空");
+      }
+      const urlChanged = trimmedUrl !== item.url;
+      if (urlChanged) {
+        let parsed: URL;
+        try {
+          parsed = new URL(trimmedUrl);
+        } catch {
+          throw new UrlFieldError("请输入有效的 http:// 或 https:// 链接");
+        }
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          throw new UrlFieldError("链接必须以 http:// 或 https:// 开头");
+        }
+      }
+
       const tagIds = selectedTags.map((t) => t.id).filter((id): id is string => Boolean(id));
       const tagNames = selectedTags.filter((t) => !t.id).map((t) => t.name);
-      const { data, error } = await api.PATCH("/api/v1/items/{id}", {
+      const { data, error, response } = await api.PATCH("/api/v1/items/{id}", {
         params: { path: { id: item.id } },
         body: {
+          ...(urlChanged ? { url: trimmedUrl } : {}),
           title: title.trim() || item.title,
           folder_id: folderId ? folderId : null,
           note,
@@ -202,11 +229,19 @@ export function ItemDetailDrawer({
           tag_names: tagNames,
         },
       });
-      if (error || !data) throw error ?? new Error("保存失败");
+      if (error || !data) {
+        const detail = extractErrorDetail(error, "保存失败");
+        if (response?.status === 409 || (urlChanged && response?.status === 422)) {
+          throw new UrlFieldError(detail);
+        }
+        throw error ?? new Error(detail);
+      }
       return data;
     },
     onSuccess: (updated) => {
       setErrorMsg("");
+      setUrlError("");
+      setUrl(updated.url);
       setFeedback("已保存更改");
       setTimeout(() => setFeedback(""), 2200);
       setSelectedTags(
@@ -220,7 +255,15 @@ export function ItemDetailDrawer({
       onUpdated(updated);
       invalidateLibrary();
     },
-    onError: (err) => setErrorMsg(extractErrorDetail(err)),
+    onError: (err) => {
+      if (err instanceof UrlFieldError) {
+        setUrlError(err.message);
+        setErrorMsg("");
+        return;
+      }
+      setUrlError("");
+      setErrorMsg(extractErrorDetail(err));
+    },
   });
 
   const softDeleteMutation = useMutation({
@@ -416,9 +459,57 @@ export function ItemDetailDrawer({
               原标题：{item.original_title}
             </p>
           )}
-          <p className="mt-1 truncate font-mono text-[11px] text-zinc-400" title={item.url}>
-            {item.url}
-          </p>
+        </div>
+
+        <div>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label
+              htmlFor="detail-url"
+              className="text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
+            >
+              链接 URL
+            </label>
+            {href && (
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => triggerMissingThumbnailRefresh(item)}
+                title="在新标签页打开当前已保存的链接"
+                className="inline-flex items-center gap-0.5 text-[11px] text-zinc-400 transition hover:text-zinc-700 dark:hover:text-zinc-200"
+              >
+                <ExternalLink className="h-3 w-3" />
+                打开
+              </a>
+            )}
+          </div>
+          <input
+            id="detail-url"
+            type="url"
+            disabled={isTrashed}
+            value={url}
+            onChange={(e) => {
+              setUrl(e.target.value);
+              if (urlError) setUrlError("");
+            }}
+            placeholder="https://example.com/..."
+            aria-invalid={Boolean(urlError)}
+            aria-describedby={urlError ? "detail-url-error" : undefined}
+            className={`w-full rounded-lg border bg-transparent px-3 py-1.5 font-mono text-xs text-zinc-900 outline-none disabled:opacity-60 dark:text-zinc-100 ${
+              urlError
+                ? "border-red-400 focus:border-red-500 dark:border-red-700 dark:focus:border-red-500"
+                : "border-zinc-200 focus:border-zinc-500 dark:border-zinc-800"
+            }`}
+          />
+          {urlError && (
+            <p
+              id="detail-url-error"
+              role="alert"
+              className="mt-1 text-[11px] text-red-600 dark:text-red-400"
+            >
+              {urlError}
+            </p>
+          )}
         </div>
 
         {(uploader || duration || stars !== undefined || primaryLang || isArchived || isInvalid) && (
@@ -614,6 +705,9 @@ export function ItemDetailDrawer({
         <div className="space-y-1 border-t border-zinc-100 pt-3 font-mono text-[10px] text-zinc-400 dark:border-zinc-800">
           <div className="truncate">ID: {item.id}</div>
           <div className="truncate">Key: {item.canonical_key}</div>
+          <div className="truncate">
+            Platform: {item.platform} · Kind: {item.kind}
+          </div>
           <div>
             收录：{formatDateTime(item.created_at)} · 渠道：{item.capture_channel}
           </div>
@@ -625,6 +719,11 @@ export function ItemDetailDrawer({
         {errorMsg && (
           <p role="alert" className="text-xs text-red-600 dark:text-red-400">
             {errorMsg}
+          </p>
+        )}
+        {!errorMsg && urlError && (
+          <p className="text-xs text-red-600 dark:text-red-400">
+            链接 URL 校验未通过，请查看上方提示
           </p>
         )}
         {feedback && <p className="text-xs text-emerald-600 dark:text-emerald-400">{feedback}</p>}

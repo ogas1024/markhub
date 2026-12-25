@@ -133,6 +133,7 @@ type CreateItemOutput struct {
 type UpdateItemInput struct {
 	ID   string `path:"id" minLength:"1"`
 	Body struct {
+		URL                *string          `json:"url,omitempty" minLength:"1" maxLength:"4096"`
 		Title              *string          `json:"title,omitempty" minLength:"1" maxLength:"512"`
 		Note               *string          `json:"note,omitempty"`
 		AppendNote         *string          `json:"append_note,omitempty"`
@@ -417,7 +418,7 @@ func (s *Server) registerItemRoutes() {
 		OperationID: "updateItem",
 		Method:      http.MethodPatch,
 		Path:        "/api/v1/items/{id}",
-		Summary:     "Update an Item's title, Note, Folder, Tags, or metadata",
+		Summary:     "Update an Item's URL, title, Note, Folder, Tags, or metadata",
 		Tags:        []string{"Items"},
 		Security:    anyAuth,
 		Middlewares: huma.Middlewares{s.requireWriteMiddleware},
@@ -432,6 +433,7 @@ func (s *Server) registerItemRoutes() {
 		}
 		replaceTags := in.Body.TagIDs.Set || in.Body.TagNames.Set
 		item, err := s.lib.UpdateItem(ctx, principalFromCtx(ctx), in.ID, core.UpdateItemInput{
+			URL:                in.Body.URL,
 			Title:              in.Body.Title,
 			Note:               in.Body.Note,
 			AppendNote:         in.Body.AppendNote,

@@ -418,3 +418,96 @@ func TestTagPatchPromoteAliasValidationAndConflictsHTTP(t *testing.T) {
 		t.Fatalf("alias vs name conflict: got %d body=%s", conflictAlias.Code, conflictAlias.Body.String())
 	}
 }
+
+func TestPatchItemURLEditReclassifyValidationAndConflictHTTP(t *testing.T) {
+	t.Parallel()
+
+	h, _, roHeader, rwHeader := setupLibraryTestServer(t, nil)
+
+	// Create two active items: a GitHub repo with explicit external_id and a plain link.
+	ghRec := doJSON(t, h, http.MethodPost, "/api/v1/items", map[string]any{
+		"url":         "https://github.com/ogas1024/markhub",
+		"title":       "MarkHub 主仓",
+		"note":        "重要个人笔记",
+		"external_id": "R_kgDOHTTPNode",
+		"tag_names":   []string{"self-host"},
+	}, rwHeader, nil)
+	if ghRec.Code != http.StatusCreated {
+		t.Fatalf("POST /items gh: %d %s", ghRec.Code, ghRec.Body.String())
+	}
+	var ghCreated struct {
+		Item httpapi.ItemDTO `json:"item"`
+	}
+	if err := json.Unmarshal(ghRec.Body.Bytes(), &ghCreated); err != nil {
+		t.Fatalf("unmarshal ghCreated: %v", err)
+	}
+
+	otherRec := doJSON(t, h, http.MethodPost, "/api/v1/items", map[string]any{
+		"url":   "https://example.com/occupied-page",
+		"title": "已占用页面",
+	}, rwHeader, nil)
+	if otherRec.Code != http.StatusCreated {
+		t.Fatalf("POST /items other: %d %s", otherRec.Code, otherRec.Body.String())
+	}
+
+	// 1. Valid cross-platform URL edit re-normalizes URL, reclassifies platform/kind, sets derived external_id,
+	//    and preserves title/original_title/note/tags.
+	reclassRec := doJSON(t, h, http.MethodPatch, "/api/v1/items/"+ghCreated.Item.ID, map[string]any{
+		"url": "https://www.bilibili.com/video/BV17x411w7KC?spm_id_from=333.1007",
+	}, rwHeader, nil)
+	if reclassRec.Code != http.StatusOK {
+		t.Fatalf("PATCH /items url reclassify: %d %s", reclassRec.Code, reclassRec.Body.String())
+	}
+	var updated httpapi.ItemDTO
+	if err := json.Unmarshal(reclassRec.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("unmarshal updated: %v", err)
+	}
+	if updated.URL != "https://www.bilibili.com/video/BV17x411w7KC" ||
+		updated.CanonicalKey != "bilibili:video:BV17x411w7KC" ||
+		updated.Platform != "bilibili" ||
+		updated.Kind != "video" ||
+		updated.ExternalID == nil || *updated.ExternalID != "BV17x411w7KC" {
+		t.Fatalf("unexpected reclassified item DTO: %+v", updated)
+	}
+	if updated.Title != "MarkHub 主仓" || updated.Note != "重要个人笔记" || len(updated.Tags) != 1 {
+		t.Fatalf("expected title/note/tags preserved, got %+v", updated)
+	}
+
+	// 2. Edit to plain web URL clears stale bilibili external_id and updates search index.
+	webRec := doJSON(t, h, http.MethodPatch, "/api/v1/items/"+ghCreated.Item.ID, map[string]any{
+		"url": "https://docs.markhub.test/guide?utm_source=share",
+	}, rwHeader, nil)
+	if webRec.Code != http.StatusOK {
+		t.Fatalf("PATCH /items url to web: %d %s", webRec.Code, webRec.Body.String())
+	}
+	var webUpdated httpapi.ItemDTO
+	_ = json.Unmarshal(webRec.Body.Bytes(), &webUpdated)
+	if webUpdated.URL != "https://docs.markhub.test/guide" ||
+		webUpdated.CanonicalKey != "url:docs.markhub.test/guide" ||
+		webUpdated.Platform != "web" || webUpdated.Kind != "link" ||
+		webUpdated.ExternalID != nil {
+		t.Fatalf("expected web reclassification & external_id cleared, got %+v", webUpdated)
+	}
+	searchRec := doJSON(t, h, http.MethodGet, "/api/v1/items?q=docs.markhub.test", nil, roHeader, nil)
+	if searchRec.Code != http.StatusOK || !strings.Contains(searchRec.Body.String(), ghCreated.Item.ID) {
+		t.Fatalf("expected search index updated for new URL: code=%d body=%s", searchRec.Code, searchRec.Body.String())
+	}
+
+	// 3. Invalid URLs return 422 Unprocessable Entity.
+	for _, bad := range []string{"", "   ", "not-a-url", "ftp://example.com/x"} {
+		badRec := doJSON(t, h, http.MethodPatch, "/api/v1/items/"+ghCreated.Item.ID, map[string]any{
+			"url": bad,
+		}, rwHeader, nil)
+		if badRec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("PATCH invalid url %q: got %d, want 422; body=%s", bad, badRec.Code, badRec.Body.String())
+		}
+	}
+
+	// 4. Duplicate URL collision returns 409 Conflict naming the colliding Item.
+	dupRec := doJSON(t, h, http.MethodPatch, "/api/v1/items/"+ghCreated.Item.ID, map[string]any{
+		"url": "https://example.com/occupied-page?utm_medium=dup",
+	}, rwHeader, nil)
+	if dupRec.Code != http.StatusConflict || !strings.Contains(dupRec.Body.String(), "已占用页面") {
+		t.Fatalf("PATCH duplicate url: got %d, want 409 naming 已占用页面; body=%s", dupRec.Code, dupRec.Body.String())
+	}
+}

@@ -478,13 +478,18 @@ func (q *Queries) SoftDeleteItem(ctx context.Context, arg SoftDeleteItemParams) 
 
 const updateItem = `-- name: UpdateItem :execrows
 UPDATE items
-SET title = ?, note = ?, folder_id = ?, external_id = ?,
+SET url = ?, canonical_key = ?, platform = ?, kind = ?,
+    title = ?, note = ?, folder_id = ?, external_id = ?,
     thumbnail_source_url = ?, keywords = ?, meta_json = ?,
     updated_at = ?
 WHERE id = ?
 `
 
 type UpdateItemParams struct {
+	Url                string
+	CanonicalKey       string
+	Platform           string
+	Kind               string
 	Title              string
 	Note               string
 	FolderID           sql.NullString
@@ -498,6 +503,10 @@ type UpdateItemParams struct {
 
 func (q *Queries) UpdateItem(ctx context.Context, arg UpdateItemParams) (int64, error) {
 	result, err := q.db.ExecContext(ctx, updateItem,
+		arg.Url,
+		arg.CanonicalKey,
+		arg.Platform,
+		arg.Kind,
 		arg.Title,
 		arg.Note,
 		arg.FolderID,
