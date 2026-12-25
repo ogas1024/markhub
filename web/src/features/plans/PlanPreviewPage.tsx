@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -13,6 +13,7 @@ import {
 import { api, extractErrorDetail } from "../../api/client";
 import { PlanDiffBody } from "../../components/DiffView";
 import { formatDateTime } from "../../lib/format";
+import type { PendingPlanSummaryDTO } from "../../lib/types";
 
 export function PlanPreviewPage({
   planId,
@@ -26,6 +27,8 @@ export function PlanPreviewPage({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [appliedSnapshotId, setAppliedSnapshotId] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
+  const lastSyncedVersionRef = useRef<number | null>(null);
+  const lastSyncedPlanSigRef = useRef<string | null>(null);
 
   const planQuery = useQuery({
     queryKey: ["plan", planId],
@@ -37,6 +40,43 @@ export function PlanPreviewPage({
       return data;
     },
   });
+
+  useEffect(() => {
+    const loaded = planQuery.data;
+    if (!loaded) return;
+
+    const observedVersion = loaded.current_structure_version;
+    const foldersCache = qc.getQueryData<{ structure_version?: number }>(["folders"]);
+    if (
+      foldersCache !== undefined &&
+      foldersCache.structure_version !== observedVersion &&
+      lastSyncedVersionRef.current !== observedVersion
+    ) {
+      lastSyncedVersionRef.current = observedVersion;
+      void qc.invalidateQueries({ queryKey: ["folders"] });
+      void qc.invalidateQueries({ queryKey: ["tags"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["items"] });
+    }
+
+    const pendingCache = qc.getQueryData<{
+      current_structure_version?: number;
+      plans?: PendingPlanSummaryDTO[] | null;
+    }>(["plans", "pending"]);
+    if (pendingCache !== undefined) {
+      const cachedMatch = (pendingCache.plans ?? []).find((p) => p.id === loaded.id);
+      const versionMismatch = pendingCache.current_structure_version !== observedVersion;
+      const presenceMismatch =
+        loaded.status === "pending"
+          ? !cachedMatch || cachedMatch.is_stale !== loaded.is_stale
+          : Boolean(cachedMatch);
+      const sig = `${observedVersion}|${loaded.id}:${loaded.status}:${loaded.is_stale ? 1 : 0}`;
+      if ((versionMismatch || presenceMismatch) && lastSyncedPlanSigRef.current !== sig) {
+        lastSyncedPlanSigRef.current = sig;
+        void qc.invalidateQueries({ queryKey: ["plans", "pending"] });
+      }
+    }
+  }, [planQuery.data, qc]);
 
   const applyMutation = useMutation({
     mutationFn: async () => {
@@ -99,7 +139,7 @@ export function PlanPreviewPage({
               </h1>
               {plan && (
                 <span
-                  className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                  className={`inline-flex shrink-0 items-center whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium ${
                     plan.status === "pending"
                       ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
                       : plan.status === "applied"

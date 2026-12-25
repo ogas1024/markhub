@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, ChevronRight, Download, FileCode2, GitPullRequest } from "lucide-react";
 import { api, downloadAuthenticatedFile, extractErrorDetail } from "../../api/client";
@@ -27,6 +27,8 @@ export function PlansListPage({ onNavigate }: { onNavigate: (to: string) => void
   const [planTitle, setPlanTitle] = useState("");
   const [yamlText, setYamlText] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const lastSyncedVersionRef = useRef<number | null>(null);
+  const lastSyncedPendingSigRef = useRef<string | null>(null);
 
   const plansQuery = useQuery({
     queryKey: ["plans", statusFilter],
@@ -43,6 +45,46 @@ export function PlansListPage({ onNavigate }: { onNavigate: (to: string) => void
       return data;
     },
   });
+
+  useEffect(() => {
+    const data = plansQuery.data;
+    if (!data) return;
+
+    const observedVersion = data.current_structure_version;
+    const foldersCache = qc.getQueryData<{ structure_version?: number }>(["folders"]);
+    if (
+      foldersCache !== undefined &&
+      foldersCache.structure_version !== observedVersion &&
+      lastSyncedVersionRef.current !== observedVersion
+    ) {
+      lastSyncedVersionRef.current = observedVersion;
+      void qc.invalidateQueries({ queryKey: ["folders"] });
+      void qc.invalidateQueries({ queryKey: ["tags"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["items"] });
+    }
+
+    if (statusFilter === "") {
+      const loadedPending = (data.plans ?? []).filter((p) => p.status === "pending");
+      const loadedSig = `${observedVersion}|${loadedPending
+        .map((p) => `${p.id}:${p.is_stale ? 1 : 0}`)
+        .join(",")}`;
+      const pendingCache = qc.getQueryData<{
+        current_structure_version?: number;
+        plans?: PendingPlanSummaryDTO[] | null;
+      }>(["plans", "pending"]);
+      if (pendingCache !== undefined) {
+        const cachedPending = (pendingCache.plans ?? []).filter((p) => p.status === "pending");
+        const cachedSig = `${pendingCache.current_structure_version ?? ""}|${cachedPending
+          .map((p) => `${p.id}:${p.is_stale ? 1 : 0}`)
+          .join(",")}`;
+        if (cachedSig !== loadedSig && lastSyncedPendingSigRef.current !== loadedSig) {
+          lastSyncedPendingSigRef.current = loadedSig;
+          void qc.invalidateQueries({ queryKey: ["plans", "pending"] });
+        }
+      }
+    }
+  }, [plansQuery.data, qc, statusFilter]);
 
   const createPlanMutation = useMutation({
     mutationFn: async () => {
@@ -93,7 +135,7 @@ export function PlansListPage({ onNavigate }: { onNavigate: (to: string) => void
             <h1 className="text-sm font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
               待审变更计划（Pending Plans）
             </h1>
-            <span className="rounded border border-zinc-200 px-1.5 py-0 font-mono text-[11px] tabular-nums text-zinc-500 dark:border-zinc-800">
+            <span className="shrink-0 whitespace-nowrap rounded border border-zinc-200 px-1.5 py-0 font-mono text-[11px] tabular-nums text-zinc-500 dark:border-zinc-800">
               当前结构 v{currentVersion}
             </span>
           </div>
@@ -223,14 +265,14 @@ export function PlansListPage({ onNavigate }: { onNavigate: (to: string) => void
                   >
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${badge.cls}`}>
+                        <span className={`inline-flex shrink-0 items-center whitespace-nowrap rounded border px-1.5 py-0.5 text-[10px] font-medium ${badge.cls}`}>
                           {badge.label}
                         </span>
                         <span className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">
                           {p.title}
                         </span>
                         {p.status === "pending" && p.is_stale && (
-                          <span className="inline-flex items-center gap-1 rounded border border-red-300 bg-red-50 px-1.5 py-0.5 text-[10px] text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
+                          <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border border-red-300 bg-red-50 px-1.5 py-0.5 text-[10px] text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-300">
                             <AlertTriangle className="h-3 w-3" />
                             已过期（基线 v{p.base_version} ≠ v{p.current_structure_version}）
                           </span>

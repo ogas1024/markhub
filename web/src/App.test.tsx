@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { App } from "./App";
+import { computeDiffSubtreeCount } from "./lib/format";
+import type { DiffFolderNodeDTO } from "./lib/types";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -1271,8 +1273,12 @@ describe("MarkHub Web UI (S5b)", () => {
     // Navigate to Settings -> WebDAV and trigger manual backup
     fireEvent.click(screen.getByRole("button", { name: "设置" }));
     expect(await screen.findByText("API Token（供外部 Agent / CLI / MCP / 扩展使用）")).toBeInTheDocument();
+    expect(screen.queryByText(/坚果云/)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "坚果云 WebDAV" }));
+    fireEvent.click(screen.getByRole("button", { name: "WebDAV 备份" }));
+    expect(await screen.findByText("WebDAV 自动备份")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("https://dav.example.com/dav/")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("WebDAV 账号 / 邮箱")).toBeInTheDocument();
     expect(await screen.findByText("markhub-backup-20261223-040000.tar.gz")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /立即手动备份/ }));
@@ -1867,5 +1873,319 @@ describe("MarkHub Web UI (S5b)", () => {
     fireEvent.click(await screen.findByRole("button", { name: "外观与 Guide" }));
     expect(await screen.findByText("界面外观与语言")).toBeInTheDocument();
     expect(screen.queryByLabelText(/标签徽章优先显示/)).not.toBeInTheDocument();
+  });
+
+  it("#54 & #48: refreshes stale sidebar state on plans navigation and window focus, and aligns counts + amber pending badge", async () => {
+    let agentCommitted = false;
+
+    const { calls } = createMockFetch({
+      "GET /api/v1/folders": () =>
+        agentCommitted
+          ? jsonResponse({
+              structure_version: 10,
+              inbox_count: 4,
+              trash_count: 1,
+              folders: [
+                {
+                  id: "fld_01JLIB",
+                  name: "Library",
+                  parent_id: null,
+                  sort_order: 0,
+                  is_private: false,
+                  created_at: "2026-12-24T00:00:00Z",
+                  updated_at: "2026-12-24T00:00:00Z",
+                  item_count: 0,
+                  subtree_item_count: 4,
+                },
+                {
+                  id: "fld_01JTOOLS",
+                  name: "Tools",
+                  parent_id: "fld_01JLIB",
+                  sort_order: 0,
+                  is_private: false,
+                  created_at: "2026-12-24T00:00:00Z",
+                  updated_at: "2026-12-24T00:00:00Z",
+                  item_count: 4,
+                  subtree_item_count: 4,
+                },
+              ],
+              tree: [
+                {
+                  id: "fld_01JLIB",
+                  name: "Library",
+                  parent_id: null,
+                  sort_order: 0,
+                  is_private: false,
+                  created_at: "2026-12-24T00:00:00Z",
+                  updated_at: "2026-12-24T00:00:00Z",
+                  item_count: 0,
+                  subtree_item_count: 4,
+                  children: [
+                    {
+                      id: "fld_01JTOOLS",
+                      name: "Tools",
+                      parent_id: "fld_01JLIB",
+                      sort_order: 0,
+                      is_private: false,
+                      created_at: "2026-12-24T00:00:00Z",
+                      updated_at: "2026-12-24T00:00:00Z",
+                      item_count: 4,
+                      subtree_item_count: 4,
+                      children: [],
+                    },
+                  ],
+                },
+              ],
+            })
+          : jsonResponse({
+              structure_version: 1,
+              inbox_count: 0,
+              trash_count: 0,
+              folders: [],
+              tree: [],
+            }),
+      "GET /api/v1/tags": () =>
+        jsonResponse({
+          tags: [],
+          stats: { draft_count: 2, overdue_draft_count: 0, needs_cleanup: false },
+        }),
+      "GET /api/v1/plans": () =>
+        agentCommitted
+          ? jsonResponse({
+              current_structure_version: 10,
+              total: 1,
+              limit: 50,
+              offset: 0,
+              plans: [
+                {
+                  id: "pln_01JAGENT",
+                  title: "外部 Agent 提交的目录重构",
+                  actor: "claude-code",
+                  status: "pending",
+                  base_version: 10,
+                  current_structure_version: 10,
+                  is_stale: false,
+                  preview_path: "/plans/pln_01JAGENT",
+                  created_at: "2026-12-24T12:00:00Z",
+                  summary: {
+                    folders_created: 2,
+                    folders_updated: 0,
+                    folders_deleted: 0,
+                    tags_created: 0,
+                    tags_promoted: 0,
+                    tags_updated: 0,
+                    tags_merged: 0,
+                    tags_deleted: 0,
+                    items_moved: 4,
+                    items_retagged: 0,
+                    total_item_ops: 4,
+                  },
+                },
+              ],
+            })
+          : jsonResponse({
+              current_structure_version: 1,
+              total: 0,
+              limit: 20,
+              offset: 0,
+              plans: [],
+            }),
+    });
+
+    renderApp("/");
+    expect(await screen.findByText("v1")).toBeInTheDocument();
+    expect(screen.getByText("暂无文件夹")).toBeInTheDocument();
+
+    // #48: Calm Draft Tags count must NOT apply px-1.5 pill padding, and nav rows share pr-3.
+    const inboxBtn = screen.getByRole("button", { name: /收件箱/ });
+    const draftBtn = screen.getByRole("button", { name: /草稿标签/ });
+    expect(inboxBtn.className).toContain("pr-3");
+    expect(draftBtn.className).toContain("pr-3");
+    const calmDraftCount = within(draftBtn).getByText("2");
+    expect(calmDraftCount.className).not.toContain("px-1.5");
+
+    // Simulate external Agent writing folders + proposing a pending plan while tab stays open.
+    agentCommitted = true;
+
+    // Navigating to /plans observes current_structure_version=10 and syncs stale Sidebar queries.
+    fireEvent.click(screen.getByRole("button", { name: /待审计划/ }));
+    expect(await screen.findByText("外部 Agent 提交的目录重构")).toBeInTheDocument();
+    expect(await screen.findByText("v10")).toBeInTheDocument();
+    expect(await screen.findByText("Library")).toBeInTheDocument();
+
+    // #56: Sidebar nested folder subtree renders vertical guide line (border-l).
+    const toolsBtn = screen.getByRole("button", { name: "Tools" });
+    expect(toolsBtn.closest("ul")?.className).toContain("border-l");
+
+    // #54 & #48: Pending Plans nav shows amber highlight badge with right-edge compensation.
+    const plansBtn = screen.getByRole("button", { name: /待审计划/ });
+    const pendingBadge = within(plansBtn).getByText("1");
+    expect(pendingBadge.className).toContain("bg-amber-100/80");
+    expect(pendingBadge.className).toContain("-mr-[7px]");
+
+    // #55: PlansListPage status badge has whitespace-nowrap.
+    const listPendingBadge = screen.getAllByText("待审").find((el) => el.tagName === "SPAN");
+    expect(listPendingBadge?.className).toContain("whitespace-nowrap");
+
+    // #54: Returning focus after staleTime (>15s) triggers background refetch on shell summary queries.
+    const foldersCallsBeforeFocus = calls.filter((c) => c.method === "GET" && c.url === "/api/v1/folders").length;
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 20_000);
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+      await waitFor(() => {
+        const after = calls.filter((c) => c.method === "GET" && c.url === "/api/v1/folders").length;
+        expect(after).toBeGreaterThan(foldersCallsBeforeFocus);
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
+  });
+
+  it("#54: does not highlight Sidebar pending plans badge in amber when all pending plans are stale", async () => {
+    createMockFetch({
+      "GET /api/v1/plans": () =>
+        jsonResponse({
+          current_structure_version: 50,
+          total: 1,
+          limit: 20,
+          offset: 0,
+          plans: [
+            {
+              id: "pln_01JSTALE",
+              title: "已过期计划",
+              actor: "claude-code",
+              status: "pending",
+              base_version: 42,
+              current_structure_version: 50,
+              is_stale: true,
+              preview_path: "/plans/pln_01JSTALE",
+              created_at: "2026-12-23T10:00:00Z",
+              summary: {
+                folders_created: 0,
+                folders_updated: 0,
+                folders_deleted: 0,
+                tags_created: 0,
+                tags_promoted: 0,
+                tags_updated: 0,
+                tags_merged: 0,
+                tags_deleted: 0,
+                items_moved: 0,
+                items_retagged: 0,
+                total_item_ops: 0,
+              },
+            },
+          ],
+        }),
+    });
+
+    renderApp("/");
+    const plansBtn = await screen.findByRole("button", { name: /待审计划/ });
+    const countEl = await within(plansBtn).findByText("1");
+    expect(countEl.className).not.toContain("bg-amber-100/80");
+    expect(plansBtn.getAttribute("title")).toContain("已过期");
+  });
+
+  it("#55 & #56: DiffView prevents badge/header wrapping and shows recursive subtree counts with tree guides", async () => {
+    const sampleTree: DiffFolderNodeDTO = {
+      id: "fld_lib",
+      name: "Library",
+      item_count: 0,
+      children: [
+        {
+          id: "fld_ent",
+          name: "Entertainment",
+          item_count: 1,
+          change: "updated",
+          children: [
+            {
+              id: "fld_anime",
+              name: "Anime-Video",
+              item_count: 4,
+              change: "added",
+              children: [],
+            },
+          ],
+        },
+        {
+          id: "fld_tools",
+          name: "Tools",
+          item_count: 2,
+          children: [],
+        },
+      ],
+    };
+    expect(computeDiffSubtreeCount(sampleTree)).toBe(7);
+
+    createMockFetch({
+      "GET /api/v1/plans/pln_01JTEST": () =>
+        jsonResponse({
+          id: "pln_01JTEST",
+          title: "多级目录与标签合并测试",
+          actor: "claude-code",
+          status: "pending",
+          base_version: 42,
+          current_structure_version: 42,
+          is_stale: false,
+          preview_path: "/plans/pln_01JTEST",
+          plan_yaml: "schema_version: 1\nbase_version: 42\n",
+          created_at: "2026-12-24T10:00:00Z",
+          diff: {
+            intent: "整理三层目录并合并长说明标签",
+            item_mode: "partial",
+            summary: {
+              folders_created: 1,
+              folders_updated: 1,
+              folders_deleted: 0,
+              tags_created: 0,
+              tags_promoted: 0,
+              tags_updated: 0,
+              tags_merged: 1,
+              tags_deleted: 0,
+              items_moved: 4,
+              items_retagged: 0,
+              total_item_ops: 4,
+            },
+            before_tree: [{ id: "fld_lib", name: "Library", item_count: 0, children: [] }],
+            after_tree: [sampleTree],
+            folder_changes: [],
+            tag_changes: [
+              {
+                action: "merged",
+                id: "tag_old",
+                name: "very-long-tag-name-for-layout-stress-test",
+                into_name: "tech/soft-router",
+                add_as_alias: true,
+                details: ["这是一段非常长的标签合并说明文本用于测试第一列操作徽章与最后一列影响条目表头绝不会竖向换行"],
+                affected_items: 12,
+              },
+            ],
+            item_moves: [],
+          },
+        }),
+    });
+
+    renderApp("/plans/pln_01JTEST");
+
+    expect(await screen.findByText("多级目录与标签合并测试")).toBeInTheDocument();
+
+    // #56: Parent container folders display recursive subtree totals instead of 0, plus nested guide lines.
+    const animeRow = screen.getByText("Anime-Video");
+    expect(animeRow.closest("ul")?.className).toContain("border-l");
+    const entRow = screen.getByText("Entertainment").closest("div")?.parentElement;
+    expect(entRow?.textContent).toContain("5");
+    expect(entRow?.textContent).toContain("(直属 1)");
+    const libCount = screen.getByTitle("子树共 7 条");
+    expect(libCount.textContent).toBe("7");
+
+    // #55: TagChangesTable headers and action badges stay single-line via whitespace-nowrap.
+    const actionHeader = screen.getByRole("columnheader", { name: "操作" });
+    const affectedHeader = screen.getByRole("columnheader", { name: "影响条目" });
+    expect(actionHeader.className).toContain("whitespace-nowrap");
+    expect(affectedHeader.className).toContain("whitespace-nowrap");
+
+    const mergeBadge = screen.getByText("合并");
+    expect(mergeBadge.className).toContain("whitespace-nowrap");
+    expect(mergeBadge.className).toContain("inline-flex");
   });
 });

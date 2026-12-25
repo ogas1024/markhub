@@ -6,7 +6,7 @@
 
 - **外部 Agent 优先**：统一提供 REST（OpenAPI 3.1）、CLI 与 MCP（Streamable HTTP & Stdio），基于「结构即代码 `structure.yaml` → Dry-run 预览（终端 + `/plans/:id`）→ 自动完整结构快照 → 一键回滚」实现安全的高频整库重构。
 - **清爽的数据模型**：纯 URL 条目 + 共享 `url-rules.json` 自动推导 `platform` 与 4 种 `kind`（`video` / `repo` / `account` / `link`）；无限嵌套文件夹 + 独立双语标签表（`name_en` / `name_zh` / `aliases`、浅层 2 级分面、`formal`/`draft` 两态）+ 100% 纯查询 SmartList（M2）。
-- **单容器轻量自托管**：Go 单二进制 + 纯 Go SQLite（WAL + FTS5 混合中英文检索，常驻内存 ~20–40MB）+ Docker Compose 单服务部署 + 本地 WebP 封面缓存 + 可配置坚果云 WebDAV 自动备份。
+- **单容器轻量自托管**：Go 单二进制 + 纯 Go SQLite（WAL + FTS5 混合中英文检索，常驻内存 ~20–40MB）+ Docker Compose 单服务部署 + 本地 WebP 封面缓存 + 可配置 WebDAV 自动备份（兼容 Nextcloud / NAS / 坚果云等标准服务）。
 - **公网私有安全**：单管理员账号（防爆破限流、可选 TOTP 2FA、可吊销只读/读写 Bearer Token），DB 内第三方凭据由 `MARKHUB_SECRET_KEY` 做 AES-256-GCM 加密，Cookie 永不上服务器。
 
 ## 文档索引

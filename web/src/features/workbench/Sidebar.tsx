@@ -6,6 +6,7 @@ import {
   Compass,
   Download,
   Folder,
+  FolderOpen,
   FolderPlus,
   GitMerge,
   GitPullRequest,
@@ -57,6 +58,7 @@ interface SidebarProps {
   inboxCount: number;
   trashCount: number;
   pendingPlansCount: number;
+  stalePendingPlansCount?: number;
   folderTree: FolderTreeNodeDTO[];
   smartListTree: SmartListTreeNodeDTO[];
   tags: TagDTO[];
@@ -75,7 +77,6 @@ interface SidebarProps {
 
 function FolderNodeRow({
   node,
-  depth,
   activeFolderId,
   collapsed,
   toggleCollapse,
@@ -86,7 +87,6 @@ function FolderNodeRow({
   onDelete,
 }: {
   node: FolderTreeNodeDTO;
-  depth: number;
   activeFolderId?: string;
   collapsed: Record<string, boolean>;
   toggleCollapse: (id: string) => void;
@@ -103,8 +103,7 @@ function FolderNodeRow({
   return (
     <li>
       <div
-        style={{ paddingLeft: `${depth * 14 + 6}px` }}
-        className={`group flex items-center justify-between gap-1 rounded-lg py-1.5 pr-2 text-xs transition ${
+        className={`group flex items-center justify-between gap-1 rounded-lg py-1.5 pr-3 pl-1.5 text-xs transition ${
           isActive
             ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
             : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
@@ -131,8 +130,14 @@ function FolderNodeRow({
             onClick={() => onSelect(node.id)}
             className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
           >
-            <Folder className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-            <span className="truncate">{node.name}</span>
+            {hasChildren && !isCollapsed ? (
+              <FolderOpen className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
+            ) : (
+              <Folder className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+            )}
+            <span className={`truncate ${hasChildren && !isActive ? "font-medium text-zinc-800 dark:text-zinc-200" : ""}`}>
+              {node.name}
+            </span>
             {node.is_private && (
               <span title="隐私文件夹">
                 <Lock className="h-3 w-3 shrink-0 text-zinc-400" />
@@ -194,18 +199,17 @@ function FolderNodeRow({
               </button>
             )}
           </div>
-          <span className="font-mono text-[11px] tabular-nums text-zinc-400 group-hover:hidden">
+          <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400 group-hover:hidden">
             {node.subtree_item_count}
           </span>
         </div>
       </div>
       {hasChildren && !isCollapsed && (
-        <ul className="mt-0.5 space-y-0.5">
+        <ul className="mt-0.5 ml-3.5 space-y-0.5 border-l border-zinc-200/80 pl-1 dark:border-zinc-800">
           {node.children!.map((child) => (
             <FolderNodeRow
               key={child.id}
               node={child}
-              depth={depth + 1}
               activeFolderId={activeFolderId}
               collapsed={collapsed}
               toggleCollapse={toggleCollapse}
@@ -224,7 +228,6 @@ function FolderNodeRow({
 
 function SmartListNodeRow({
   node,
-  depth,
   activeSmartListId,
   collapsed,
   toggleCollapse,
@@ -234,7 +237,6 @@ function SmartListNodeRow({
   onDelete,
 }: {
   node: SmartListTreeNodeDTO;
-  depth: number;
   activeSmartListId?: string;
   collapsed: Record<string, boolean>;
   toggleCollapse: (id: string) => void;
@@ -260,8 +262,7 @@ function SmartListNodeRow({
   return (
     <li>
       <div
-        style={{ paddingLeft: `${depth * 14 + 6}px` }}
-        className={`group flex items-center justify-between gap-1 rounded-lg py-1.5 pr-2 text-xs transition ${
+        className={`group flex items-center justify-between gap-1 rounded-lg py-1.5 pr-3 pl-1.5 text-xs transition ${
           isActive
             ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
             : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
@@ -338,18 +339,17 @@ function SmartListNodeRow({
               <Trash2 className="h-3 w-3" />
             </button>
           </div>
-          <span className="font-mono text-[11px] tabular-nums text-zinc-400 group-hover:hidden">
+          <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400 group-hover:hidden">
             {node.item_count}
           </span>
         </div>
       </div>
       {hasChildren && !isCollapsed && (
-        <ul className="mt-0.5 space-y-0.5">
+        <ul className="mt-0.5 ml-3.5 space-y-0.5 border-l border-zinc-200/80 pl-1 dark:border-zinc-800">
           {node.children!.map((child) => (
             <SmartListNodeRow
               key={child.id}
               node={child}
-              depth={depth + 1}
               activeSmartListId={activeSmartListId}
               collapsed={collapsed}
               toggleCollapse={toggleCollapse}
@@ -376,6 +376,7 @@ export function Sidebar({
   inboxCount,
   trashCount,
   pendingPlansCount,
+  stalePendingPlansCount = 0,
   folderTree,
   smartListTree,
   tags,
@@ -407,6 +408,8 @@ export function Sidebar({
   const draftCount = draftStats?.draft_count ?? tags.filter((t) => t.status === "draft").length;
   const needsCleanup = draftStats?.needs_cleanup ?? false;
   const overdueCount = draftStats?.overdue_draft_count ?? 0;
+  const hasActivePendingPlans = pendingPlansCount > 0;
+  const hasStaleOnlyPlans = !hasActivePendingPlans && stalePendingPlansCount > 0;
 
   const isWorkbench = activePage === "workbench";
   const activeFolderId = isWorkbench && scope.type === "folder" ? scope.folderId : undefined;
@@ -459,7 +462,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={() => selectWorkbench({ type: "all" })}
-            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition ${
+            className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
               isWorkbench && scope.type === "all"
                 ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
                 : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
@@ -474,7 +477,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={() => selectWorkbench({ type: "inbox" })}
-            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition ${
+            className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
               isWorkbench && scope.type === "inbox"
                 ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
                 : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
@@ -484,7 +487,7 @@ export function Sidebar({
               <Inbox className="h-3.5 w-3.5 text-zinc-400" />
               收件箱
             </span>
-            <span className="font-mono text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">
+            <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">
               {inboxCount}
             </span>
           </button>
@@ -497,7 +500,7 @@ export function Sidebar({
                 ? `${draftCount} 个草稿标签，其中 ${overdueCount} 个已积压超过 14 天`
                 : `${draftCount} 个待整理草稿标签`
             }
-            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition ${
+            className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
               isWorkbench && scope.type === "draft_tags"
                 ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
                 : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
@@ -507,20 +510,20 @@ export function Sidebar({
               <Tag className={`h-3.5 w-3.5 ${needsCleanup ? "text-amber-600 dark:text-amber-400" : "text-zinc-400"}`} />
               <span>草稿标签</span>
             </span>
-            <span
-              className={`rounded-md px-1.5 py-0 font-mono text-[11px] tabular-nums ${
-                needsCleanup
-                  ? "border border-amber-300 bg-amber-100/80 font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200"
-                  : "text-zinc-500 dark:text-zinc-400"
-              }`}
-            >
-              {draftCount}
-            </span>
+            {needsCleanup ? (
+              <span className="-mr-[7px] inline-flex shrink-0 items-center justify-center rounded-md border border-amber-300 bg-amber-100/80 px-1.5 py-0 font-mono text-[11px] leading-4 font-medium tabular-nums text-amber-800 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200">
+                {draftCount}
+              </span>
+            ) : (
+              <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-500 dark:text-zinc-400">
+                {draftCount}
+              </span>
+            )}
           </button>
         </div>
 
         <div>
-          <div className="mb-1 flex items-center justify-between px-2">
+          <div className="mb-1 flex items-center justify-between px-2.5">
             <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">文件夹</span>
             <button
               type="button"
@@ -540,7 +543,6 @@ export function Sidebar({
                 <FolderNodeRow
                   key={node.id}
                   node={node}
-                  depth={0}
                   activeFolderId={activeFolderId}
                   collapsed={collapsedFolders}
                   toggleCollapse={toggleCollapse}
@@ -556,7 +558,7 @@ export function Sidebar({
         </div>
 
         <div>
-          <div className="mb-1 flex items-center justify-between px-2">
+          <div className="mb-1 flex items-center justify-between px-2.5">
             <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">视图 (SmartList)</span>
             <button
               type="button"
@@ -576,7 +578,6 @@ export function Sidebar({
                 <SmartListNodeRow
                   key={node.id}
                   node={node}
-                  depth={0}
                   activeSmartListId={activeSmartListId}
                   collapsed={collapsedSmartLists}
                   toggleCollapse={toggleSmartListCollapse}
@@ -595,7 +596,7 @@ export function Sidebar({
             <button
               type="button"
               onClick={() => setTagsExpanded((v) => !v)}
-              className="mb-1 flex w-full items-center justify-between px-2 text-[11px] font-medium text-zinc-400 hover:text-zinc-600 dark:text-zinc-500 dark:hover:text-zinc-300"
+              className="mb-1 flex w-full items-center justify-between pr-3 pl-2.5 text-[11px] font-medium text-zinc-400 hover:text-zinc-600 dark:text-zinc-500 dark:hover:text-zinc-300"
             >
               <span>正式标签</span>
               {tagsExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
@@ -614,14 +615,14 @@ export function Sidebar({
                             : tag.name
                         }
                         onClick={() => selectWorkbench({ type: "tag", tagId: tag.id })}
-                        className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1 text-xs transition ${
+                        className={`flex w-full items-center justify-between gap-2 rounded-lg py-1 pr-3 pl-2.5 text-xs transition ${
                           isActive
                             ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
                             : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-900"
                         }`}
                       >
                         <span className="truncate font-mono text-[11px]">#{tag.name}</span>
-                        <span className="shrink-0 font-mono text-[10px] tabular-nums text-zinc-400">
+                        <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400">
                           {tag.total_item_count ?? tag.item_count ?? 0}
                         </span>
                       </button>
@@ -637,7 +638,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={() => onNavigate("/start")}
-            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition ${
+            className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
               activePage === "start"
                 ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
                 : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
@@ -647,33 +648,50 @@ export function Sidebar({
               <Compass className="h-3.5 w-3.5 text-zinc-400" />
               启动页
             </span>
-            <span className="font-mono text-[10px] text-zinc-400">/start</span>
+            <span className="shrink-0 font-mono text-[10px] text-zinc-400">/start</span>
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate("/plans")}
-            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition ${
+            title={
+              hasActivePendingPlans
+                ? stalePendingPlansCount > 0
+                  ? `${pendingPlansCount} 个待审变更计划等待确认（另有 ${stalePendingPlansCount} 个已过期）`
+                  : `${pendingPlansCount} 个待审变更计划等待确认`
+                : hasStaleOnlyPlans
+                  ? `${stalePendingPlansCount} 个已过期变更计划`
+                  : undefined
+            }
+            className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
               activePage === "plans" || activePage === "plan_detail"
                 ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
                 : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
             }`}
           >
             <span className="flex items-center gap-2">
-              <GitPullRequest className="h-3.5 w-3.5 text-zinc-400" />
+              <GitPullRequest
+                className={`h-3.5 w-3.5 ${
+                  hasActivePendingPlans ? "text-amber-600 dark:text-amber-400" : "text-zinc-400"
+                }`}
+              />
               待审计划
             </span>
-            {pendingPlansCount > 0 && (
-              <span className="rounded-md bg-zinc-900 px-1.5 py-0 font-mono text-[10px] tabular-nums text-white dark:bg-zinc-100 dark:text-zinc-900">
+            {hasActivePendingPlans ? (
+              <span className="-mr-[7px] inline-flex shrink-0 items-center justify-center rounded-md border border-amber-300 bg-amber-100/80 px-1.5 py-0 font-mono text-[11px] leading-4 font-medium tabular-nums text-amber-800 dark:border-amber-800 dark:bg-amber-950/70 dark:text-amber-200">
                 {pendingPlansCount}
               </span>
-            )}
+            ) : hasStaleOnlyPlans ? (
+              <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400">
+                {stalePendingPlansCount}
+              </span>
+            ) : null}
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate("/snapshots")}
-            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition ${
+            className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
               activePage === "snapshots"
                 ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
                 : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
@@ -688,7 +706,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={() => selectWorkbench({ type: "trash" })}
-            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition ${
+            className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
               isWorkbench && scope.type === "trash"
                 ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
                 : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
@@ -699,14 +717,16 @@ export function Sidebar({
               回收站
             </span>
             {trashCount > 0 && (
-              <span className="font-mono text-[11px] tabular-nums text-zinc-400">{trashCount}</span>
+              <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400">
+                {trashCount}
+              </span>
             )}
           </button>
 
           <button
             type="button"
             onClick={() => onNavigate("/imports")}
-            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition ${
+            className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
               activePage === "imports"
                 ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
                 : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
@@ -721,7 +741,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={() => onNavigate("/settings")}
-            className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-xs transition ${
+            className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
               activePage === "settings"
                 ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
                 : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"

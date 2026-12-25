@@ -1,4 +1,5 @@
 import type {
+  DiffFolderNodeDTO,
   FolderDTO,
   FolderTreeNodeDTO,
   ItemKind,
@@ -186,6 +187,12 @@ export function flattenSmartListTree(
     }
   }
   return out;
+}
+
+export function computeDiffSubtreeCount(node: DiffFolderNodeDTO): number {
+  const direct = node.item_count ?? 0;
+  const children = node.children ?? [];
+  return children.reduce((sum, child) => sum + computeDiffSubtreeCount(child), direct);
 }
 
 export function buildFolderPathMap(folders: FolderDTO[] | null | undefined): Map<string, string> {

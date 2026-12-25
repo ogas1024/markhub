@@ -206,7 +206,7 @@ export function SnapshotsPage({
                       </span>
                     </div>
                     <div className="mt-1.5 flex items-center justify-between gap-2 text-[10px] text-zinc-500">
-                      <span className="rounded bg-zinc-100 px-1.5 py-0.5 dark:bg-zinc-800 dark:text-zinc-300">
+                      <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded bg-zinc-100 px-1.5 py-0.5 dark:bg-zinc-800 dark:text-zinc-300">
                         {TRIGGER_LABELS[snap.trigger] ?? snap.trigger}
                       </span>
                       <span className="font-mono tabular-nums">{formatDateTime(snap.created_at)}</span>

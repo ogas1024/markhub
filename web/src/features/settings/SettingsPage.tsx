@@ -41,7 +41,7 @@ const PROXY_SCOPES = [
   { key: "youtube", label: "YouTube API" },
   { key: "forum", label: "论坛 API（Linux.DO / Reddit）" },
   { key: "thumbnail", label: "封面抓取" },
-  { key: "webdav", label: "坚果云 WebDAV" },
+  { key: "webdav", label: "WebDAV 备份" },
   { key: "short_link", label: "短链解析（b23.tv）" },
   { key: "ai", label: "外部 AI API" },
   { key: "telegram", label: "Telegram Bot" },
@@ -525,7 +525,7 @@ function ProxySection({ settings }: { settings: SettingsDTO }) {
           type="text"
           value={noProxy}
           onChange={(e) => setNoProxy(e.target.value)}
-          placeholder="dav.jianguoyun.com, bilibili.com"
+          placeholder="dav.example.com, bilibili.com"
           className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
         />
       </div>
@@ -649,7 +649,7 @@ function WebDAVSection({ settings }: { settings: SettingsDTO }) {
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-sm font-medium">坚果云 WebDAV 自动备份</h2>
+            <h2 className="text-sm font-medium">WebDAV 自动备份</h2>
             <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
               定时打包 SQLite 热备（VACUUM INTO）+ 全量 JSON 导出为轻量 <code className="font-mono">.tar.gz</code>（不含缩略图），自动按保留份数清理旧包。
             </p>
@@ -674,7 +674,7 @@ function WebDAVSection({ settings }: { settings: SettingsDTO }) {
               type="url"
               value={url}
               onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://dav.jianguoyun.com/dav/"
+              placeholder="https://dav.example.com/dav/"
               className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
             />
           </div>
@@ -688,7 +688,7 @@ function WebDAVSection({ settings }: { settings: SettingsDTO }) {
               type="text"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="坚果云登录邮箱"
+              placeholder="WebDAV 账号 / 邮箱"
               className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
             />
           </div>
@@ -696,7 +696,7 @@ function WebDAVSection({ settings }: { settings: SettingsDTO }) {
           <div>
             <div className="mb-1 flex items-center justify-between">
               <label htmlFor="webdav-pass" className="text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                应用密码（AES-256-GCM 加密存库）
+                密码 / 应用专用密码（AES-256-GCM 加密存库）
               </label>
               {settings.webdav.password_set && (
                 <span className="text-[10px] text-emerald-600 dark:text-emerald-400">已配置密码</span>
@@ -707,7 +707,7 @@ function WebDAVSection({ settings }: { settings: SettingsDTO }) {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={settings.webdav.password_set ? "留空保持现有密码不变" : "填入坚果云应用专用密码"}
+              placeholder={settings.webdav.password_set ? "留空保持现有密码不变" : "填入密码或应用专用密码"}
               className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
             />
             {settings.webdav.password_set && (
@@ -2011,7 +2011,7 @@ export function SettingsPage({
   const tabs: { id: SettingsTab; label: string; icon: typeof Settings }[] = [
     { id: "security", label: "安全与 Token", icon: ShieldCheck },
     { id: "proxy", label: "出站代理", icon: Globe },
-    { id: "webdav", label: "坚果云 WebDAV", icon: Cloud },
+    { id: "webdav", label: "WebDAV 备份", icon: Cloud },
     { id: "ai", label: "AI 推荐与摘要", icon: Sparkles },
     { id: "telegram", label: "Telegram Bot", icon: Send },
     { id: "backup", label: "导出与恢复", icon: HardDrive },
@@ -2028,7 +2028,7 @@ export function SettingsPage({
           </h1>
         </div>
         <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-          安全管理、出站代理、坚果云 WebDAV 自动备份与全量导出恢复（高危操作仅限 Web 会话）。
+          安全管理、出站代理、WebDAV 自动备份与全量导出恢复（高危操作仅限 Web 会话）。
         </p>
       </header>
 
