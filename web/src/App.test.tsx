@@ -1047,10 +1047,10 @@ describe("MarkHub Web UI (S5b)", () => {
 
     renderApp("/");
 
-    // Sidebar badges & nested folder tree
-    expect(await screen.findByText("v42")).toBeInTheDocument();
+    // Sidebar badges & nested folder tree (no bare structure version badge beside MarkHub logo)
+    expect(await screen.findByText("技术")).toBeInTheDocument();
     expect(screen.getAllByText("MarkHub").length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("技术")).toBeInTheDocument();
+    expect(screen.queryByText("v42")).not.toBeInTheDocument();
     expect(screen.getAllByText("家庭网络").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("12")).toBeInTheDocument();
 
@@ -1293,7 +1293,7 @@ describe("MarkHub Web UI (S5b)", () => {
     const { calls } = createMockFetch();
 
     renderApp("/");
-    expect(await screen.findByText("v42")).toBeInTheDocument();
+    expect(await screen.findByText("技术")).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: "k", metaKey: true });
     const paletteInput = await screen.findByPlaceholderText(/搜索标题、笔记、标签与别名/);
@@ -1398,7 +1398,7 @@ describe("MarkHub Web UI (S5b)", () => {
     });
 
     renderApp("/");
-    expect(await screen.findByText("v42")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "保存新链接" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "保存新链接" }));
     const urlInput = await screen.findByLabelText("URL");
@@ -1466,7 +1466,7 @@ describe("MarkHub Web UI (S5b)", () => {
     });
 
     renderApp("/");
-    expect(await screen.findByText("v42")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "保存新链接" })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "保存新链接" }));
     const urlInput = await screen.findByLabelText("URL");
@@ -1559,7 +1559,7 @@ describe("MarkHub Web UI (S5b)", () => {
 
     // Leaving /start unmounts custom CSS completely so it never leaks into workbench.
     fireEvent.click(screen.getByRole("button", { name: "工作台" }));
-    expect(await screen.findByText("v42")).toBeInTheDocument();
+    expect(await screen.findByText("技术")).toBeInTheDocument();
     expect(document.querySelector('style[data-markhub-start-css="true"]')).toBeNull();
   });
 
@@ -1992,28 +1992,69 @@ describe("MarkHub Web UI (S5b)", () => {
               offset: 0,
               plans: [],
             }),
+      "GET /api/v1/plans/pln_01JAGENT": () =>
+        jsonResponse({
+          id: "pln_01JAGENT",
+          title: "外部 Agent 提交的目录重构",
+          actor: "claude-code",
+          status: "pending",
+          base_version: 10,
+          current_structure_version: 10,
+          is_stale: false,
+          preview_path: "/plans/pln_01JAGENT",
+          plan_yaml: "schema_version: 1\nbase_version: 10\n",
+          created_at: "2026-12-24T12:00:00Z",
+          diff: {
+            intent: "建立 Library / Tools 目录",
+            item_mode: "partial",
+            summary: {
+              folders_created: 2,
+              folders_updated: 0,
+              folders_deleted: 0,
+              tags_created: 0,
+              tags_promoted: 0,
+              tags_updated: 0,
+              tags_merged: 0,
+              tags_deleted: 0,
+              items_moved: 4,
+              items_retagged: 0,
+              total_item_ops: 4,
+            },
+            before_tree: [],
+            after_tree: [],
+            folder_changes: [],
+            tag_changes: [],
+            item_moves: [],
+          },
+        }),
     });
 
     renderApp("/");
-    expect(await screen.findByText("v1")).toBeInTheDocument();
-    expect(screen.getByText("暂无文件夹")).toBeInTheDocument();
+    expect(await screen.findByText("暂无文件夹")).toBeInTheDocument();
+    expect(screen.queryByText("v1")).not.toBeInTheDocument();
 
     // #48: Calm Draft Tags count must NOT apply px-1.5 pill padding, and nav rows share pr-3.
     const inboxBtn = screen.getByRole("button", { name: /收件箱/ });
     const draftBtn = screen.getByRole("button", { name: /草稿标签/ });
     expect(inboxBtn.className).toContain("pr-3");
     expect(draftBtn.className).toContain("pr-3");
-    const calmDraftCount = within(draftBtn).getByText("2");
+    const calmDraftCount = await within(draftBtn).findByText("2");
     expect(calmDraftCount.className).not.toContain("px-1.5");
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "GET" && c.url === "/api/v1/folders")).toBe(true);
+    });
 
     // Simulate external Agent writing folders + proposing a pending plan while tab stays open.
     agentCommitted = true;
 
-    // Navigating to /plans observes current_structure_version=10 and syncs stale Sidebar queries.
+    // Navigating to /plans observes current_structure_version=10, syncs stale Sidebar queries,
+    // and opens the active pending plan review directly without a 4-tab list.
     fireEvent.click(screen.getByRole("button", { name: /待审计划/ }));
     expect(await screen.findByText("外部 Agent 提交的目录重构")).toBeInTheDocument();
-    expect(await screen.findByText("v10")).toBeInTheDocument();
     expect(await screen.findByText("Library")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /确认执行计划/ })).toBeInTheDocument();
+    expect(screen.queryByText("v10")).not.toBeInTheDocument();
+    expect(screen.queryByText(/当前结构 v/)).not.toBeInTheDocument();
 
     // #56: Sidebar nested folder subtree renders vertical guide line (border-l).
     const toolsBtn = screen.getByRole("button", { name: "Tools" });
@@ -2025,7 +2066,7 @@ describe("MarkHub Web UI (S5b)", () => {
     expect(pendingBadge.className).toContain("bg-amber-100/80");
     expect(pendingBadge.className).toContain("-mr-[7px]");
 
-    // #55: PlansListPage status badge has whitespace-nowrap.
+    // #55: Status badge has whitespace-nowrap.
     const listPendingBadge = screen.getAllByText("待审").find((el) => el.tagName === "SPAN");
     expect(listPendingBadge?.className).toContain("whitespace-nowrap");
 
@@ -2044,48 +2085,248 @@ describe("MarkHub Web UI (S5b)", () => {
     }
   });
 
-  it("#54: does not highlight Sidebar pending plans badge in amber when all pending plans are stale", async () => {
-    createMockFetch({
-      "GET /api/v1/plans": () =>
-        jsonResponse({
+  it("#54 & #57: excludes stale pending plan from active badge count and offers 1-click discard on /plans", async () => {
+    let discarded = false;
+    const staleSummary = {
+      id: "pln_01JSTALE",
+      title: "已过期计划",
+      actor: "claude-code",
+      status: "pending",
+      base_version: 42,
+      current_structure_version: 50,
+      is_stale: true,
+      preview_path: "/plans/pln_01JSTALE",
+      created_at: "2026-12-23T10:00:00Z",
+      summary: {
+        folders_created: 0,
+        folders_updated: 0,
+        folders_deleted: 0,
+        tags_created: 0,
+        tags_promoted: 0,
+        tags_updated: 0,
+        tags_merged: 0,
+        tags_deleted: 0,
+        items_moved: 0,
+        items_retagged: 0,
+        total_item_ops: 0,
+      },
+    };
+    const { calls } = createMockFetch({
+      "GET /api/v1/plans": (req) => {
+        const isPendingFilter = req.url.includes("status=pending");
+        if (discarded) {
+          return jsonResponse({
+            current_structure_version: 50,
+            total: isPendingFilter ? 0 : 1,
+            limit: 50,
+            offset: 0,
+            plans: isPendingFilter ? [] : [{ ...staleSummary, status: "discarded", is_stale: false }],
+          });
+        }
+        return jsonResponse({
           current_structure_version: 50,
           total: 1,
-          limit: 20,
+          limit: 50,
           offset: 0,
-          plans: [
-            {
-              id: "pln_01JSTALE",
-              title: "已过期计划",
-              actor: "claude-code",
-              status: "pending",
-              base_version: 42,
-              current_structure_version: 50,
-              is_stale: true,
-              preview_path: "/plans/pln_01JSTALE",
-              created_at: "2026-12-23T10:00:00Z",
-              summary: {
-                folders_created: 0,
-                folders_updated: 0,
-                folders_deleted: 0,
-                tags_created: 0,
-                tags_promoted: 0,
-                tags_updated: 0,
-                tags_merged: 0,
-                tags_deleted: 0,
-                items_moved: 0,
-                items_retagged: 0,
-                total_item_ops: 0,
-              },
-            },
-          ],
+          plans: [staleSummary],
+        });
+      },
+      "GET /api/v1/plans/pln_01JSTALE": () =>
+        jsonResponse({
+          ...staleSummary,
+          status: discarded ? "discarded" : "pending",
+          is_stale: !discarded,
+          plan_yaml: "schema_version: 1\nbase_version: 42\n",
+          diff: {
+            intent: "旧版计划",
+            item_mode: "partial",
+            summary: staleSummary.summary,
+            before_tree: [],
+            after_tree: [],
+            folder_changes: [],
+            tag_changes: [],
+            item_moves: [],
+          },
         }),
+      "POST /api/v1/plans/pln_01JSTALE/discard": () => {
+        discarded = true;
+        return jsonResponse({
+          ...staleSummary,
+          status: "discarded",
+          is_stale: false,
+          plan_yaml: "schema_version: 1\nbase_version: 42\n",
+          diff: {
+            intent: "旧版计划",
+            item_mode: "partial",
+            summary: staleSummary.summary,
+            before_tree: [],
+            after_tree: [],
+            folder_changes: [],
+            tag_changes: [],
+            item_moves: [],
+          },
+        });
+      },
     });
 
     renderApp("/");
     const plansBtn = await screen.findByRole("button", { name: /待审计划/ });
-    const countEl = await within(plansBtn).findByText("1");
-    expect(countEl.className).not.toContain("bg-amber-100/80");
+    const staleCue = await within(plansBtn).findByText("已过期");
+    expect(staleCue.className).not.toContain("bg-amber-100/80");
+    expect(within(plansBtn).queryByText("1")).not.toBeInTheDocument();
     expect(plansBtn.getAttribute("title")).toContain("已过期");
+
+    // Clicking 待审计划 opens the stale plan directly with a stale banner and 1-click discard.
+    fireEvent.click(plansBtn);
+    expect(await screen.findByText(/该计划已过期（基线 v42 ≠ 当前结构 v50）/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /确认执行计划/ })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: /一键放弃过期计划/ }));
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/plans/pln_01JSTALE/discard")).toBe(true);
+    });
+    // Transitions cleanly to empty state with collapsible history containing the discarded plan.
+    expect(await screen.findByText("当前无待审变更计划")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /历史计划记录（1）/ })).toBeInTheDocument();
+  });
+
+  it("#57: /plans shows direct review with mid-flight warnings, or clean empty state with manual submit and collapsible history", async () => {
+    const appliedHistory = {
+      id: "pln_01JHIST",
+      title: "历史已应用计划",
+      actor: "claude-code",
+      status: "applied",
+      base_version: 40,
+      current_structure_version: 42,
+      is_stale: false,
+      snapshot_id: "snp_01JPRE",
+      preview_path: "/plans/pln_01JHIST",
+      created_at: "2026-12-20T10:00:00Z",
+      applied_at: "2026-12-20T10:05:00Z",
+      summary: {
+        folders_created: 1,
+        folders_updated: 0,
+        folders_deleted: 0,
+        tags_created: 0,
+        tags_promoted: 0,
+        tags_updated: 0,
+        tags_merged: 0,
+        tags_deleted: 0,
+        items_moved: 2,
+        items_retagged: 0,
+        total_item_ops: 2,
+      },
+    };
+
+    // 1. Empty state when no active pending plan exists: manual YAML form shows operational base_version, history is collapsed by default.
+    createMockFetch({
+      "GET /api/v1/plans": (req) => {
+        if (req.url.includes("status=pending")) {
+          return jsonResponse({ current_structure_version: 42, total: 0, limit: 20, offset: 0, plans: [] });
+        }
+        return jsonResponse({
+          current_structure_version: 42,
+          total: 1,
+          limit: 50,
+          offset: 0,
+          plans: [appliedHistory],
+        });
+      },
+      "GET /api/v1/plans/pln_01JHIST": () =>
+        jsonResponse({
+          ...appliedHistory,
+          plan_yaml: "schema_version: 1\nbase_version: 40\n",
+          diff: {
+            intent: "历史重构",
+            item_mode: "partial",
+            summary: appliedHistory.summary,
+            before_tree: [],
+            after_tree: [],
+            folder_changes: [],
+            tag_changes: [],
+            item_moves: [],
+          },
+        }),
+    });
+
+    renderApp("/plans");
+    expect(await screen.findByText("当前无待审变更计划")).toBeInTheDocument();
+    expect(screen.queryByText(/当前结构 v42/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "全部" })).not.toBeInTheDocument();
+
+    // Opening manual YAML submit reveals operational base_version hint.
+    fireEvent.click(screen.getByRole("button", { name: /手动提交 YAML/ }));
+    expect(await screen.findByText(/需匹配 base_version: 42/)).toBeInTheDocument();
+
+    // History is collapsed by default; expanding shows historical plan and navigates to /plans/:id.
+    expect(screen.queryByText("历史已应用计划")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /历史计划记录（1）/ }));
+    const histItem = await screen.findByText("历史已应用计划");
+    fireEvent.click(histItem);
+    expect(await screen.findByText(/历史重构/)).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/plans/pln_01JHIST");
+
+    // 2. Direct /plans review surfaces mid-flight warnings cleanly before apply.
+    cleanup();
+    createMockFetch({
+      "GET /api/v1/plans/pln_01JTEST": () =>
+        jsonResponse({
+          id: "pln_01JTEST",
+          title: "带实时提醒的待审计划",
+          actor: "claude-code",
+          status: "pending",
+          base_version: 42,
+          current_structure_version: 42,
+          is_stale: false,
+          preview_path: "/plans/pln_01JTEST",
+          plan_yaml: "schema_version: 1\nbase_version: 42\n",
+          created_at: "2026-12-23T10:00:00Z",
+          diff: {
+            intent: "重构并清理旧目录",
+            item_mode: "full",
+            summary: {
+              folders_created: 0,
+              folders_updated: 0,
+              folders_deleted: 1,
+              tags_created: 0,
+              tags_promoted: 0,
+              tags_updated: 0,
+              tags_merged: 0,
+              tags_deleted: 0,
+              items_moved: 1,
+              items_retagged: 0,
+              total_item_ops: 1,
+            },
+            before_tree: [],
+            after_tree: [],
+            folder_changes: [],
+            tag_changes: [],
+            item_moves: [],
+            warnings: [
+              {
+                code: "item_trashed_skipped",
+                message: "skipped trashed",
+                item_id: "itm_1",
+                item_title: "已进回收站的书签",
+              },
+              {
+                code: "item_moved_to_inbox_deleted_folder",
+                message: "moved to inbox",
+                item_id: "itm_2",
+                item_title: "迟到新收藏",
+                folder_id: "fld_old",
+                folder_name: "旧目录",
+              },
+            ],
+          },
+        }),
+    });
+
+    renderApp("/plans");
+    expect(await screen.findByText("带实时提醒的待审计划")).toBeInTheDocument();
+    expect(await screen.findByText(/执行前实时变更提醒（2）/)).toBeInTheDocument();
+    expect(screen.getByText(/已进回收站的书签.*自动跳过/)).toBeInTheDocument();
+    expect(screen.getByText(/迟到新收藏.*旧目录.*收件箱/)).toBeInTheDocument();
   });
 
   it("#55 & #56: DiffView prevents badge/header wrapping and shows recursive subtree counts with tree guides", async () => {

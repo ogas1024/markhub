@@ -30,10 +30,12 @@ const (
 type ImportStore interface {
 	ListFolders(ctx context.Context) ([]domain.Folder, error)
 	GetFolderByID(ctx context.Context, id string) (domain.Folder, error)
-	CreateFolder(ctx context.Context, folder domain.Folder) error
+	CreateFolderWithoutVersionBump(ctx context.Context, folder domain.Folder) error
 
 	FindTagByNameOrAlias(ctx context.Context, query string) (domain.Tag, error)
-	CreateTag(ctx context.Context, tag domain.Tag) error
+	CreateTagWithoutVersionBump(ctx context.Context, tag domain.Tag) error
+
+	BumpStructureVersion(ctx context.Context, now time.Time) (int64, error)
 
 	GetItemByID(ctx context.Context, id string) (domain.Item, error)
 	FindActiveItemByDuplicateKey(ctx context.Context, platform, externalID, canonicalKey string) (domain.Item, error)
@@ -894,6 +896,23 @@ func (im *Importer) ImportEntries(
 	}
 	tagCache := make(map[string]string)
 
+	// Avoid bumping structure_version per-folder/per-tag inside a batch import:
+	// bump at most once if this import actually created any folders or tags.
+	versionBumped := false
+	bumpIfStructureChanged := func(bumpCtx context.Context) error {
+		if versionBumped || (report.FoldersCreated == 0 && report.DraftTagsCreated == 0) {
+			return nil
+		}
+		if _, bumpErr := im.store.BumpStructureVersion(bumpCtx, im.now()); bumpErr != nil {
+			return bumpErr
+		}
+		versionBumped = true
+		return nil
+	}
+	defer func() {
+		_ = bumpIfStructureChanged(context.WithoutCancel(ctx))
+	}()
+
 	lastEmit := im.now()
 	emitIfDue := func(idx int) {
 		if onProgress == nil {
@@ -923,6 +942,10 @@ func (im *Importer) ImportEntries(
 		}
 		report.Processed++
 		emitIfDue(idx)
+	}
+
+	if err := bumpIfStructureChanged(ctx); err != nil {
+		return report, fmt.Errorf("bump structure version: %w", err)
 	}
 
 	report.Phase = domain.ImportPhaseDone
@@ -981,10 +1004,10 @@ func (im *Importer) importSingleEntry(
 	var folderID *string
 	if opts.PreserveFolders && len(entry.FolderPath) > 0 {
 		fid, createdCount, err := im.ensureFolderPath(ctx, folderCache, entry.FolderPath)
+		report.FoldersCreated += createdCount
 		if err != nil {
 			return fmt.Errorf("resolve folder path: %w", err)
 		}
-		report.FoldersCreated += createdCount
 		folderID = fid
 	} else if opts.TargetFolderID != nil {
 		folderID = opts.TargetFolderID
@@ -993,10 +1016,10 @@ func (im *Importer) importSingleEntry(
 	// 4. Resolve source tags + optional one-shot GroupNames -> Draft Tags.
 	tagCandidates := collectImportTagCandidates(entry, opts)
 	tagIDs, createdDrafts, err := im.resolveImportTags(ctx, tagCache, tagCandidates)
+	report.DraftTagsCreated += createdDrafts
 	if err != nil {
 		return fmt.Errorf("resolve tags: %w", err)
 	}
-	report.DraftTagsCreated += createdDrafts
 
 	title := truncateRunes(strings.TrimSpace(entry.Title), maxImportedTitleRunes)
 	if title == "" {
@@ -1196,7 +1219,7 @@ func (im *Importer) ensureFolderPath(ctx context.Context, cache *folderPathCache
 			CreatedAt: now,
 			UpdatedAt: now,
 		}
-		if err := im.store.CreateFolder(ctx, f); err != nil {
+		if err := im.store.CreateFolderWithoutVersionBump(ctx, f); err != nil {
 			if errors.Is(err, domain.ErrConflict) {
 				reloaded, loadErr := im.loadFolderCache(ctx)
 				if loadErr != nil {
@@ -1301,7 +1324,7 @@ func (im *Importer) resolveImportTags(ctx context.Context, cache map[string]stri
 			CreatedAt: now,
 			UpdatedAt: now,
 		}
-		if err := im.store.CreateTag(ctx, draft); err != nil {
+		if err := im.store.CreateTagWithoutVersionBump(ctx, draft); err != nil {
 			if errors.Is(err, domain.ErrConflict) {
 				if raced, findErr := im.store.FindTagByNameOrAlias(ctx, name); findErr == nil {
 					cache[normKey] = raced.ID

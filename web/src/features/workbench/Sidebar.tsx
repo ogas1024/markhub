@@ -54,7 +54,6 @@ interface SidebarProps {
   onSelectScope: (scope: WorkbenchScope) => void;
   onNavigate: (to: string) => void;
   onOpenQuickSave: () => void;
-  structureVersion: number;
   inboxCount: number;
   trashCount: number;
   pendingPlansCount: number;
@@ -372,7 +371,6 @@ export function Sidebar({
   onSelectScope,
   onNavigate,
   onOpenQuickSave,
-  structureVersion,
   inboxCount,
   trashCount,
   pendingPlansCount,
@@ -437,12 +435,6 @@ export function Sidebar({
         >
           <span className="text-sm font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
             MarkHub
-          </span>
-          <span
-            title="当前结构版本号"
-            className="rounded border border-zinc-200 bg-white px-1.5 py-0 font-mono text-[10px] tabular-nums text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400"
-          >
-            v{structureVersion}
           </span>
         </button>
 
@@ -656,11 +648,9 @@ export function Sidebar({
             onClick={() => onNavigate("/plans")}
             title={
               hasActivePendingPlans
-                ? stalePendingPlansCount > 0
-                  ? `${pendingPlansCount} 个待审变更计划等待确认（另有 ${stalePendingPlansCount} 个已过期）`
-                  : `${pendingPlansCount} 个待审变更计划等待确认`
+                ? "有待审变更计划等待确认"
                 : hasStaleOnlyPlans
-                  ? `${stalePendingPlansCount} 个已过期变更计划`
+                  ? "当前待审变更计划已过期，点击查看或一键放弃"
                   : undefined
             }
             className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
@@ -682,8 +672,8 @@ export function Sidebar({
                 {pendingPlansCount}
               </span>
             ) : hasStaleOnlyPlans ? (
-              <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400">
-                {stalePendingPlansCount}
+              <span className="shrink-0 whitespace-nowrap text-[10px] text-zinc-400">
+                已过期
               </span>
             ) : null}
           </button>

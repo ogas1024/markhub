@@ -129,6 +129,15 @@ type ItemRetagSampleDTO struct {
 	RemovedTags []string `json:"removed_tags,omitempty"`
 }
 
+type PlanWarningDTO struct {
+	Code       string `json:"code" enum:"item_trashed_skipped,item_missing_skipped,item_moved_to_inbox_deleted_folder,post_plan_item_preserved"`
+	Message    string `json:"message"`
+	ItemID     string `json:"item_id,omitempty"`
+	ItemTitle  string `json:"item_title,omitempty"`
+	FolderID   string `json:"folder_id,omitempty"`
+	FolderName string `json:"folder_name,omitempty"`
+}
+
 type PlanDiffDTO struct {
 	Intent           string               `json:"intent,omitempty"`
 	ItemMode         string               `json:"item_mode" enum:"partial,full"`
@@ -139,6 +148,7 @@ type PlanDiffDTO struct {
 	TagChanges       []TagChangeDTO       `json:"tag_changes"`
 	ItemMoves        []ItemMoveGroupDTO   `json:"item_moves"`
 	ItemRetagSamples []ItemRetagSampleDTO `json:"item_retag_samples,omitempty"`
+	Warnings         []PlanWarningDTO     `json:"warnings,omitempty"`
 }
 
 type PendingPlanSummaryDTO struct {
@@ -208,6 +218,7 @@ type ApplyPlanOutput struct {
 		Plan             PendingPlanDTO     `json:"plan"`
 		Snapshot         SnapshotSummaryDTO `json:"snapshot"`
 		StructureVersion int64              `json:"structure_version"`
+		Warnings         []PlanWarningDTO   `json:"warnings,omitempty"`
 	}
 }
 
@@ -458,7 +469,7 @@ func (s *Server) registerStructureRoutes() {
 		OperationID:   "createPlan",
 		Method:        http.MethodPost,
 		Path:          "/api/v1/plans",
-		Summary:       "Validate a target structure.yaml and create a dry-run PendingPlan with tree diff and move samples",
+		Summary:       "Validate a target structure.yaml and create the active dry-run PendingPlan (atomically superseding any prior pending draft)",
 		Tags:          []string{"Plans"},
 		Security:      anyAuth,
 		Middlewares:   huma.Middlewares{s.requireWriteMiddleware},
@@ -549,6 +560,7 @@ func (s *Server) registerStructureRoutes() {
 		out.Body.Plan = toPendingPlanDTO(res.Plan)
 		out.Body.Snapshot = toSnapshotSummaryDTO(res.Snapshot)
 		out.Body.StructureVersion = res.StructureVersion
+		out.Body.Warnings = toPlanWarningsDTO(res.Warnings)
 		return out, nil
 	})
 
@@ -858,7 +870,26 @@ func toPlanDiffDTO(d domain.PlanDiff) PlanDiffDTO {
 		TagChanges:       tagChanges,
 		ItemMoves:        itemMoves,
 		ItemRetagSamples: retagSamples,
+		Warnings:         toPlanWarningsDTO(d.Warnings),
 	}
+}
+
+func toPlanWarningsDTO(src []domain.PlanWarning) []PlanWarningDTO {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]PlanWarningDTO, 0, len(src))
+	for _, w := range src {
+		out = append(out, PlanWarningDTO{
+			Code:       w.Code,
+			Message:    w.Message,
+			ItemID:     w.ItemID,
+			ItemTitle:  w.ItemTitle,
+			FolderID:   w.FolderID,
+			FolderName: w.FolderName,
+		})
+	}
+	return out
 }
 
 func toPendingPlanSummaryDTO(p domain.PendingPlan) PendingPlanSummaryDTO {

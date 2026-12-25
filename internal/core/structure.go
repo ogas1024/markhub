@@ -321,10 +321,20 @@ func (s *Structure) ProposePlan(ctx context.Context, principal domain.Principal,
 	}
 
 	now := s.now()
-	compiled, err := compileStructurePlan(live, doc, false, now)
+	compiled, err := compileStructurePlan(live, doc, compilePlanOptions{
+		GenerateRealIDs:    false,
+		ReconcileMidFlight: false,
+		Now:                now,
+	})
 	if err != nil {
 		return domain.PendingPlan{}, err
 	}
+
+	baselineIDs := make([]string, 0, len(live.ActiveItems))
+	for _, it := range live.ActiveItems {
+		baselineIDs = append(baselineIDs, it.ID)
+	}
+	compiled.Diff.BaselineItemIDs = &baselineIDs
 
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
@@ -402,16 +412,40 @@ func (s *Structure) GetPlan(ctx context.Context, principal domain.Principal, pla
 	if planID == "" {
 		return domain.PendingPlan{}, fmt.Errorf("%w: plan id is required", domain.ErrInvalidInput)
 	}
-	curVer, err := s.store.GetStructureVersion(ctx)
-	if err != nil {
-		return domain.PendingPlan{}, err
-	}
 	plan, err := s.store.GetPendingPlanByID(ctx, planID)
 	if err != nil {
 		return domain.PendingPlan{}, err
 	}
+	if plan.Status == domain.PlanStatusPending {
+		live, err := s.store.LoadStructureState(ctx)
+		if err != nil {
+			return domain.PendingPlan{}, err
+		}
+		plan.CurrentStructureVersion = live.StructureVersion
+		plan.IsStale = plan.BaseVersion != live.StructureVersion
+		if !plan.IsStale {
+			if doc, err := parseStructureYAML(plan.PlanYAML); err == nil {
+				if compiled, err := compileStructurePlan(live, doc, compilePlanOptions{
+					GenerateRealIDs:    false,
+					ReconcileMidFlight: true,
+					BaselineItemIDs:    plan.Diff.BaselineItemIDs,
+					PlanCreatedAt:      plan.CreatedAt,
+					Now:                s.now(),
+				}); err == nil {
+					compiled.Diff.BaselineItemIDs = plan.Diff.BaselineItemIDs
+					plan.Diff = compiled.Diff
+				}
+			}
+		}
+		return plan, nil
+	}
+
+	curVer, err := s.store.GetStructureVersion(ctx)
+	if err != nil {
+		return domain.PendingPlan{}, err
+	}
 	plan.CurrentStructureVersion = curVer
-	plan.IsStale = plan.Status == domain.PlanStatusPending && plan.BaseVersion != curVer
+	plan.IsStale = false
 	return plan, nil
 }
 
@@ -461,7 +495,13 @@ func (s *Structure) ApplyPlan(ctx context.Context, principal domain.Principal, p
 		if err != nil {
 			return domain.StructureApplyMutation{}, err
 		}
-		compiled, err := compileStructurePlan(live, doc, true, now)
+		compiled, err := compileStructurePlan(live, doc, compilePlanOptions{
+			GenerateRealIDs:    true,
+			ReconcileMidFlight: true,
+			BaselineItemIDs:    plan.Diff.BaselineItemIDs,
+			PlanCreatedAt:      plan.CreatedAt,
+			Now:                now,
+		})
 		if err != nil {
 			return domain.StructureApplyMutation{}, err
 		}
@@ -489,6 +529,7 @@ func (s *Structure) ApplyPlan(ctx context.Context, principal domain.Principal, p
 			FolderUpdates:   compiled.FolderUpdates,
 			TagUpdates:      compiled.TagUpdates,
 			SearchSyncItems: compiled.SearchSyncIDs,
+			AppliedDiff:     compiled.Diff,
 		}, nil
 	})
 }

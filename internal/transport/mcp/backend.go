@@ -178,6 +178,7 @@ type ApplyPlanOutput struct {
 	SnapshotID       string              `json:"snapshot_id"`
 	SnapshotTrigger  string              `json:"snapshot_trigger"`
 	Summary          cli.PlanDiffSummary `json:"summary"`
+	Warnings         []cli.PlanWarning   `json:"warnings,omitempty"`
 }
 
 type ListSnapshotsInput struct {

@@ -87,6 +87,16 @@ func (s *Store) CountActiveItemsByTag(ctx context.Context) (map[string]int64, ma
 }
 
 func (s *Store) CreateTag(ctx context.Context, tag domain.Tag) error {
+	return s.createTag(ctx, tag, true)
+}
+
+// CreateTagWithoutVersionBump creates a Tag without incrementing structure_version.
+// Intended for batch import jobs that perform a single version bump after creating folders/tags.
+func (s *Store) CreateTagWithoutVersionBump(ctx context.Context, tag domain.Tag) error {
+	return s.createTag(ctx, tag, false)
+}
+
+func (s *Store) createTag(ctx context.Context, tag domain.Tag, bumpVersion bool) error {
 	aliasesJSON, err := marshalAliases(tag.Aliases)
 	if err != nil {
 		return err
@@ -116,8 +126,10 @@ func (s *Store) CreateTag(ctx context.Context, tag domain.Tag) error {
 		if err := syncTagAliasesTx(ctx, q, tag.ID, tag.Aliases); err != nil {
 			return err
 		}
-		if _, err := bumpStructureVersionTx(ctx, q, tag.UpdatedAt); err != nil {
-			return err
+		if bumpVersion {
+			if _, err := bumpStructureVersionTx(ctx, q, tag.UpdatedAt); err != nil {
+				return err
+			}
 		}
 		return nil
 	})

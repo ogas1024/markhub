@@ -86,6 +86,16 @@ func (s *Store) CountTrashedItems(ctx context.Context) (int64, error) {
 }
 
 func (s *Store) CreateFolder(ctx context.Context, folder domain.Folder) error {
+	return s.createFolder(ctx, folder, true)
+}
+
+// CreateFolderWithoutVersionBump creates a Folder without incrementing structure_version.
+// Intended for batch import jobs that perform a single version bump after creating folders/tags.
+func (s *Store) CreateFolderWithoutVersionBump(ctx context.Context, folder domain.Folder) error {
+	return s.createFolder(ctx, folder, false)
+}
+
+func (s *Store) createFolder(ctx context.Context, folder domain.Folder, bumpVersion bool) error {
 	return s.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
 		isPrivate := int64(0)
 		if folder.IsPrivate {
@@ -109,11 +119,27 @@ func (s *Store) CreateFolder(ctx context.Context, folder domain.Folder) error {
 			}
 			return fmt.Errorf("insert folder: %w", err)
 		}
-		if _, err := bumpStructureVersionTx(ctx, q, folder.UpdatedAt); err != nil {
-			return err
+		if bumpVersion {
+			if _, err := bumpStructureVersionTx(ctx, q, folder.UpdatedAt); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
+}
+
+// BumpStructureVersion increments the monotonic structure_version by 1 inside a write transaction.
+func (s *Store) BumpStructureVersion(ctx context.Context, now time.Time) (int64, error) {
+	var next int64
+	err := s.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+		var bumpErr error
+		next, bumpErr = bumpStructureVersionTx(ctx, q, now)
+		return bumpErr
+	})
+	if err != nil {
+		return 0, err
+	}
+	return next, nil
 }
 
 func (s *Store) UpdateFolder(ctx context.Context, folder domain.Folder) error {

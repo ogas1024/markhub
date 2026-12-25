@@ -23,6 +23,7 @@ export type FolderChangeDTO = components["schemas"]["FolderChangeDTO"];
 export type TagChangeDTO = components["schemas"]["TagChangeDTO"];
 export type ItemMoveGroupDTO = components["schemas"]["ItemMoveGroupDTO"];
 export type ItemRetagSampleDTO = components["schemas"]["ItemRetagSampleDTO"];
+export type PlanWarningDTO = components["schemas"]["PlanWarningDTO"];
 export type SnapshotSummaryDTO = components["schemas"]["SnapshotSummaryDTO"];
 export type SnapshotDetailDTO = components["schemas"]["SnapshotDetailDTO"];
 export type SnapshotDiffOutput = components["schemas"]["SnapshotDiffOutputBody"];

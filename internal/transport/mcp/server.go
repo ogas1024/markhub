@@ -174,7 +174,7 @@ func NewServer(lib *core.Library, structure *core.Structure, opts ServerOptions)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{
 		Name:        "propose_structure_plan",
 		Title:       "Propose Structure Plan",
-		Description: "Validate a modified structure.yaml and create a dry-run PendingPlan with before/after tree diff, tag changes, move samples, and a Web preview link (/plans/:id). Cannot overwrite Notes or delete Items. Requires a read_write API token.",
+		Description: "Validate a modified structure.yaml and create the active dry-run PendingPlan (atomically superseding any prior unapplied pending draft) with before/after tree diff, tag changes, move samples, and a Web preview link (/plans/:id). Cannot overwrite Notes or delete Items. Requires a read_write API token.",
 		Annotations: rwAnnot("Propose Structure Plan", false),
 	}, func(ctx context.Context, _ *sdkmcp.CallToolRequest, in ProposePlanInput) (*sdkmcp.CallToolResult, ProposePlanOutput, error) {
 		if strings.TrimSpace(in.YAML) == "" {

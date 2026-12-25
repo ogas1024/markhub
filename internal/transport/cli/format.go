@@ -124,6 +124,13 @@ func writePlanDiffDetails(b *strings.Builder, diff PlanDiff) {
 			fmt.Fprintf(b, "  - %s (%s): %s\n", rs.Title, rs.ItemID, strings.Join(parts, " | "))
 		}
 	}
+
+	if len(diff.Warnings) > 0 {
+		fmt.Fprintf(b, "\nWarnings (%d):\n", len(diff.Warnings))
+		for _, w := range diff.Warnings {
+			fmt.Fprintf(b, "  ! [%s] %s\n", w.Code, w.Message)
+		}
+	}
 }
 
 // FormatApplyPlanResult renders confirmation output after atomically applying a PendingPlan.
@@ -137,6 +144,16 @@ func FormatApplyPlanResult(res ApplyPlanResponse) string {
 		s.FoldersCreated, s.FoldersUpdated, s.FoldersDeleted,
 		s.TagsCreated, s.TagsPromoted, s.TagsUpdated, s.TagsMerged, s.TagsDeleted,
 		s.ItemsMoved, s.ItemsRetagged)
+	warnings := res.Warnings
+	if len(warnings) == 0 {
+		warnings = res.Plan.Diff.Warnings
+	}
+	if len(warnings) > 0 {
+		fmt.Fprintf(&b, "Warnings (%d):\n", len(warnings))
+		for _, w := range warnings {
+			fmt.Fprintf(&b, "  ! [%s] %s\n", w.Code, w.Message)
+		}
+	}
 	fmt.Fprintf(&b, "Rollback command:  markhub snapshots restore %s\n", res.Snapshot.ID)
 	return b.String()
 }

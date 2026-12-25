@@ -424,3 +424,116 @@ items:
 		t.Fatalf("A07 FAILURE: updated Note was overwritten on rollback! got=%q want=%q", got.Note, updatedNote)
 	}
 }
+
+func TestSingleActivePlanSupersedeAndMidFlightWarningsHTTP(t *testing.T) {
+	t.Parallel()
+	h, cookies, _, rwHdr := setupStructureHTTPServer(t)
+
+	// Seed two folders and one item.
+	fKeepRec := doJSON(t, h, http.MethodPost, "/api/v1/folders", map[string]any{"name": "保留目录"}, nil, cookies)
+	var fKeep struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(fKeepRec.Body.Bytes(), &fKeep)
+
+	fDelRec := doJSON(t, h, http.MethodPost, "/api/v1/folders", map[string]any{"name": "待删目录"}, nil, cookies)
+	var fDel struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(fDelRec.Body.Bytes(), &fDel)
+
+	itemRec := doJSON(t, h, http.MethodPost, "/api/v1/items", map[string]any{
+		"url":       "https://example.com/trashed-midflight",
+		"title":     "将被丢进回收站",
+		"folder_id": fDel.ID,
+	}, nil, cookies)
+	var itemOut struct {
+		Item struct {
+			ID string `json:"id"`
+		} `json:"item"`
+	}
+	_ = json.Unmarshal(itemRec.Body.Bytes(), &itemOut)
+
+	expRec := doJSON(t, h, http.MethodGet, "/api/v1/export/structure", nil, rwHdr, nil)
+	ver := expRec.Header().Get("X-Structure-Version")
+
+	planYAML1 := fmt.Sprintf(`schema_version: 1
+base_version: %s
+intent: "First draft"
+folders:
+  - id: %s
+    name: 保留目录
+  - id: %s
+    name: 待删目录
+tags: []
+`, ver, fKeep.ID, fDel.ID)
+
+	planYAML2 := fmt.Sprintf(`schema_version: 1
+base_version: %s
+intent: "Second draft superseding first"
+folders:
+  - id: %s
+    name: 保留目录
+tags: []
+items:
+  %s:
+    folder: %s
+`, ver, fKeep.ID, itemOut.Item.ID, fKeep.ID)
+
+	p1Rec := doJSON(t, h, http.MethodPost, "/api/v1/plans", map[string]any{"yaml": planYAML1}, rwHdr, nil)
+	if p1Rec.Code != http.StatusCreated {
+		t.Fatalf("POST /plans 1: %d %s", p1Rec.Code, p1Rec.Body.String())
+	}
+	var p1 struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(p1Rec.Body.Bytes(), &p1)
+
+	// Second proposal atomically supersedes the first pending plan.
+	p2Rec := doJSON(t, h, http.MethodPost, "/api/v1/plans", map[string]any{"yaml": planYAML2}, rwHdr, nil)
+	if p2Rec.Code != http.StatusCreated {
+		t.Fatalf("POST /plans 2: %d %s", p2Rec.Code, p2Rec.Body.String())
+	}
+	var p2 struct {
+		ID string `json:"id"`
+	}
+	_ = json.Unmarshal(p2Rec.Body.Bytes(), &p2)
+
+	p1Get := doJSON(t, h, http.MethodGet, "/api/v1/plans/"+p1.ID, nil, rwHdr, nil)
+	if p1Get.Code != http.StatusOK || !strings.Contains(p1Get.Body.String(), `"status":"discarded"`) {
+		t.Fatalf("expected p1 discarded after supersede: %d %s", p1Get.Code, p1Get.Body.String())
+	}
+	pendingList := doJSON(t, h, http.MethodGet, "/api/v1/plans?status=pending", nil, rwHdr, nil)
+	if pendingList.Code != http.StatusOK || !strings.Contains(pendingList.Body.String(), p2.ID) || strings.Contains(pendingList.Body.String(), p1.ID) {
+		t.Fatalf("expected only p2 pending: %d %s", pendingList.Code, pendingList.Body.String())
+	}
+
+	// Mid-flight: trash itemOut AND save a late item into fDel.
+	if delRec := doJSON(t, h, http.MethodDelete, "/api/v1/items/"+itemOut.Item.ID, nil, nil, cookies); delRec.Code != http.StatusOK {
+		t.Fatalf("DELETE /items/{id}: %d %s", delRec.Code, delRec.Body.String())
+	}
+	lateRec := doJSON(t, h, http.MethodPost, "/api/v1/items", map[string]any{
+		"url":       "https://example.com/late-in-deleted",
+		"title":     "迟到条目",
+		"folder_id": fDel.ID,
+	}, nil, cookies)
+	if lateRec.Code != http.StatusCreated {
+		t.Fatalf("POST /items late: %d %s", lateRec.Code, lateRec.Body.String())
+	}
+
+	// GET /plans/{p2.ID} surfaces both mid-flight warnings before apply.
+	p2Get := doJSON(t, h, http.MethodGet, "/api/v1/plans/"+p2.ID, nil, rwHdr, nil)
+	if p2Get.Code != http.StatusOK ||
+		!strings.Contains(p2Get.Body.String(), `"item_trashed_skipped"`) ||
+		!strings.Contains(p2Get.Body.String(), `"item_moved_to_inbox_deleted_folder"`) {
+		t.Fatalf("expected mid-flight warnings in GET /plans/{id}: %d %s", p2Get.Code, p2Get.Body.String())
+	}
+
+	// POST /plans/{p2.ID}/apply succeeds with 200 OK and returns both warnings!
+	applyRec := doJSON(t, h, http.MethodPost, "/api/v1/plans/"+p2.ID+"/apply", nil, rwHdr, nil)
+	if applyRec.Code != http.StatusOK ||
+		!strings.Contains(applyRec.Body.String(), `"item_trashed_skipped"`) ||
+		!strings.Contains(applyRec.Body.String(), `"item_moved_to_inbox_deleted_folder"`) {
+		t.Fatalf("expected 200 OK with warnings on apply: %d %s", applyRec.Code, applyRec.Body.String())
+	}
+}

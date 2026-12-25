@@ -59,7 +59,7 @@ _Avoid_: View, Virtual folder, Shelf, Dynamic list
 _Avoid_: Prompt, Policy, Rule
 
 **Pending Plan（待审变更计划）**:
-外部 Agent 提交结构变更后生成的 Dry-run 方案，包含合法性校验、结构差异与搬迁样本，经确认后才会落库。
+外部 Agent 提交结构变更后生成的单活跃槽位 Dry-run 方案，包含合法性校验、结构差异、实时漂移提醒与搬迁样本；新提交会自动取代未应用的旧草稿，经确认后才会落库。
 _Avoid_: Changeset, Draft PR, Proposal
 
 **Structure Snapshot（结构快照）**:

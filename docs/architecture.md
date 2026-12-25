@@ -287,7 +287,7 @@ CREATE TABLE structure_snapshots (
 );
 CREATE INDEX idx_snapshots_created ON structure_snapshots(created_at DESC);
 
--- 11. 外部 Agent 待审变更计划（Dry-run Plan）
+-- 11. 外部 Agent 待审变更计划（单活跃草稿槽位 Dry-run Plan；提交新计划时事务内自动将旧 pending 标记为 discarded）
 CREATE TABLE pending_plans (
     id              TEXT PRIMARY KEY,            -- pln_...
     title           TEXT NOT NULL,
@@ -295,7 +295,7 @@ CREATE TABLE pending_plans (
     status          TEXT NOT NULL CHECK (status IN ('pending', 'applied', 'discarded')),
     base_version    INTEGER NOT NULL,            -- 乐观结构版本号，防陈旧计划盲覆盖
     plan_yaml       TEXT NOT NULL,
-    diff_json       TEXT NOT NULL,               -- 预计算树对比、标签合并表、搬迁矩阵与样本
+    diff_json       TEXT NOT NULL,               -- 预计算树对比、标签合并表、搬迁矩阵、漂移提醒及 pending 期基线条目 ID 集合
     snapshot_id     TEXT REFERENCES structure_snapshots(id) ON DELETE SET NULL,
     created_at      TEXT NOT NULL,
     applied_at      TEXT
@@ -555,11 +555,13 @@ items:
     remove_tags: [draft-old]
 ```
 
-**服务端强不变式（Plan 校验必查）**：
-1. 文件夹树无环、同级不重名；删除非空文件夹时，必须同时在 `items` 中移走条目或显式指定回退至 Inbox，否则校验报错拒绝。
-2. 标签嵌套深度 ≤ 2、`name` 与全部 `aliases` 全局唯一（不区分大小写、单条别名 1–128 字符，允许同标签内 `name ↔ alias` 原子互换）、所有引用 ID 或 `new:` 键均存在。
-3. YAML 协议**不包含 `note` 与 `delete` 字段**——结构重构在语法层面就不可能误删条目或覆盖个人笔记。
-4. `base_version` 必须匹配当前 `structure_version`（若期间有手工编辑，拒绝盲应用并提示重新拉取最新结构）。
+**服务端强不变式（Plan 校验与审阅期容错）**：
+1. **单活跃草稿**：`ProposePlan` 校验通过后在事务内原子将所有未应用的旧 `pending` 计划标记为 `discarded` 再写入新草稿，保证任意时刻至多存在 1 份活跃 `pending` 计划（校验失败则不影响现有草稿）。
+2. 文件夹树无环、同级不重名；提交校验阶段删除非空文件夹时，必须同时在 `items` 中移走条目或显式指定回退至 Inbox，否则校验报错拒绝。
+3. 标签嵌套深度 ≤ 2、`name` 与全部 `aliases` 全局唯一（不区分大小写、单条别名 1–128 字符，允许同标签内 `name ↔ alias` 原子互换）、所有引用 ID 或 `new:` 键均存在。
+4. YAML 协议**不包含 `note` 与 `delete` 字段**——结构重构在语法层面就不可能误删条目或覆盖个人笔记。
+5. `base_version` 必须匹配当前 `structure_version`（若期间有手工目录/标签编辑，拒绝盲应用并提示重新拉取最新结构）；单次批量导入若创建了任意文件夹或草稿标签，仅在导入结束时至多递增 1 次 `structure_version`（未新建目录/标签则不递增）。
+6. **审阅期间条目变更安全调和**：提案时在 `diff_json` 记录基线活跃条目 ID 集合（不暴露于公开 DTO，应用后清除）；`GetPlan` 预览与 `ApplyPlan` 事务重编译时，自动跳过已进回收站或已清除的引用条目、`item_mode: full` 下保留提交后新增/恢复于保留目录的条目、并将落入待删目录的新增条目安全移至 Inbox，同时在 `diff.warnings` 与 `ApplyPlanOutput.warnings` 中显式报告。
 
 ---
 
@@ -668,8 +670,8 @@ markhub.example.com {
 - **视觉气质**：克制、高信息密度、精致耐看（对标 Linear / Raycast / Craft）——中性低饱和度灰阶基底（支持跟随系统的浅色 / 深色模式）、清晰的中文 + 等宽数字排版、克制的 1px 细边框与恰当留白、零浮夸渐变与花哨动效。
 - **M1 核心视图**：
   1. **极简登录页**（可选 TOTP 二步验证码输入）；
-  2. **主工作台**（左侧栏：Inbox、带计数提醒的草稿标签、嵌套文件夹树、回收站、待审计划；主区：支持列表/视频卡片/仓库表格切换，顶部 `⌘K` 搜索与命中字段高亮，右侧抽屉编辑标题/标签/Markdown `note`）；
-  3. **待审计划预览页（`/plans/:id`）**：一句话意图与统计数字、左右文件夹树对比、标签升格/合并表、按「原文件夹 → 新文件夹」分组的搬迁抽样明细、一键确认执行或放弃；
+  2. **主工作台**（左侧栏：简洁品牌区不裸露内部 `structure_version`，含 Inbox、带计数提醒的草稿标签、嵌套文件夹树、回收站、待审计划［仅对未过期活跃计划亮起提醒计数，已过期草稿弱化提示］；主区：支持列表/视频卡片/仓库表格切换，顶部 `⌘K` 搜索与命中字段高亮，右侧抽屉编辑标题/标签/Markdown `note`）；
+  3. **待审计划审阅页（`/plans` 与 `/plans/:id`）**：单活跃草稿直达体验——存在待审计划时点击侧栏直接进入差异审阅（意图、过期一键放弃横幅、审阅期实时变更提醒、左右文件夹树对比、标签升格/合并表、搬迁抽样明细、确认执行/放弃）；无待审计划时显示空态、导出/手动提交 `structure.yaml`（仅在提交表单、过期横幅及次要元信息中展示 `base_version`）与默认折叠的历史记录；
   4. **结构快照页**：历史快照时间线、与当前结构差异统计、一键恢复结构；
   5. **导入与设置页**：Raindrop / GitHub / B 站 JSON 导入面板（带实时进度与墓碑列表）、API Token 管理、2FA、出站代理、WebDAV 定时备份配置与一键全量导出/恢复。
 

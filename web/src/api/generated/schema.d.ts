@@ -717,7 +717,7 @@ export interface paths {
         /** List structure PendingPlans with optional status filter */
         get: operations["listPlans"];
         put?: never;
-        /** Validate a target structure.yaml and create a dry-run PendingPlan with tree diff and move samples */
+        /** Validate a target structure.yaml and create the active dry-run PendingPlan (atomically superseding any prior pending draft) */
         post: operations["createPlan"];
         delete?: never;
         options?: never;
@@ -1331,6 +1331,7 @@ export interface components {
             snapshot: components["schemas"]["SnapshotSummaryDTO"];
             /** Format: int64 */
             structure_version: number;
+            warnings?: components["schemas"]["PlanWarningDTO"][] | null;
         };
         BatchItemChangeDTO: {
             added_tags?: string[] | null;
@@ -2487,6 +2488,7 @@ export interface components {
             item_retag_samples?: components["schemas"]["ItemRetagSampleDTO"][] | null;
             summary: components["schemas"]["PlanDiffSummaryDTO"];
             tag_changes: components["schemas"]["TagChangeDTO"][] | null;
+            warnings?: components["schemas"]["PlanWarningDTO"][] | null;
         };
         PlanDiffSummaryDTO: {
             /** Format: int64 */
@@ -2511,6 +2513,15 @@ export interface components {
             tags_updated: number;
             /** Format: int64 */
             total_item_ops: number;
+        };
+        PlanWarningDTO: {
+            /** @enum {string} */
+            code: "item_trashed_skipped" | "item_missing_skipped" | "item_moved_to_inbox_deleted_folder" | "post_plan_item_preserved";
+            folder_id?: string;
+            folder_name?: string;
+            item_id?: string;
+            item_title?: string;
+            message: string;
         };
         PreviewSmartListInputBody: {
             /**

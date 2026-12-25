@@ -31,13 +31,18 @@ SELECT COUNT(*) FROM pending_plans WHERE status = ?;
 
 -- name: MarkPendingPlanApplied :execrows
 UPDATE pending_plans
-SET status = 'applied', snapshot_id = ?, applied_at = ?
+SET status = 'applied', snapshot_id = ?, applied_at = ?, diff_json = ?
 WHERE id = ? AND status = 'pending';
 
 -- name: MarkPendingPlanDiscarded :execrows
 UPDATE pending_plans
 SET status = 'discarded'
 WHERE id = ? AND status = 'pending';
+
+-- name: DiscardAllPendingPlans :execrows
+UPDATE pending_plans
+SET status = 'discarded'
+WHERE status = 'pending';
 
 -- name: InsertStructureSnapshot :exec
 INSERT INTO structure_snapshots (
@@ -61,13 +66,13 @@ LIMIT ? OFFSET ?;
 SELECT COUNT(*) FROM structure_snapshots;
 
 -- name: ListActiveItemSummaries :many
-SELECT id, url, platform, kind, title, folder_id, ai_summary, note
+SELECT id, url, platform, kind, title, folder_id, ai_summary, note, created_at
 FROM items
 WHERE deleted_at IS NULL
 ORDER BY id ASC;
 
 -- name: ListAllItemAssignments :many
-SELECT id, folder_id, deleted_at
+SELECT id, title, folder_id, deleted_at
 FROM items
 ORDER BY id ASC;
 

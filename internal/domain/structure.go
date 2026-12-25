@@ -178,6 +178,24 @@ type ItemRetagSample struct {
 	RemovedTags []string `json:"removed_tags,omitempty"`
 }
 
+// PlanWarningCode categorizes non-fatal mid-flight reconciliation adjustments on a PendingPlan.
+const (
+	PlanWarningItemTrashedSkipped         = "item_trashed_skipped"
+	PlanWarningItemMissingSkipped         = "item_missing_skipped"
+	PlanWarningItemMovedToInboxDeletedDir = "item_moved_to_inbox_deleted_folder"
+	PlanWarningPostPlanItemPreserved      = "post_plan_item_preserved"
+)
+
+// PlanWarning reports a non-fatal mid-flight adjustment detected before or during ApplyPlan.
+type PlanWarning struct {
+	Code       string `json:"code"`
+	Message    string `json:"message"`
+	ItemID     string `json:"item_id,omitempty"`
+	ItemTitle  string `json:"item_title,omitempty"`
+	FolderID   string `json:"folder_id,omitempty"`
+	FolderName string `json:"folder_name,omitempty"`
+}
+
 // PlanDiff is the precomputed, serializable dry-run preview of a structure transition.
 type PlanDiff struct {
 	Intent           string            `json:"intent,omitempty"`
@@ -189,6 +207,11 @@ type PlanDiff struct {
 	TagChanges       []TagChange       `json:"tag_changes"`
 	ItemMoves        []ItemMoveGroup   `json:"item_moves"`
 	ItemRetagSamples []ItemRetagSample `json:"item_retag_samples,omitempty"`
+	Warnings         []PlanWarning     `json:"warnings,omitempty"`
+	// BaselineItemIDs records the exact active Item IDs present when the plan was proposed so
+	// GetPlan and ApplyPlan can reliably distinguish post-plan additions/restorations.
+	// Stored internally in diff_json while pending and omitted from public API DTOs.
+	BaselineItemIDs *[]string `json:"baseline_item_ids,omitempty"`
 }
 
 // PendingPlan is a validated dry-run structure refactoring plan awaiting confirmation.
@@ -313,6 +336,7 @@ type ApplyPlanResult struct {
 	Plan             PendingPlan
 	Snapshot         StructureSnapshot
 	StructureVersion int64
+	Warnings         []PlanWarning
 }
 
 // RestoreSnapshotResult reports the outcome of rolling back to a StructureSnapshot.
@@ -362,11 +386,13 @@ type StructureItemSummary struct {
 	FolderID  *string
 	AISummary string
 	HasNote   bool
+	CreatedAt time.Time
 }
 
 // ItemAssignmentRow captures folder assignment across all items (including trashed) for snapshots.
 type ItemAssignmentRow struct {
 	ID        string
+	Title     string
 	FolderID  *string
 	IsTrashed bool
 }
@@ -410,6 +436,7 @@ type StructureApplyMutation struct {
 	FolderUpdates   []ItemFolderUpdate
 	TagUpdates      []ItemTagsUpdate
 	SearchSyncItems []string
+	AppliedDiff     PlanDiff
 }
 
 // StructureRestoreMutation is the fully resolved rollback plan executed atomically by Store.
