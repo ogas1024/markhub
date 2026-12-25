@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ogas1024/markhub/internal/domain"
 	"github.com/pquerna/otp/totp"
@@ -17,6 +19,7 @@ import (
 
 const (
 	minPasswordLen     = 8
+	maxUsernameLen     = 64
 	sessionTTL         = 30 * 24 * time.Hour
 	touchInterval      = 5 * time.Minute
 	totpIssuer         = "MarkHub"
@@ -30,6 +33,7 @@ type AuthStore interface {
 	GetAdminUserByUsername(ctx context.Context, username string) (domain.AdminUser, error)
 	GetAdminUserByID(ctx context.Context, id string) (domain.AdminUser, error)
 	CreateAdminUser(ctx context.Context, user domain.AdminUser) error
+	UpdateAdminUsername(ctx context.Context, userID, username string, updatedAt time.Time) error
 	UpdateAdminPassword(ctx context.Context, userID, passwordHash string, updatedAt time.Time) error
 	SetAdminTOTPSecret(ctx context.Context, userID string, secretEnc []byte, updatedAt time.Time) error
 	EnableAdminTOTP(ctx context.Context, userID string, updatedAt time.Time) error
@@ -118,8 +122,11 @@ func (a *Auth) EnsureInitialAdmin(ctx context.Context, username, password string
 	if cnt > 0 {
 		return false, nil
 	}
-	username = strings.TrimSpace(username)
-	if username == "" || len(password) < minPasswordLen {
+	username, err = validateUsername(username)
+	if err != nil {
+		return false, err
+	}
+	if len(password) < minPasswordLen {
 		return false, fmt.Errorf("%w: initial username required and password must be at least %d characters", domain.ErrInvalidInput, minPasswordLen)
 	}
 	hash, err := hashPassword(password)
@@ -140,37 +147,100 @@ func (a *Auth) EnsureInitialAdmin(ctx context.Context, username, password string
 	return true, nil
 }
 
+// UpdateAdminAccountInput configures local CLI admin account updates (username and/or password).
+type UpdateAdminAccountInput struct {
+	CurrentUsername string
+	NewUsername     string
+	NewPassword     string
+}
+
+// UpdateAdminAccount updates the single admin username and/or password (intended for local CLI administration)
+// and invalidates all active Web sessions.
+func (a *Auth) UpdateAdminAccount(ctx context.Context, in UpdateAdminAccountInput) (domain.AdminUser, error) {
+	hasNewUser := in.NewUsername != ""
+	hasNewPass := in.NewPassword != ""
+	if !hasNewUser && !hasNewPass {
+		return domain.AdminUser{}, fmt.Errorf("%w: at least one of new username or new password is required", domain.ErrInvalidInput)
+	}
+
+	var normalizedNewUser string
+	if hasNewUser {
+		var err error
+		normalizedNewUser, err = validateUsername(in.NewUsername)
+		if err != nil {
+			return domain.AdminUser{}, err
+		}
+	}
+	if hasNewPass && len(in.NewPassword) < minPasswordLen {
+		return domain.AdminUser{}, fmt.Errorf("%w: password must be at least %d characters", domain.ErrInvalidInput, minPasswordLen)
+	}
+
+	var (
+		user domain.AdminUser
+		err  error
+	)
+	if cur := strings.TrimSpace(in.CurrentUsername); cur != "" {
+		user, err = a.store.GetAdminUserByUsername(ctx, cur)
+	} else {
+		user, err = a.store.GetFirstAdminUser(ctx)
+	}
+	if err != nil {
+		return domain.AdminUser{}, err
+	}
+
+	oldUsername := user.Username
+	usernameChanged := hasNewUser && normalizedNewUser != user.Username
+	if hasNewUser && !usernameChanged && !hasNewPass {
+		return domain.AdminUser{}, fmt.Errorf("%w: new username must be different from current username", domain.ErrInvalidInput)
+	}
+
+	now := a.now()
+	if usernameChanged {
+		if existing, lookupErr := a.store.GetAdminUserByUsername(ctx, normalizedNewUser); lookupErr == nil && existing.ID != user.ID {
+			return domain.AdminUser{}, fmt.Errorf("%w: username already exists", domain.ErrConflict)
+		} else if lookupErr != nil && !errors.Is(lookupErr, domain.ErrNotFound) {
+			return domain.AdminUser{}, lookupErr
+		}
+		if err := a.store.UpdateAdminUsername(ctx, user.ID, normalizedNewUser, now); err != nil {
+			return domain.AdminUser{}, fmt.Errorf("update admin username: %w", err)
+		}
+		user.Username = normalizedNewUser
+		user.UpdatedAt = now
+	}
+
+	if hasNewPass {
+		hash, err := hashPassword(in.NewPassword)
+		if err != nil {
+			return domain.AdminUser{}, err
+		}
+		if err := a.store.UpdateAdminPassword(ctx, user.ID, hash, now); err != nil {
+			return domain.AdminUser{}, fmt.Errorf("update admin password: %w", err)
+		}
+		user.PasswordHash = hash
+		user.UpdatedAt = now
+	}
+
+	if err := a.store.DeleteSessionsByUser(ctx, user.ID); err != nil {
+		return domain.AdminUser{}, fmt.Errorf("invalidate sessions: %w", err)
+	}
+	a.limiter.Reset("user:" + strings.ToLower(oldUsername))
+	if usernameChanged {
+		a.limiter.Reset("user:" + strings.ToLower(user.Username))
+	}
+	return user, nil
+}
+
 // ResetAdminPassword resets the single admin password (intended for local CLI recovery)
 // and invalidates all active Web sessions.
 func (a *Auth) ResetAdminPassword(ctx context.Context, username, newPassword string) error {
 	if len(newPassword) < minPasswordLen {
 		return fmt.Errorf("%w: password must be at least %d characters", domain.ErrInvalidInput, minPasswordLen)
 	}
-	var (
-		user domain.AdminUser
-		err  error
-	)
-	if strings.TrimSpace(username) != "" {
-		user, err = a.store.GetAdminUserByUsername(ctx, strings.TrimSpace(username))
-	} else {
-		user, err = a.store.GetFirstAdminUser(ctx)
-	}
-	if err != nil {
-		return err
-	}
-	hash, err := hashPassword(newPassword)
-	if err != nil {
-		return err
-	}
-	now := a.now()
-	if err := a.store.UpdateAdminPassword(ctx, user.ID, hash, now); err != nil {
-		return fmt.Errorf("update admin password: %w", err)
-	}
-	if err := a.store.DeleteSessionsByUser(ctx, user.ID); err != nil {
-		return fmt.Errorf("invalidate sessions: %w", err)
-	}
-	a.limiter.Reset("user:" + strings.ToLower(user.Username))
-	return nil
+	_, err := a.UpdateAdminAccount(ctx, UpdateAdminAccountInput{
+		CurrentUsername: username,
+		NewPassword:     newPassword,
+	})
+	return err
 }
 
 type LoginInput struct {
@@ -369,6 +439,48 @@ func (a *Auth) GetMe(ctx context.Context, principal domain.Principal) (Identity,
 	}, nil
 }
 
+// ChangeUsername updates the admin username (Web Session only) after verifying
+// the current password. Active sessions remain bound to user_id and immediately
+// resolve the new username; rate-limit state for old and new usernames is reset.
+func (a *Auth) ChangeUsername(ctx context.Context, principal domain.Principal, currentPassword, newUsername string) (Identity, error) {
+	if !principal.IsWebSession() {
+		return Identity{}, domain.ErrForbidden
+	}
+	normalized, err := validateUsername(newUsername)
+	if err != nil {
+		return Identity{}, err
+	}
+	user, err := a.store.GetAdminUserByID(ctx, principal.UserID)
+	if err != nil {
+		return Identity{}, err
+	}
+	ok, err := verifyPassword(currentPassword, user.PasswordHash)
+	if err != nil || !ok {
+		return Identity{}, domain.ErrUnauthorized
+	}
+	if normalized == user.Username {
+		return Identity{}, fmt.Errorf("%w: new username must be different from current username", domain.ErrInvalidInput)
+	}
+	if existing, lookupErr := a.store.GetAdminUserByUsername(ctx, normalized); lookupErr == nil && existing.ID != user.ID {
+		return Identity{}, fmt.Errorf("%w: username already exists", domain.ErrConflict)
+	} else if lookupErr != nil && !errors.Is(lookupErr, domain.ErrNotFound) {
+		return Identity{}, lookupErr
+	}
+
+	oldUsername := user.Username
+	if err := a.store.UpdateAdminUsername(ctx, user.ID, normalized, a.now()); err != nil {
+		return Identity{}, fmt.Errorf("update username: %w", err)
+	}
+	a.limiter.Reset("user:" + strings.ToLower(oldUsername))
+	a.limiter.Reset("user:" + strings.ToLower(normalized))
+	return Identity{
+		Actor:       normalized,
+		AuthMethod:  domain.AuthMethodSession,
+		Scope:       "admin",
+		TOTPEnabled: user.TOTPEnabled,
+	}, nil
+}
+
 // ChangePassword updates the admin password (Web Session only) and invalidates all other sessions.
 func (a *Auth) ChangePassword(ctx context.Context, principal domain.Principal, currentPassword, newPassword string) error {
 	if !principal.IsWebSession() {
@@ -397,6 +509,7 @@ func (a *Auth) ChangePassword(ctx context.Context, principal domain.Principal, c
 	if err := a.store.DeleteSessionsByUser(ctx, user.ID); err != nil {
 		return fmt.Errorf("clear sessions: %w", err)
 	}
+	a.limiter.Reset("user:" + strings.ToLower(user.Username))
 	return nil
 }
 
@@ -529,6 +642,19 @@ func (a *Auth) RevokeAPIToken(ctx context.Context, principal domain.Principal, t
 		return domain.ErrForbidden
 	}
 	return a.store.RevokeAPIToken(ctx, strings.TrimSpace(tokenID), a.now())
+}
+
+func validateUsername(raw string) (string, error) {
+	u := strings.TrimSpace(raw)
+	if u == "" || utf8.RuneCountInString(u) > maxUsernameLen {
+		return "", fmt.Errorf("%w: username must be 1..%d characters", domain.ErrInvalidInput, maxUsernameLen)
+	}
+	for _, r := range u {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return "", fmt.Errorf("%w: username must not contain whitespace or control characters", domain.ErrInvalidInput)
+		}
+	}
+	return u, nil
 }
 
 func randomURLToken(numBytes int) (string, error) {

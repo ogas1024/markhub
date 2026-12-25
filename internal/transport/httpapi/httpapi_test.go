@@ -203,3 +203,115 @@ func TestA01PublicSecurityAndAuthLifecycle(t *testing.T) {
 		t.Fatalf("OpenAPIJSON: err=%v len=%d", err, len(specBytes))
 	}
 }
+
+func TestAuthChangeUsernameEndpoint(t *testing.T) {
+	t.Parallel()
+
+	srv, _ := setupTestServer(t)
+	h := srv.Handler()
+
+	// Unauthenticated request -> 401.
+	unauthRec := doJSON(t, h, http.MethodPost, "/api/v1/auth/username", map[string]string{
+		"current_password": "super-secret-password",
+		"new_username":     "alice",
+	}, nil, nil)
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated POST /auth/username: got %d, want 401", unauthRec.Code)
+	}
+
+	// Login to get a Web session cookie.
+	loginRec := doJSON(t, h, http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "ogas",
+		"password": "super-secret-password",
+	}, nil, nil)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login: code=%d body=%s", loginRec.Code, loginRec.Body.String())
+	}
+	cookies := loginRec.Result().Cookies()
+
+	// Mint a read_write API token and confirm it gets 403 on POST /api/v1/auth/username.
+	tokRec := doJSON(t, h, http.MethodPost, "/api/v1/tokens", map[string]string{
+		"name":  "rw-agent",
+		"scope": "read_write",
+	}, nil, cookies)
+	if tokRec.Code != http.StatusCreated {
+		t.Fatalf("create token: code=%d body=%s", tokRec.Code, tokRec.Body.String())
+	}
+	var tokPayload struct {
+		RawToken string `json:"raw_token"`
+	}
+	if err := json.Unmarshal(tokRec.Body.Bytes(), &tokPayload); err != nil {
+		t.Fatalf("unmarshal token: %v", err)
+	}
+	bearer := map[string]string{"Authorization": "Bearer " + tokPayload.RawToken}
+
+	forbidRec := doJSON(t, h, http.MethodPost, "/api/v1/auth/username", map[string]string{
+		"current_password": "super-secret-password",
+		"new_username":     "alice",
+	}, bearer, nil)
+	if forbidRec.Code != http.StatusForbidden {
+		t.Fatalf("bearer POST /auth/username: got %d, want 403 body=%s", forbidRec.Code, forbidRec.Body.String())
+	}
+
+	// Invalid/empty/unchanged inputs -> 422.
+	for _, bad := range []string{"", "   ", "bad name", "ogas"} {
+		badRec := doJSON(t, h, http.MethodPost, "/api/v1/auth/username", map[string]string{
+			"current_password": "super-secret-password",
+			"new_username":     bad,
+		}, nil, cookies)
+		if badRec.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("POST /auth/username (%q): got %d, want 422 body=%s", bad, badRec.Code, badRec.Body.String())
+		}
+	}
+
+	// Wrong current password -> 401.
+	wrongPassRec := doJSON(t, h, http.MethodPost, "/api/v1/auth/username", map[string]string{
+		"current_password": "wrong-password",
+		"new_username":     "alice_admin",
+	}, nil, cookies)
+	if wrongPassRec.Code != http.StatusUnauthorized {
+		t.Fatalf("wrong current password: got %d, want 401 body=%s", wrongPassRec.Code, wrongPassRec.Body.String())
+	}
+
+	// Valid update trims whitespace and returns updated MeBody.
+	okRec := doJSON(t, h, http.MethodPost, "/api/v1/auth/username", map[string]string{
+		"current_password": "super-secret-password",
+		"new_username":     "  alice_admin  ",
+	}, nil, cookies)
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("valid POST /auth/username: got %d, want 200 body=%s", okRec.Code, okRec.Body.String())
+	}
+	var meBody struct {
+		Actor      string `json:"actor"`
+		AuthMethod string `json:"auth_method"`
+		Scope      string `json:"scope"`
+	}
+	if err := json.Unmarshal(okRec.Body.Bytes(), &meBody); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if meBody.Actor != "alice_admin" || meBody.AuthMethod != "session" || meBody.Scope != "admin" {
+		t.Fatalf("unexpected MeBody: %+v", meBody)
+	}
+
+	// Same Web session immediately reflects new username on /api/v1/auth/me.
+	meRec := doJSON(t, h, http.MethodGet, "/api/v1/auth/me", nil, nil, cookies)
+	if meRec.Code != http.StatusOK || !strings.Contains(meRec.Body.String(), `"alice_admin"`) {
+		t.Fatalf("GET /auth/me after rename: code=%d body=%s", meRec.Code, meRec.Body.String())
+	}
+
+	// Login fails with old username and succeeds with new username.
+	oldLogin := doJSON(t, h, http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "ogas",
+		"password": "super-secret-password",
+	}, nil, nil)
+	if oldLogin.Code != http.StatusUnauthorized {
+		t.Fatalf("login with old username: got %d, want 401", oldLogin.Code)
+	}
+	newLogin := doJSON(t, h, http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "alice_admin",
+		"password": "super-secret-password",
+	}, nil, nil)
+	if newLogin.Code != http.StatusOK || !strings.Contains(newLogin.Body.String(), `"alice_admin"`) {
+		t.Fatalf("login with new username: code=%d body=%s", newLogin.Code, newLogin.Body.String())
+	}
+}

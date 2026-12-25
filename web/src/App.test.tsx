@@ -2730,4 +2730,79 @@ describe("MarkHub Web UI (S5b)", () => {
     fireEvent.click(await screen.findByRole("button", { name: /墓碑列表/ }));
     expect(await screen.findByLabelText("按平台筛选墓碑")).toBeInTheDocument();
   });
+
+  it("#49: updates admin username alongside password in Security settings and refreshes displayed username", async () => {
+    let currentActor = "ogas";
+    const { calls } = createMockFetch({
+      "GET /api/v1/auth/me": () =>
+        jsonResponse({
+          actor: currentActor,
+          auth_method: "session",
+          scope: "admin",
+          totp_enabled: false,
+        }),
+      "POST /api/v1/auth/username": (req) => {
+        const body = req.body as { current_password?: string; new_username?: string };
+        if (body.current_password !== "super-secret-password") {
+          return jsonResponse({ detail: "unauthorized" }, 401);
+        }
+        currentActor = body.new_username ?? currentActor;
+        return jsonResponse({
+          actor: currentActor,
+          auth_method: "session",
+          scope: "admin",
+          totp_enabled: false,
+        });
+      },
+    });
+
+    renderApp("/settings");
+
+    // Shows grouped admin account card, current username, and MARKHUB_INIT_* note.
+    expect(await screen.findByText("管理员账号")).toBeInTheDocument();
+    expect(screen.getByTestId("current-admin-username")).toHaveTextContent("ogas");
+    expect(screen.getByText(/MARKHUB_INIT_USER/)).toBeInTheDocument();
+    expect(screen.getByText(/MARKHUB_INIT_PASS/)).toBeInTheDocument();
+
+    const usernameInput = screen.getByLabelText("新用户名");
+    const usernamePassInput = screen.getByLabelText("当前密码（修改用户名确认）");
+    const submitUsernameBtn = screen.getByRole("button", { name: "更新用户名" });
+
+    // Empty / whitespace input fails client-side validation without hitting API.
+    fireEvent.change(usernameInput, { target: { value: "   " } });
+    fireEvent.click(submitUsernameBtn);
+    expect(await screen.findByRole("alert")).toHaveTextContent("请输入新用户名");
+    expect(calls.some((c) => c.method === "POST" && c.url === "/api/v1/auth/username")).toBe(false);
+
+    // Identical username fails client-side validation.
+    fireEvent.change(usernameInput, { target: { value: "ogas" } });
+    fireEvent.change(usernamePassInput, { target: { value: "super-secret-password" } });
+    fireEvent.click(submitUsernameBtn);
+    expect(await screen.findByRole("alert")).toHaveTextContent("新用户名与当前用户名相同");
+
+    // Wrong current password surfaces localized error from 401 response.
+    fireEvent.change(usernameInput, { target: { value: "ogas_new" } });
+    fireEvent.change(usernamePassInput, { target: { value: "wrong-password" } });
+    fireEvent.click(submitUsernameBtn);
+    expect(await screen.findByRole("alert")).toHaveTextContent("当前密码不正确");
+
+    // Valid username update trims whitespace, succeeds, and updates both Settings and Sidebar.
+    fireEvent.change(usernameInput, { target: { value: "  ogas_new  " } });
+    fireEvent.change(usernamePassInput, { target: { value: "super-secret-password" } });
+    fireEvent.click(submitUsernameBtn);
+
+    expect(await screen.findByText(/用户名已更新为 ogas_new/)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByTestId("current-admin-username")).toHaveTextContent("ogas_new");
+    });
+    // Sidebar footer also reflects the updated username immediately.
+    expect(screen.getAllByText("ogas_new").length).toBeGreaterThanOrEqual(2);
+    const renameCall = calls
+      .filter((c) => c.method === "POST" && c.url === "/api/v1/auth/username")
+      .at(-1);
+    expect(renameCall?.body).toEqual({
+      current_password: "super-secret-password",
+      new_username: "ogas_new",
+    });
+  });
 });

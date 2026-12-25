@@ -81,7 +81,7 @@ func printUsage() {
 	fmt.Fprintln(os.Stderr, `Usage:
   markhub serve [--data-dir DIR] [--listen ADDR] [--public-url URL] [--trust-proxy]
   markhub mcp --stdio [--url URL] [--token TOKEN]
-  markhub admin <reset-password|reclassify|reindex> [flags]
+  markhub admin <update-account|reset-password|reclassify|reindex> [flags]
   markhub openapi
   markhub version`)
 	fmt.Fprintln(os.Stderr)
@@ -334,9 +334,11 @@ func runOpenAPI() error {
 
 func runAdmin(args []string) error {
 	if len(args) < 1 {
-		return errors.New("usage: markhub admin <reset-password|reclassify|reindex> [flags]")
+		return errors.New("usage: markhub admin <update-account|reset-password|reclassify|reindex> [flags]")
 	}
 	switch args[0] {
+	case "update-account":
+		return runAdminUpdateAccount(args[1:])
 	case "reset-password":
 		return runAdminResetPassword(args[1:])
 	case "reclassify":
@@ -344,14 +346,49 @@ func runAdmin(args []string) error {
 	case "reindex":
 		return runAdminReindex(args[1:])
 	default:
-		return errors.New("usage: markhub admin <reset-password|reclassify|reindex> [flags]")
+		return errors.New("usage: markhub admin <update-account|reset-password|reclassify|reindex> [flags]")
 	}
+}
+
+func runAdminUpdateAccount(args []string) error {
+	fs := flag.NewFlagSet("admin update-account", flag.ContinueOnError)
+	dataDir := fs.String("data-dir", envOr("MARKHUB_DATA_DIR", "./data"), "Data directory")
+	username := fs.String("user", "", "Current admin username (optional if only one admin exists)")
+	newUser := fs.String("new-user", "", "New admin username (1..64 chars, no whitespace)")
+	password := fs.String("password", "", "New password (min 8 chars)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if *newUser == "" && *password == "" {
+		return errors.New("at least one of --new-user or --password is required")
+	}
+
+	ctx := context.Background()
+	st, err := store.Open(ctx, filepath.Join(*dataDir, "markhub.db"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = st.Close() }()
+
+	// Cipher is unused during account updates; pass nil safely.
+	auth := core.NewAuth(st, nil, core.AuthOptions{})
+	updated, err := auth.UpdateAdminAccount(ctx, core.UpdateAdminAccountInput{
+		CurrentUsername: *username,
+		NewUsername:     *newUser,
+		NewPassword:     *password,
+	})
+	if err != nil {
+		return err
+	}
+	fmt.Printf("admin account updated (username=%s) and all active sessions revoked\n", updated.Username)
+	return nil
 }
 
 func runAdminResetPassword(args []string) error {
 	fs := flag.NewFlagSet("admin reset-password", flag.ContinueOnError)
 	dataDir := fs.String("data-dir", envOr("MARKHUB_DATA_DIR", "./data"), "Data directory")
-	username := fs.String("user", "", "Admin username (optional if only one admin exists)")
+	username := fs.String("user", "", "Current admin username (optional if only one admin exists)")
+	newUser := fs.String("new-user", "", "Optional new admin username (1..64 chars, no whitespace)")
 	password := fs.String("password", "", "New password (min 8 chars)")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -367,8 +404,20 @@ func runAdminResetPassword(args []string) error {
 	}
 	defer func() { _ = st.Close() }()
 
-	// Cipher is unused during password reset; pass nil safely.
+	// Cipher is unused during password/account reset; pass nil safely.
 	auth := core.NewAuth(st, nil, core.AuthOptions{})
+	if *newUser != "" {
+		updated, err := auth.UpdateAdminAccount(ctx, core.UpdateAdminAccountInput{
+			CurrentUsername: *username,
+			NewUsername:     *newUser,
+			NewPassword:     *password,
+		})
+		if err != nil {
+			return err
+		}
+		fmt.Printf("admin account updated (username=%s) and all active sessions revoked\n", updated.Username)
+		return nil
+	}
 	if err := auth.ResetAdminPassword(ctx, *username, *password); err != nil {
 		return err
 	}

@@ -410,6 +410,23 @@ func (q *Queries) UpdateAdminPassword(ctx context.Context, arg UpdateAdminPasswo
 	return err
 }
 
+const updateAdminUsername = `-- name: UpdateAdminUsername :exec
+UPDATE admin_users
+SET username = ?, updated_at = ?
+WHERE id = ?
+`
+
+type UpdateAdminUsernameParams struct {
+	Username  string
+	UpdatedAt string
+	ID        string
+}
+
+func (q *Queries) UpdateAdminUsername(ctx context.Context, arg UpdateAdminUsernameParams) error {
+	_, err := q.db.ExecContext(ctx, updateAdminUsername, arg.Username, arg.UpdatedAt, arg.ID)
+	return err
+}
+
 const upsertAppSetting = `-- name: UpsertAppSetting :exec
 INSERT INTO app_settings (key, value_json, updated_at)
 VALUES (?, ?, ?)

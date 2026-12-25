@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -180,5 +181,130 @@ func TestAuthLoginRateLimitTOTPAndTokens(t *testing.T) {
 	}
 	if _, err := auth.AuthenticateSession(ctx, loginRes.RawSessionToken); !errors.Is(err, domain.ErrUnauthorized) {
 		t.Fatalf("expected old session invalidated after password reset, got %v", err)
+	}
+}
+
+func TestAuthChangeUsernameAndCLIUpdateAccount(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	cur := time.Date(2026, 12, 25, 10, 0, 0, 0, time.UTC)
+	auth, _ := newTestAuth(t, func() time.Time { return cur })
+
+	if _, err := auth.EnsureInitialAdmin(ctx, "ogas", "correct-horse-battery"); err != nil {
+		t.Fatalf("EnsureInitialAdmin: %v", err)
+	}
+
+	loginRes, err := auth.Login(ctx, core.LoginInput{
+		Username: "ogas",
+		Password: "correct-horse-battery",
+		IP:       "10.0.0.1",
+	})
+	if err != nil {
+		t.Fatalf("initial login: %v", err)
+	}
+	principal, err := auth.AuthenticateSession(ctx, loginRes.RawSessionToken)
+	if err != nil {
+		t.Fatalf("AuthenticateSession: %v", err)
+	}
+
+	// API tokens (even read_write) must be rejected.
+	rwTok, err := auth.CreateAPIToken(ctx, principal, "agent-rw", domain.ScopeReadWrite)
+	if err != nil {
+		t.Fatalf("CreateAPIToken: %v", err)
+	}
+	rwP, err := auth.AuthenticateToken(ctx, rwTok.RawToken)
+	if err != nil {
+		t.Fatalf("AuthenticateToken: %v", err)
+	}
+	if _, err := auth.ChangeUsername(ctx, rwP, "correct-horse-battery", "hijacked"); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for API token, got %v", err)
+	}
+
+	// Invalid inputs must return ErrInvalidInput.
+	for _, bad := range []string{"", "   ", "has space", "bad\nname", strings.Repeat("a", 65), "ogas"} {
+		if _, err := auth.ChangeUsername(ctx, principal, "correct-horse-battery", bad); !errors.Is(err, domain.ErrInvalidInput) {
+			t.Fatalf("ChangeUsername(%q): got %v, want ErrInvalidInput", bad, err)
+		}
+	}
+
+	// Wrong current password must return ErrUnauthorized.
+	if _, err := auth.ChangeUsername(ctx, principal, "wrong-password", "ogas_v2"); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatalf("wrong password: got %v, want ErrUnauthorized", err)
+	}
+
+	// Lock out target username via failed logins before renaming to verify rate-limiter reset.
+	for range 3 {
+		_, _ = auth.Login(ctx, core.LoginInput{
+			Username: "ogas_v2",
+			Password: "wrong-password",
+			IP:       "10.0.0.2",
+		})
+	}
+	if _, err := auth.Login(ctx, core.LoginInput{
+		Username: "ogas_v2",
+		Password: "wrong-password",
+		IP:       "10.0.0.3",
+	}); !errors.Is(err, domain.ErrRateLimited) {
+		t.Fatalf("expected target username locked before rename, got %v", err)
+	}
+
+	// Valid rename with surrounding whitespace trimmed.
+	updatedID, err := auth.ChangeUsername(ctx, principal, "correct-horse-battery", "  ogas_v2  ")
+	if err != nil {
+		t.Fatalf("ChangeUsername valid: %v", err)
+	}
+	if updatedID.Actor != "ogas_v2" || updatedID.AuthMethod != domain.AuthMethodSession || updatedID.Scope != "admin" {
+		t.Fatalf("unexpected updated identity: %+v", updatedID)
+	}
+
+	// Existing session remains valid and resolves the new username immediately.
+	pAfter, err := auth.AuthenticateSession(ctx, loginRes.RawSessionToken)
+	if err != nil || pAfter.Actor != "ogas_v2" {
+		t.Fatalf("AuthenticateSession after rename: principal=%+v err=%v", pAfter, err)
+	}
+	meAfter, err := auth.GetMe(ctx, pAfter)
+	if err != nil || meAfter.Actor != "ogas_v2" {
+		t.Fatalf("GetMe after rename: me=%+v err=%v", meAfter, err)
+	}
+
+	// Old username fails login; new username succeeds (even though user bucket was previously locked).
+	if _, err := auth.Login(ctx, core.LoginInput{
+		Username: "ogas",
+		Password: "correct-horse-battery",
+		IP:       "10.0.0.4",
+	}); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatalf("login with old username: got %v, want ErrUnauthorized", err)
+	}
+	if _, err := auth.Login(ctx, core.LoginInput{
+		Username: "ogas_v2",
+		Password: "correct-horse-battery",
+		IP:       "10.0.0.5",
+	}); err != nil {
+		t.Fatalf("login with new username failed: %v", err)
+	}
+
+	// CLI UpdateAdminAccount: rename only invalidates existing sessions.
+	if _, err := auth.UpdateAdminAccount(ctx, core.UpdateAdminAccountInput{}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("empty UpdateAdminAccount: got %v, want ErrInvalidInput", err)
+	}
+	if _, err := auth.UpdateAdminAccount(ctx, core.UpdateAdminAccountInput{NewUsername: "ogas_v2"}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("unchanged UpdateAdminAccount: got %v, want ErrInvalidInput", err)
+	}
+	cliUser, err := auth.UpdateAdminAccount(ctx, core.UpdateAdminAccountInput{
+		NewUsername: "  cli_admin  ",
+	})
+	if err != nil || cliUser.Username != "cli_admin" {
+		t.Fatalf("CLI rename: user=%+v err=%v", cliUser, err)
+	}
+	if _, err := auth.AuthenticateSession(ctx, loginRes.RawSessionToken); !errors.Is(err, domain.ErrUnauthorized) {
+		t.Fatalf("expected active session revoked after CLI account update, got %v", err)
+	}
+	if _, err := auth.Login(ctx, core.LoginInput{
+		Username: "cli_admin",
+		Password: "correct-horse-battery",
+		IP:       "10.0.0.6",
+	}); err != nil {
+		t.Fatalf("login with CLI-renamed username: %v", err)
 	}
 }
