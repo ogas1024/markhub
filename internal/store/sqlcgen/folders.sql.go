@@ -332,6 +332,32 @@ func (q *Queries) UpdateFolder(ctx context.Context, arg UpdateFolderParams) (int
 	return result.RowsAffected()
 }
 
+const updateFolderParentAndOrder = `-- name: UpdateFolderParentAndOrder :execrows
+UPDATE folders
+SET parent_id = ?, sort_order = ?, updated_at = ?
+WHERE id = ?
+`
+
+type UpdateFolderParentAndOrderParams struct {
+	ParentID  sql.NullString
+	SortOrder int64
+	UpdatedAt string
+	ID        string
+}
+
+func (q *Queries) UpdateFolderParentAndOrder(ctx context.Context, arg UpdateFolderParentAndOrderParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, updateFolderParentAndOrder,
+		arg.ParentID,
+		arg.SortOrder,
+		arg.UpdatedAt,
+		arg.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const updateSmartListQueryAST = `-- name: UpdateSmartListQueryAST :exec
 UPDATE smartlists SET query_ast_json = ?, updated_at = ? WHERE id = ?
 `

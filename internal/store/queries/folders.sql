@@ -25,6 +25,11 @@ UPDATE folders
 SET parent_id = ?, name = ?, icon = ?, sort_order = ?, is_private = ?, updated_at = ?
 WHERE id = ?;
 
+-- name: UpdateFolderParentAndOrder :execrows
+UPDATE folders
+SET parent_id = ?, sort_order = ?, updated_at = ?
+WHERE id = ?;
+
 -- name: DeleteFolder :execrows
 DELETE FROM folders WHERE id = ?;
 

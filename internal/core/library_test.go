@@ -1059,3 +1059,173 @@ func TestUpdateItemURLRenormalizeReclassifyExternalIDCleanupAndConflicts(t *test
 		t.Fatalf("expected URL reuse after other item trashed, got item=%+v err=%v", reused, err)
 	}
 }
+
+func TestReorderFoldersAtomicMoveOrderCyclesAndConflicts(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	lib, _ := newTestLibrary(t, core.LibraryOptions{})
+	admin := webSessionPrincipal()
+	ro := roTokenPrincipal()
+
+	// Create three root folders all with default sort_order = 0, plus a nested chain under alpha.
+	alpha, err := lib.CreateFolder(ctx, admin, core.CreateFolderInput{Name: "Alpha"})
+	if err != nil {
+		t.Fatalf("create alpha: %v", err)
+	}
+	beta, err := lib.CreateFolder(ctx, admin, core.CreateFolderInput{Name: "Beta"})
+	if err != nil {
+		t.Fatalf("create beta: %v", err)
+	}
+	gamma, err := lib.CreateFolder(ctx, admin, core.CreateFolderInput{Name: "Gamma"})
+	if err != nil {
+		t.Fatalf("create gamma: %v", err)
+	}
+	child, err := lib.CreateFolder(ctx, admin, core.CreateFolderInput{ParentID: &alpha.ID, Name: "Child"})
+	if err != nil {
+		t.Fatalf("create child: %v", err)
+	}
+	grandchild, err := lib.CreateFolder(ctx, admin, core.CreateFolderInput{ParentID: &child.ID, Name: "Grandchild"})
+	if err != nil {
+		t.Fatalf("create grandchild: %v", err)
+	}
+	// Another folder named "Gamma" under Beta to test sibling conflict on reparent.
+	betaGamma, err := lib.CreateFolder(ctx, admin, core.CreateFolderInput{ParentID: &beta.ID, Name: "Gamma"})
+	if err != nil {
+		t.Fatalf("create betaGamma: %v", err)
+	}
+
+	// Read-only token rejected.
+	if _, err := lib.ReorderFolders(ctx, ro, core.ReorderFoldersInput{
+		OrderedIDs: []string{gamma.ID, beta.ID, alpha.ID},
+	}); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for RO ReorderFolders, got %v", err)
+	}
+
+	// Empty / duplicate / blank / nonexistent IDs rejected.
+	if _, err := lib.ReorderFolders(ctx, admin, core.ReorderFoldersInput{}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for empty ordered_ids, got %v", err)
+	}
+	if _, err := lib.ReorderFolders(ctx, admin, core.ReorderFoldersInput{
+		OrderedIDs: []string{alpha.ID, alpha.ID},
+	}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for duplicate ordered_ids, got %v", err)
+	}
+	if _, err := lib.ReorderFolders(ctx, admin, core.ReorderFoldersInput{
+		OrderedIDs: []string{"fld_missing"},
+	}); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for missing folder, got %v", err)
+	}
+	if _, err := lib.ReorderFolders(ctx, admin, core.ReorderFoldersInput{
+		ParentID:   strPtr("fld_missing_parent"),
+		OrderedIDs: []string{alpha.ID},
+	}); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for missing parent, got %v", err)
+	}
+
+	// Cycle detection: self-parent, direct child, deep grandchild.
+	if _, err := lib.ReorderFolders(ctx, admin, core.ReorderFoldersInput{
+		ParentID:   &alpha.ID,
+		OrderedIDs: []string{alpha.ID},
+	}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for self-parent, got %v", err)
+	}
+	if _, err := lib.ReorderFolders(ctx, admin, core.ReorderFoldersInput{
+		ParentID:   &child.ID,
+		OrderedIDs: []string{alpha.ID},
+	}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for moving into direct child, got %v", err)
+	}
+	if _, err := lib.ReorderFolders(ctx, admin, core.ReorderFoldersInput{
+		ParentID:   &grandchild.ID,
+		OrderedIDs: []string{alpha.ID},
+	}); !errors.Is(err, domain.ErrInvalidInput) {
+		t.Fatalf("expected ErrInvalidInput for moving into grandchild, got %v", err)
+	}
+
+	// Sibling name conflict: moving root "Gamma" into Beta (which already has "Gamma") fails with ErrConflict and leaves version untouched.
+	beforeTree, err := lib.GetFolderTree(ctx, admin)
+	if err != nil {
+		t.Fatalf("GetFolderTree before: %v", err)
+	}
+	if _, err := lib.ReorderFolders(ctx, admin, core.ReorderFoldersInput{
+		ParentID:   &beta.ID,
+		OrderedIDs: []string{betaGamma.ID, gamma.ID},
+	}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("expected ErrConflict for duplicate sibling name under Beta, got %v", err)
+	}
+	afterConflictTree, err := lib.GetFolderTree(ctx, admin)
+	if err != nil {
+		t.Fatalf("GetFolderTree after conflict: %v", err)
+	}
+	if afterConflictTree.StructureVersion != beforeTree.StructureVersion {
+		t.Fatalf("expected structure_version unchanged (%d) on conflict, got %d", beforeTree.StructureVersion, afterConflictTree.StructureVersion)
+	}
+
+	// 1. Reorder root siblings [Gamma, Beta, Alpha] -> single structure_version bump and normalized sort_order 0, 1, 2.
+	reordered, err := lib.ReorderFolders(ctx, admin, core.ReorderFoldersInput{
+		ParentID:   nil,
+		OrderedIDs: []string{gamma.ID, beta.ID, alpha.ID},
+	})
+	if err != nil {
+		t.Fatalf("ReorderFolders root: %v", err)
+	}
+	if reordered.StructureVersion != beforeTree.StructureVersion+1 {
+		t.Fatalf("expected structure_version=%d, got %d", beforeTree.StructureVersion+1, reordered.StructureVersion)
+	}
+	if len(reordered.Tree) != 3 || reordered.Tree[0].ID != gamma.ID || reordered.Tree[1].ID != beta.ID || reordered.Tree[2].ID != alpha.ID {
+		t.Fatalf("unexpected root order: %+v", reordered.Tree)
+	}
+	if reordered.Tree[0].SortOrder != 0 || reordered.Tree[1].SortOrder != 1 || reordered.Tree[2].SortOrder != 2 {
+		t.Fatalf("expected normalized sort_order 0,1,2, got %d,%d,%d", reordered.Tree[0].SortOrder, reordered.Tree[1].SortOrder, reordered.Tree[2].SortOrder)
+	}
+
+	// Idempotent no-op reorder does not bump structure_version again.
+	noopRes, err := lib.ReorderFolders(ctx, admin, core.ReorderFoldersInput{
+		ParentID:   nil,
+		OrderedIDs: []string{gamma.ID, beta.ID, alpha.ID},
+	})
+	if err != nil {
+		t.Fatalf("ReorderFolders noop: %v", err)
+	}
+	if noopRes.StructureVersion != reordered.StructureVersion {
+		t.Fatalf("expected no version bump on idempotent reorder: want %d, got %d", reordered.StructureVersion, noopRes.StructureVersion)
+	}
+
+	// 2. Nest Beta as first child under Alpha (before existing Child) atomically in one transaction.
+	nested, err := lib.ReorderFolders(ctx, admin, core.ReorderFoldersInput{
+		ParentID:   &alpha.ID,
+		OrderedIDs: []string{beta.ID, child.ID},
+	})
+	if err != nil {
+		t.Fatalf("ReorderFolders nest beta under alpha: %v", err)
+	}
+	if nested.StructureVersion != reordered.StructureVersion+1 {
+		t.Fatalf("expected single structure_version bump to %d, got %d", reordered.StructureVersion+1, nested.StructureVersion)
+	}
+	if len(nested.Tree) != 2 || nested.Tree[0].ID != gamma.ID || nested.Tree[1].ID != alpha.ID {
+		t.Fatalf("expected roots [Gamma, Alpha], got %+v", nested.Tree)
+	}
+	alphaNode := nested.Tree[1]
+	if len(alphaNode.Children) != 2 || alphaNode.Children[0].ID != beta.ID || alphaNode.Children[1].ID != child.ID {
+		t.Fatalf("expected Alpha children [Beta, Child], got %+v", alphaNode.Children)
+	}
+
+	// 3. Pull Grandchild all the way back to root at position 0 (unlisted roots Gamma & Alpha preserved in order after it).
+	pulled, err := lib.ReorderFolders(ctx, admin, core.ReorderFoldersInput{
+		ParentID:   nil,
+		OrderedIDs: []string{grandchild.ID},
+	})
+	if err != nil {
+		t.Fatalf("ReorderFolders pull grandchild to root: %v", err)
+	}
+	if pulled.StructureVersion != nested.StructureVersion+1 {
+		t.Fatalf("expected structure_version=%d, got %d", nested.StructureVersion+1, pulled.StructureVersion)
+	}
+	if len(pulled.Tree) != 3 || pulled.Tree[0].ID != grandchild.ID || pulled.Tree[1].ID != gamma.ID || pulled.Tree[2].ID != alpha.ID {
+		t.Fatalf("expected roots [Grandchild, Gamma, Alpha], got %+v", pulled.Tree)
+	}
+	if pulled.Tree[0].ParentID != nil {
+		t.Fatalf("expected grandchild parent_id=nil, got %v", *pulled.Tree[0].ParentID)
+	}
+}

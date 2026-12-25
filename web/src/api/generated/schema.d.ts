@@ -345,6 +345,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/folders/reorder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically reparent and reorder sibling Folders under a target parent */
+        post: operations["reorderFolders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/folders/{id}": {
         parameters: {
             query?: never;
@@ -2624,6 +2641,18 @@ export interface components {
             status: "queued" | "already_present";
             thumbnail_path?: string;
         };
+        ReorderFoldersInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ReorderFoldersInputBody.json
+             */
+            readonly $schema?: string;
+            /** @description Ordered sibling Folder IDs to place under parent_id (reparenting any moved folder atomically). */
+            ordered_ids: string[] | null;
+            /** @description Target parent Folder ID, or null/omitted for root level. */
+            parent_id?: string | null;
+        };
         RestoreReportDTO: {
             /**
              * Format: uri
@@ -4007,6 +4036,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FolderDTO"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    reorderFolders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReorderFoldersInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListFoldersOutputBody"];
                 };
             };
             /** @description Error */

@@ -511,3 +511,125 @@ func TestPatchItemURLEditReclassifyValidationAndConflictHTTP(t *testing.T) {
 		t.Fatalf("PATCH duplicate url: got %d, want 409 naming 已占用页面; body=%s", dupRec.Code, dupRec.Body.String())
 	}
 }
+
+func TestReorderFoldersHTTP(t *testing.T) {
+	t.Parallel()
+
+	h, _, roHeader, rwHeader := setupLibraryTestServer(t, nil)
+
+	createFolder := func(name string, parentID *string) string {
+		t.Helper()
+		payload := map[string]any{"name": name}
+		if parentID != nil {
+			payload["parent_id"] = *parentID
+		}
+		rec := doJSON(t, h, http.MethodPost, "/api/v1/folders", payload, rwHeader, nil)
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("POST /folders %q: %d %s", name, rec.Code, rec.Body.String())
+		}
+		var out httpapi.FolderDTO
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatalf("unmarshal folder: %v", err)
+		}
+		return out.ID
+	}
+
+	fA := createFolder("Alpha", nil)
+	fB := createFolder("Beta", nil)
+	fC := createFolder("Gamma", nil)
+	fAChild := createFolder("Child", &fA)
+	_ = createFolder("Gamma", &fB) // collides with root Gamma if moved into Beta
+
+	// Anonymous -> 401, RO -> 403.
+	if rec := doJSON(t, h, http.MethodPost, "/api/v1/folders/reorder", map[string]any{
+		"parent_id":   nil,
+		"ordered_ids": []string{fC, fB, fA},
+	}, nil, nil); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anon reorder: got %d, want 401", rec.Code)
+	}
+	if rec := doJSON(t, h, http.MethodPost, "/api/v1/folders/reorder", map[string]any{
+		"parent_id":   nil,
+		"ordered_ids": []string{fC, fB, fA},
+	}, roHeader, nil); rec.Code != http.StatusForbidden {
+		t.Fatalf("RO reorder: got %d, want 403", rec.Code)
+	}
+
+	// Capture baseline structure_version.
+	initRec := doJSON(t, h, http.MethodGet, "/api/v1/folders", nil, roHeader, nil)
+	var initTree struct {
+		StructureVersion int64                       `json:"structure_version"`
+		Tree             []httpapi.FolderTreeNodeDTO `json:"tree"`
+	}
+	_ = json.Unmarshal(initRec.Body.Bytes(), &initTree)
+
+	// 1. Cycle rejection -> 422.
+	cycleRec := doJSON(t, h, http.MethodPost, "/api/v1/folders/reorder", map[string]any{
+		"parent_id":   fAChild,
+		"ordered_ids": []string{fA},
+	}, rwHeader, nil)
+	if cycleRec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("cycle reorder: got %d, want 422; body=%s", cycleRec.Code, cycleRec.Body.String())
+	}
+
+	// 2. Sibling duplicate name conflict -> 409.
+	conflictRec := doJSON(t, h, http.MethodPost, "/api/v1/folders/reorder", map[string]any{
+		"parent_id":   fB,
+		"ordered_ids": []string{fC},
+	}, rwHeader, nil)
+	if conflictRec.Code != http.StatusConflict {
+		t.Fatalf("conflict reorder: got %d, want 409; body=%s", conflictRec.Code, conflictRec.Body.String())
+	}
+
+	// 3. Reorder root siblings atomically -> 200 with single version bump and persisted order.
+	reorderRec := doJSON(t, h, http.MethodPost, "/api/v1/folders/reorder", map[string]any{
+		"parent_id":   nil,
+		"ordered_ids": []string{fC, fB, fA},
+	}, rwHeader, nil)
+	if reorderRec.Code != http.StatusOK {
+		t.Fatalf("POST /folders/reorder root: got %d body=%s", reorderRec.Code, reorderRec.Body.String())
+	}
+	var afterReorder struct {
+		StructureVersion int64                       `json:"structure_version"`
+		Tree             []httpapi.FolderTreeNodeDTO `json:"tree"`
+	}
+	_ = json.Unmarshal(reorderRec.Body.Bytes(), &afterReorder)
+	if afterReorder.StructureVersion != initTree.StructureVersion+1 {
+		t.Fatalf("expected structure_version=%d, got %d", initTree.StructureVersion+1, afterReorder.StructureVersion)
+	}
+	if len(afterReorder.Tree) != 3 || afterReorder.Tree[0].ID != fC || afterReorder.Tree[1].ID != fB || afterReorder.Tree[2].ID != fA {
+		t.Fatalf("unexpected root tree order: %+v", afterReorder.Tree)
+	}
+
+	// 4. Nest fB into fA before fAChild, then pull fAChild back to root (parent_id: null).
+	nestRec := doJSON(t, h, http.MethodPost, "/api/v1/folders/reorder", map[string]any{
+		"parent_id":   fA,
+		"ordered_ids": []string{fB, fAChild},
+	}, rwHeader, nil)
+	if nestRec.Code != http.StatusOK {
+		t.Fatalf("POST /folders/reorder nest: got %d body=%s", nestRec.Code, nestRec.Body.String())
+	}
+	pullRec := doJSON(t, h, http.MethodPost, "/api/v1/folders/reorder", map[string]any{
+		"parent_id":   nil,
+		"ordered_ids": []string{fC, fA, fAChild},
+	}, rwHeader, nil)
+	if pullRec.Code != http.StatusOK {
+		t.Fatalf("POST /folders/reorder pull to root: got %d body=%s", pullRec.Code, pullRec.Body.String())
+	}
+
+	// Verify persisted via GET /api/v1/folders.
+	finalRec := doJSON(t, h, http.MethodGet, "/api/v1/folders", nil, roHeader, nil)
+	var finalTree struct {
+		StructureVersion int64                       `json:"structure_version"`
+		Tree             []httpapi.FolderTreeNodeDTO `json:"tree"`
+	}
+	_ = json.Unmarshal(finalRec.Body.Bytes(), &finalTree)
+	if finalTree.StructureVersion != initTree.StructureVersion+3 {
+		t.Fatalf("expected structure_version=%d, got %d", initTree.StructureVersion+3, finalTree.StructureVersion)
+	}
+	if len(finalTree.Tree) != 3 || finalTree.Tree[0].ID != fC || finalTree.Tree[1].ID != fA || finalTree.Tree[2].ID != fAChild {
+		t.Fatalf("unexpected persisted tree: %+v", finalTree.Tree)
+	}
+	if len(finalTree.Tree[1].Children) != 1 || finalTree.Tree[1].Children[0].ID != fB {
+		t.Fatalf("expected fB nested under fA, got %+v", finalTree.Tree[1].Children)
+	}
+}

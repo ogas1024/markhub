@@ -176,6 +176,41 @@ func (s *Store) UpdateFolder(ctx context.Context, folder domain.Folder) error {
 	})
 }
 
+// ReorderFolders atomically updates parent_id and sort_order for all provided folders
+// in a single write transaction and increments structure_version once.
+func (s *Store) ReorderFolders(ctx context.Context, updates []domain.FolderOrderUpdate, updatedAt time.Time) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	return s.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
+		ts := formatTime(updatedAt)
+		for _, u := range updates {
+			n, err := q.UpdateFolderParentAndOrder(ctx, sqlcgen.UpdateFolderParentAndOrderParams{
+				ParentID:  nullString(u.ParentID),
+				SortOrder: u.SortOrder,
+				UpdatedAt: ts,
+				ID:        u.ID,
+			})
+			if err != nil {
+				if isUniqueConstraintErr(err) {
+					return fmt.Errorf("%w: sibling folder name already exists under target parent", domain.ErrConflict)
+				}
+				if isForeignKeyConstraintErr(err) {
+					return fmt.Errorf("%w: parent folder not found", domain.ErrNotFound)
+				}
+				return fmt.Errorf("reorder folder %s: %w", u.ID, err)
+			}
+			if n == 0 {
+				return domain.ErrNotFound
+			}
+		}
+		if _, err := bumpStructureVersionTx(ctx, q, updatedAt); err != nil {
+			return err
+		}
+		return nil
+	})
+}
+
 func (s *Store) DeleteFolder(ctx context.Context, id string, updatedAt time.Time) error {
 	return s.withWriteTx(ctx, func(q *sqlcgen.Queries) error {
 		if _, err := q.GetFolderByID(ctx, id); err != nil {

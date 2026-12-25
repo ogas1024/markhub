@@ -34,6 +34,7 @@ type LibraryStore interface {
 	CountTrashedItems(ctx context.Context) (int64, error)
 	CreateFolder(ctx context.Context, folder domain.Folder) error
 	UpdateFolder(ctx context.Context, folder domain.Folder) error
+	ReorderFolders(ctx context.Context, updates []domain.FolderOrderUpdate, updatedAt time.Time) error
 	DeleteFolder(ctx context.Context, id string, updatedAt time.Time) error
 	MergeFolder(ctx context.Context, sourceID, targetID string, updatedAt time.Time) error
 
@@ -166,6 +167,11 @@ type UpdateFolderInput struct {
 	Icon        *string
 	SortOrder   *int64
 	IsPrivate   *bool
+}
+
+type ReorderFoldersInput struct {
+	ParentID   *string
+	OrderedIDs []string
 }
 
 func (l *Library) GetFolderTree(ctx context.Context, principal domain.Principal) (domain.FolderTreeResponse, error) {
@@ -332,6 +338,114 @@ func (l *Library) UpdateFolder(ctx context.Context, principal domain.Principal, 
 		return domain.Folder{}, err
 	}
 	return folder, nil
+}
+
+// ReorderFolders atomically moves/reparents and reorders sibling Folders under target ParentID
+// in a single transaction, normalizing sort_order (0, 1, 2, ...) and bumping structure_version once.
+func (l *Library) ReorderFolders(ctx context.Context, principal domain.Principal, in ReorderFoldersInput) (domain.FolderTreeResponse, error) {
+	if !principal.CanWrite() {
+		return domain.FolderTreeResponse{}, domain.ErrForbidden
+	}
+	if len(in.OrderedIDs) == 0 {
+		return domain.FolderTreeResponse{}, fmt.Errorf("%w: ordered_ids must contain at least one folder id", domain.ErrInvalidInput)
+	}
+
+	targetParentID := trimOptionalString(in.ParentID)
+	orderedIDs := make([]string, 0, len(in.OrderedIDs))
+	seenIDs := make(map[string]struct{}, len(in.OrderedIDs))
+	for _, rawID := range in.OrderedIDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" {
+			return domain.FolderTreeResponse{}, fmt.Errorf("%w: ordered_ids cannot contain empty folder ids", domain.ErrInvalidInput)
+		}
+		if _, dup := seenIDs[id]; dup {
+			return domain.FolderTreeResponse{}, fmt.Errorf("%w: duplicate folder id %q in ordered_ids", domain.ErrInvalidInput, id)
+		}
+		seenIDs[id] = struct{}{}
+		orderedIDs = append(orderedIDs, id)
+	}
+
+	allFolders, err := l.store.ListFolders(ctx)
+	if err != nil {
+		return domain.FolderTreeResponse{}, err
+	}
+	byID := make(map[string]domain.Folder, len(allFolders))
+	for _, f := range allFolders {
+		byID[f.ID] = f
+	}
+
+	if targetParentID != nil {
+		if _, ok := byID[*targetParentID]; !ok {
+			return domain.FolderTreeResponse{}, fmt.Errorf("%w: parent folder not found", domain.ErrNotFound)
+		}
+	}
+
+	for _, id := range orderedIDs {
+		if _, ok := byID[id]; !ok {
+			return domain.FolderTreeResponse{}, fmt.Errorf("%w: folder %q not found", domain.ErrNotFound, id)
+		}
+		if targetParentID != nil {
+			if id == *targetParentID {
+				return domain.FolderTreeResponse{}, fmt.Errorf("%w: folder cannot be its own parent", domain.ErrInvalidInput)
+			}
+			if isFolderDescendant(byID, id, *targetParentID) {
+				return domain.FolderTreeResponse{}, fmt.Errorf("%w: cannot move folder into its own descendant", domain.ErrInvalidInput)
+			}
+		}
+	}
+
+	// Build final sibling list: explicitly ordered folders first, followed by any
+	// existing children of targetParentID that were not listed (preserving relative order).
+	finalOrder := make([]string, 0, len(orderedIDs))
+	finalOrder = append(finalOrder, orderedIDs...)
+	for _, f := range allFolders {
+		if !sameOptionalString(f.ParentID, targetParentID) {
+			continue
+		}
+		if _, listed := seenIDs[f.ID]; listed {
+			continue
+		}
+		finalOrder = append(finalOrder, f.ID)
+	}
+
+	// Validate sibling name uniqueness across all resulting siblings under targetParentID.
+	seenNames := make(map[string]struct{}, len(finalOrder))
+	updates := make([]domain.FolderOrderUpdate, 0, len(finalOrder))
+	changed := false
+	for idx, id := range finalOrder {
+		f := byID[id]
+		if _, dup := seenNames[f.Name]; dup {
+			return domain.FolderTreeResponse{}, fmt.Errorf("%w: sibling folder with name %q already exists", domain.ErrConflict, f.Name)
+		}
+		seenNames[f.Name] = struct{}{}
+
+		nextOrder := int64(idx)
+		if !sameOptionalString(f.ParentID, targetParentID) || f.SortOrder != nextOrder {
+			changed = true
+		}
+		updates = append(updates, domain.FolderOrderUpdate{
+			ID:        id,
+			ParentID:  targetParentID,
+			SortOrder: nextOrder,
+		})
+	}
+
+	if changed {
+		if err := l.store.ReorderFolders(ctx, updates, l.now()); err != nil {
+			return domain.FolderTreeResponse{}, err
+		}
+	}
+	return l.GetFolderTree(ctx, principal)
+}
+
+func sameOptionalString(a, b *string) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
 }
 
 func (l *Library) DeleteFolder(ctx context.Context, principal domain.Principal, folderID string) error {
