@@ -3,11 +3,18 @@ import {
   runBilibiliOneClickSync,
   type BilibiliSyncTiming,
 } from "../shared/bilibiliSync";
-import { getWebExt, normalizeServerUrl, type WebExtAPI } from "../shared/browser";
+import {
+  getWebExt,
+  isMarkHubServerUrl,
+  normalizeServerUrl,
+  type WebExtAPI,
+  type WebExtTab,
+} from "../shared/browser";
 import {
   buildLocalKeyCache,
   flattenFolderTree,
   lookupUrlLocally,
+  markLocalCacheItemThumbnail,
   upsertLocalCacheItem,
 } from "../shared/localCache";
 import type {
@@ -25,17 +32,25 @@ import type {
 } from "../shared/messages";
 import { ExtensionStorage } from "../shared/storage";
 import {
+  downscaleImageDataUrl,
+  type ThumbnailDownscaler,
+} from "../shared/thumbnailCapture";
+import {
   IDLE_BILIBILI_SYNC_STATE,
   type BilibiliSyncOptions,
   type BilibiliSyncState,
   type CachedAIStatus,
   type CachedFolder,
   type ExtensionSettings,
+  type ItemDTO,
   type LocalKeyCache,
   type TagDTO,
 } from "../shared/types";
+import { isSupportedHttpUrl } from "../shared/urlnorm";
 
 export const SYNC_ALARM_NAME = "markhub-cache-sync";
+const MARKHUB_OPENED_TAB_TTL_MS = 5 * 60 * 1000;
+const DEFAULT_AUTO_CAPTURE_DELAY_MS = 800;
 
 export const DEFAULT_ICON_PATHS = {
   16: "icons/default-16.png",
@@ -56,6 +71,14 @@ export interface BackgroundControllerDeps {
   now?: () => Date;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   biliTiming?: BilibiliSyncTiming;
+  downscaleThumbnail?: ThumbnailDownscaler;
+  autoCaptureDelayMs?: number;
+}
+
+interface MarkHubOpenedTabState {
+  openedAt: number;
+  initialLoadComplete: boolean;
+  pendingUrl?: string;
 }
 
 /**
@@ -72,6 +95,8 @@ export class BackgroundController {
   private readonly now: () => Date;
   private readonly sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   private readonly biliTiming?: BilibiliSyncTiming;
+  private readonly downscaleThumbnail: ThumbnailDownscaler;
+  private readonly autoCaptureDelayMs: number;
 
   private loaded = false;
   private settings!: ExtensionSettings;
@@ -87,6 +112,9 @@ export class BackgroundController {
   private biliSyncState: BilibiliSyncState = { ...IDLE_BILIBILI_SYNC_STATE };
   private biliSyncAbort: AbortController | null = null;
   private biliSyncPromise: Promise<BilibiliSyncState> | null = null;
+  private readonly markhubTabIds = new Set<number>();
+  private readonly markhubOpenedTabs = new Map<number, MarkHubOpenedTabState>();
+  private readonly autoCaptureAttempted = new Set<string>();
 
   constructor(deps: BackgroundControllerDeps = {}) {
     this.ext = deps.ext ?? getWebExt();
@@ -95,6 +123,8 @@ export class BackgroundController {
     this.now = deps.now ?? (() => new Date());
     this.sleep = deps.sleep;
     this.biliTiming = deps.biliTiming;
+    this.downscaleThumbnail = deps.downscaleThumbnail ?? downscaleImageDataUrl;
+    this.autoCaptureDelayMs = deps.autoCaptureDelayMs ?? DEFAULT_AUTO_CAPTURE_DELAY_MS;
   }
 
   async ensureLoaded(): Promise<void> {
@@ -156,6 +186,297 @@ export class BackgroundController {
       }
     }
     return this.checkUrlLocally(targetUrl, tabId);
+  }
+
+  private async isMarkHubTab(tabId: number): Promise<boolean> {
+    if (this.markhubTabIds.has(tabId)) return true;
+    if (!this.settings.serverUrl || !this.ext.tabs?.get) return false;
+    try {
+      const openerTab = await this.ext.tabs.get(tabId);
+      if (isMarkHubServerUrl(openerTab.url, this.settings.serverUrl)) {
+        this.markhubTabIds.add(tabId);
+        return true;
+      }
+    } catch {
+      // Opener tab may already have closed.
+    }
+    return false;
+  }
+
+  /**
+   * Records tabs opened from the configured MarkHub origin (e.g. clicking an outbound item link)
+   * purely in memory with ZERO network requests.
+   */
+  async handleTabCreated(tab: WebExtTab): Promise<void> {
+    await this.ensureLoaded();
+    if (typeof tab.id !== "number") return;
+    if (isMarkHubServerUrl(tab.url, this.settings.serverUrl)) {
+      this.markhubTabIds.add(tab.id);
+      return;
+    }
+    if (typeof tab.openerTabId === "number" && this.settings.serverUrl) {
+      if (await this.isMarkHubTab(tab.openerTabId)) {
+        this.markhubOpenedTabs.set(tab.id, {
+          openedAt: this.now().getTime(),
+          initialLoadComplete: false,
+        });
+      }
+    }
+  }
+
+  handleTabRemoved(tabId: number): void {
+    this.markhubTabIds.delete(tabId);
+    this.markhubOpenedTabs.delete(tabId);
+    const prefix = `${tabId}:`;
+    for (const key of this.autoCaptureAttempted) {
+      if (key.startsWith(prefix)) {
+        this.autoCaptureAttempted.delete(key);
+      }
+    }
+  }
+
+  /**
+   * Updates toolbar badge locally on tab activation and, if the tab was opened in the background
+   * from MarkHub and is missing a thumbnail, performs opt-out auto-capture once visible.
+   */
+  async handleTabActivated(tabId: number): Promise<LocalLookupResult> {
+    await this.ensureLoaded();
+    let tab: WebExtTab | undefined;
+    if (this.ext.tabs?.get) {
+      try {
+        tab = await this.ext.tabs.get(tabId);
+      } catch {
+        tab = undefined;
+      }
+    }
+    if (tab?.url && isMarkHubServerUrl(tab.url, this.settings.serverUrl)) {
+      this.markhubTabIds.add(tabId);
+    }
+    const lookup = await this.checkUrlLocally(tab?.url, tabId);
+    const pending = this.markhubOpenedTabs.get(tabId);
+    if (
+      tab &&
+      pending &&
+      (tab.status === "complete" || pending.initialLoadComplete)
+    ) {
+      await this.maybeAutoCaptureThumbnail(tabId, { ...tab, id: tabId, active: true }, lookup);
+    }
+    return lookup;
+  }
+
+  /**
+   * Evaluates local saved status on URL/status updates (ZERO telemetry on arbitrary browsing)
+   * and auto-backfills missing thumbnails ONLY for saved items opened from MarkHub.
+   */
+  async handleTabUpdated(
+    tabId: number,
+    changeInfo: { url?: string; status?: string },
+    tab?: WebExtTab,
+  ): Promise<LocalLookupResult | null> {
+    await this.ensureLoaded();
+    const resolvedUrl = changeInfo.url ?? tab?.url;
+
+    if (resolvedUrl && isMarkHubServerUrl(resolvedUrl, this.settings.serverUrl)) {
+      this.markhubTabIds.add(tabId);
+      this.markhubOpenedTabs.delete(tabId);
+    } else if (resolvedUrl && this.markhubTabIds.has(tabId)) {
+      this.markhubTabIds.delete(tabId);
+      this.markhubOpenedTabs.set(tabId, {
+        openedAt: this.now().getTime(),
+        initialLoadComplete: false,
+      });
+    }
+
+    if (changeInfo.url) {
+      const existing = this.markhubOpenedTabs.get(tabId);
+      if (existing?.initialLoadComplete && existing.pendingUrl && existing.pendingUrl !== changeInfo.url) {
+        this.markhubOpenedTabs.delete(tabId);
+      }
+    }
+
+    if (!changeInfo.url && changeInfo.status !== "complete") {
+      return null;
+    }
+
+    const lookup = await this.checkUrlLocally(resolvedUrl, tabId);
+
+    if (changeInfo.status === "complete") {
+      if (
+        !this.markhubOpenedTabs.has(tabId) &&
+        typeof tab?.openerTabId === "number" &&
+        this.settings.serverUrl &&
+        !isMarkHubServerUrl(resolvedUrl, this.settings.serverUrl)
+      ) {
+        if (await this.isMarkHubTab(tab.openerTabId)) {
+          this.markhubOpenedTabs.set(tabId, {
+            openedAt: this.now().getTime(),
+            initialLoadComplete: false,
+          });
+        }
+      }
+      await this.maybeAutoCaptureThumbnail(
+        tabId,
+        {
+          ...tab,
+          id: tabId,
+          url: resolvedUrl,
+          status: "complete",
+        },
+        lookup,
+      );
+    }
+
+    return lookup;
+  }
+
+  private async maybeAutoCaptureThumbnail(
+    tabId: number,
+    tab: WebExtTab,
+    lookup: LocalLookupResult,
+  ): Promise<boolean> {
+    if (!this.settings.autoCaptureThumbnail) {
+      this.markhubOpenedTabs.delete(tabId);
+      return false;
+    }
+    if (!lookup.configured || !lookup.supported) {
+      this.markhubOpenedTabs.delete(tabId);
+      return false;
+    }
+    if (isMarkHubServerUrl(tab.url, this.settings.serverUrl)) {
+      this.markhubOpenedTabs.delete(tabId);
+      return false;
+    }
+
+    const openedState = this.markhubOpenedTabs.get(tabId);
+    if (!openedState) {
+      return false;
+    }
+    if (this.now().getTime() - openedState.openedAt > MARKHUB_OPENED_TAB_TTL_MS) {
+      this.markhubOpenedTabs.delete(tabId);
+      return false;
+    }
+
+    // Strict zero-telemetry gate: never capture/phone home if unsaved, already thumbnailed, or unknown.
+    if (!lookup.saved || !lookup.itemId || lookup.hasThumbnail !== false) {
+      this.markhubOpenedTabs.delete(tabId);
+      return false;
+    }
+
+    // Wait until a background tab opened from MarkHub becomes visible before calling captureVisibleTab.
+    if (tab.active === false) {
+      openedState.initialLoadComplete = true;
+      openedState.pendingUrl = tab.url;
+      return false;
+    }
+
+    const attemptKey = `${tabId}:${lookup.itemId}`;
+    if (this.autoCaptureAttempted.has(attemptKey)) {
+      this.markhubOpenedTabs.delete(tabId);
+      return false;
+    }
+    this.autoCaptureAttempted.add(attemptKey);
+    this.markhubOpenedTabs.delete(tabId);
+
+    if (this.autoCaptureDelayMs > 0) {
+      const sleepFn =
+        this.sleep ??
+        ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+      await sleepFn(this.autoCaptureDelayMs);
+    }
+
+    // Re-verify the tab is still active and still showing the exact same saved item without a thumbnail.
+    let targetTab: WebExtTab = tab;
+    if (this.ext.tabs?.get) {
+      try {
+        const latest = await this.ext.tabs.get(tabId);
+        if (latest.active === false) {
+          return false;
+        }
+        const latestLookup = lookupUrlLocally(
+          latest.url,
+          this.keyCache,
+          this.folders,
+          this.settings,
+        );
+        if (
+          !latestLookup.saved ||
+          latestLookup.itemId !== lookup.itemId ||
+          latestLookup.hasThumbnail !== false
+        ) {
+          return false;
+        }
+        targetTab = latest;
+      } catch {
+        return false;
+      }
+    }
+
+    try {
+      await this.captureAndUploadThumbnail(lookup.itemId, targetTab);
+      return true;
+    } catch {
+      // Auto-capture is best-effort and must never disrupt browsing.
+      return false;
+    }
+  }
+
+  private async captureAndUploadThumbnail(itemId: string, tab: WebExtTab): Promise<ItemDTO> {
+    if (!this.ext.tabs?.captureVisibleTab) {
+      throw new Error("当前浏览器环境不支持页面截图 API");
+    }
+    if (!isSupportedHttpUrl(tab.url)) {
+      throw new Error("当前标签页不支持截取缩略图");
+    }
+
+    const dataUrl = await this.ext.tabs.captureVisibleTab(tab.windowId, {
+      format: "jpeg",
+      quality: 82,
+    });
+    const encoded = await this.downscaleThumbnail(dataUrl);
+    const updatedItem = await this.createClient().uploadItemThumbnail(
+      itemId,
+      encoded.bytes,
+      encoded.contentType,
+    );
+
+    let nextCache = upsertLocalCacheItem(this.keyCache, {
+      ...updatedItem,
+      thumbnail_path: updatedItem.thumbnail_path || "uploaded",
+    });
+    nextCache = markLocalCacheItemThumbnail(nextCache, itemId, true);
+    this.keyCache = nextCache;
+    await this.storage.setKeyCache(this.keyCache);
+    return updatedItem;
+  }
+
+  /**
+   * Explicitly captures the active visible tab viewport and uploads it to overwrite an already-saved
+   * Item's thumbnail (triggered from the popup by the user).
+   */
+  async captureItemThumbnail(itemId: string, tabId?: number): Promise<ItemDetailResponse> {
+    await this.ensureLoaded();
+    if (!this.settings.serverUrl.trim() || !this.settings.apiToken.trim()) {
+      return { ok: false, error: "请先配置 MarkHub 服务器地址和 API Token" };
+    }
+    try {
+      let tab: WebExtTab | undefined;
+      if (typeof tabId === "number" && this.ext.tabs?.get) {
+        tab = await this.ext.tabs.get(tabId);
+      } else if (this.ext.tabs?.query) {
+        const tabs = await this.ext.tabs.query({ active: true, currentWindow: true });
+        tab = tabs[0];
+      }
+      if (!tab) {
+        return { ok: false, error: "无法定位当前活动标签页" };
+      }
+      const item = await this.captureAndUploadThumbnail(itemId, tab);
+      return { ok: true, item };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
   }
 
   async refreshActiveTabBadge(): Promise<void> {
@@ -315,6 +636,10 @@ export class BackgroundController {
         serverUrl: normalizedUrl,
         apiToken: incoming.apiToken.trim(),
         aiRecommendEnabled: Boolean(incoming.aiRecommendEnabled),
+        autoCaptureThumbnail:
+          typeof incoming.autoCaptureThumbnail === "boolean"
+            ? incoming.autoCaptureThumbnail
+            : this.settings.autoCaptureThumbnail,
         platformIndicatorMode: incoming.platformIndicatorMode,
         syncIntervalMinutes:
           Number.isFinite(incoming.syncIntervalMinutes) && incoming.syncIntervalMinutes >= 0
@@ -520,6 +845,9 @@ export class BackgroundController {
           } satisfies ItemDetailResponse;
         }
       }
+
+      case "CAPTURE_ITEM_THUMBNAIL":
+        return this.captureItemThumbnail(msg.itemId, msg.tabId ?? sender?.tab?.id);
 
       case "GET_AI_RECOMMEND": {
         if (

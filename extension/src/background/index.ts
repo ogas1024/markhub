@@ -22,13 +22,22 @@ ext.alarms?.onAlarm?.addListener((alarm) => {
 });
 
 // Pure local cache evaluation on tab switch & URL navigation — ZERO network telemetry (A11).
+// Tabs opened from the configured MarkHub origin may backfill missing thumbnails when enabled.
+ext.tabs?.onCreated?.addListener((tab) => {
+  void controller.handleTabCreated(tab);
+});
+
+ext.tabs?.onRemoved?.addListener((tabId) => {
+  controller.handleTabRemoved(tabId);
+});
+
 ext.tabs?.onActivated?.addListener((info) => {
-  void controller.evaluateTab(info.tabId);
+  void controller.handleTabActivated(info.tabId);
 });
 
 ext.tabs?.onUpdated?.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.url || changeInfo.status === "complete") {
-    void controller.evaluateTab(tabId, changeInfo.url ?? tab.url);
+    void controller.handleTabUpdated(tabId, changeInfo, tab);
   }
 });
 

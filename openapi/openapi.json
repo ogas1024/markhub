@@ -833,6 +833,9 @@
           "folder_id": {
             "type": "string"
           },
+          "has_thumbnail": {
+            "type": "boolean"
+          },
           "item_id": {
             "type": "string"
           },
@@ -853,7 +856,8 @@
           "item_id",
           "canonical_key",
           "platform",
-          "kind"
+          "kind",
+          "has_thumbnail"
         ],
         "type": "object"
       },

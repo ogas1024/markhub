@@ -29,6 +29,7 @@ export type ExtMessage =
   | { type: "GET_ITEM_DETAIL"; itemId: string }
   | { type: "SAVE_ITEM"; payload: CreateItemPayload; tabId?: number }
   | { type: "UPDATE_ITEM"; itemId: string; payload: UpdateItemPayload; tabId?: number }
+  | { type: "CAPTURE_ITEM_THUMBNAIL"; itemId: string; tabId?: number }
   | { type: "GET_AI_RECOMMEND"; payload: AIRecommendRequestPayload }
   | { type: "START_BILIBILI_SYNC"; options: BilibiliSyncOptions }
   | { type: "CANCEL_BILIBILI_SYNC" }

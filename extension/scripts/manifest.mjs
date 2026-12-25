@@ -45,7 +45,9 @@ export function buildManifest(target, version) {
     },
     // Security invariant (A11): NEVER request the "cookies" permission so Bilibili cookies
     // cannot even be read by extension code and never leave the browser.
-    permissions: ["storage", "tabs", "alarms"],
+    // "activeTab" enables user-initiated viewport thumbnail capture (tabs.captureVisibleTab)
+    // in the popup without requiring static broad host_permissions.
+    permissions: ["storage", "tabs", "alarms", "activeTab"],
     host_permissions: ["https://api.bilibili.com/*"],
     optional_host_permissions: ["https://*/*", "http://*/*"],
     content_scripts: [

@@ -589,7 +589,7 @@ REST 路由由 **Chi + Huma v2** 自动生成 `openapi/openapi.json`（OpenAPI 3
 | | `POST /items`、`POST /ingest` | 新增条目（命中精确去重返回 `200` + `duplicate: true` 与已有条目）；`POST /ingest` 为未来 Stash 契约 |
 | | `GET / PATCH / DELETE /items/{id}` | 详情、编辑（标题/`note`/文件夹/标签）、软删进回收站 |
 | | `POST /items/{id}/restore`、`DELETE /items/{id}/purge` | 从回收站还原；彻底清除并写入 Tombstone（仅 Web Session） |
-| | `POST /items/check-url`、`GET /items/canonical-keys` | URL 规范化与判重预检；M2 扩展本地哈希同步 |
+| | `POST /items/check-url`、`GET /items/canonical-keys` | URL 规范化与判重预检；M2 扩展本地哈希同步（含轻量 `has_thumbnail` 布尔标记以支持本地零上报缺图判断） |
 | | `GET /thumbnails/{item_id}`、`POST /items/{id}/thumbnail/refresh`、`PUT /items/{id}/thumbnail` | 鉴权返回本地 WebP 封面（带 `ETag`，前端带 `?v=updated_at` 破缓存）；按需异步拉取/轻量探测网页 `<head>`（`og:image`→`twitter:image`→`apple-touch-icon`→高分 `<link rel="icon">`→`/favicon.ico`，默认 `force=false` 已有封面不覆盖以守护 D21）；直传原始图片字节转码替换（Web Session 与读写 Token 均可用，区分 `meta.thumbnail_kind=cover\|icon`） |
 | **文件夹** | `GET /folders`、`POST /folders`、`PATCH /folders/{id}`、`DELETE /folders/{id}`、`POST /folders/{id}/merge` | 树查询（含计数）、CRUD 与合并 |
 | **标签与别名** | `GET /tags`、`POST /tags`、`PATCH /tags/{id}`、`DELETE /tags/{id}`、`POST /tags/{id}/merge` | `GET /tags?q=...` 返回 `matched_by`（`name\|alias`）与 `matched_aliases`；`PATCH` 支持改名（`keep_old_name_as_alias`）、全量/增量（`add_aliases`/`remove_aliases`）别名编辑、原子 `promote_alias`、大小写就地调整与 `409` 冲突提示；支持合并与 SmartList ID 级联 |

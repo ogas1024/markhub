@@ -56,6 +56,9 @@ export function buildLocalKeyCache(
       folderId: entry.folder_id ?? null,
       platform: entry.platform,
       kind: entry.kind,
+      ...(typeof entry.has_thumbnail === "boolean"
+        ? { hasThumbnail: entry.has_thumbnail }
+        : {}),
     };
   }
   return {
@@ -139,6 +142,7 @@ export function lookupUrlLocally(
     folderId: hit.folderId,
     folderName: folder ? folder.name : "Inbox",
     folderPath: folder ? folder.path : "Inbox",
+    ...(typeof hit.hasThumbnail === "boolean" ? { hasThumbnail: hit.hasThumbnail } : {}),
     isPlatformEntity,
     indicatorMode: settings.platformIndicatorMode,
     serverUrl: settings.serverUrl,
@@ -147,10 +151,17 @@ export function lookupUrlLocally(
 
 export function upsertLocalCacheItem(
   cache: LocalKeyCache,
-  item: Pick<ItemDTO, "id" | "canonical_key" | "platform" | "kind" | "folder_id">,
+  item: Pick<ItemDTO, "id" | "canonical_key" | "platform" | "kind" | "folder_id"> & {
+    thumbnail_path?: string;
+  },
 ): LocalKeyCache {
   if (!item.canonical_key) return cache;
   const keyHash = hashCanonicalKey(item.canonical_key);
+  const existing = cache.byHash[keyHash];
+  const hasThumbnail =
+    typeof item.thumbnail_path === "string"
+      ? item.thumbnail_path.trim().length > 0
+      : existing?.hasThumbnail;
   const nextByHash: Record<string, CachedKeyRecord> = {
     ...cache.byHash,
     [keyHash]: {
@@ -158,11 +169,34 @@ export function upsertLocalCacheItem(
       folderId: item.folder_id ?? null,
       platform: item.platform,
       kind: item.kind,
+      ...(typeof hasThumbnail === "boolean" ? { hasThumbnail } : {}),
     },
   };
   return {
     ...cache,
     total: Object.keys(nextByHash).length,
+    byHash: nextByHash,
+  };
+}
+
+export function markLocalCacheItemThumbnail(
+  cache: LocalKeyCache,
+  itemId: string,
+  hasThumbnail = true,
+): LocalKeyCache {
+  let changed = false;
+  const nextByHash: Record<string, CachedKeyRecord> = {};
+  for (const [hash, rec] of Object.entries(cache.byHash)) {
+    if (rec.itemId === itemId) {
+      changed = true;
+      nextByHash[hash] = { ...rec, hasThumbnail };
+    } else {
+      nextByHash[hash] = rec;
+    }
+  }
+  if (!changed) return cache;
+  return {
+    ...cache,
     byHash: nextByHash,
   };
 }

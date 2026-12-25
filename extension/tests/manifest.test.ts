@@ -17,6 +17,7 @@ describe("WebExtension manifest security & cross-browser invariants (A11)", () =
     for (const target of ["firefox", "chrome"] as const) {
       const m = buildManifest(target, "0.1.0") as ManifestShape & Record<string, unknown>;
       expect(m.manifest_version).toBe(3);
+      expect(m.permissions).toContain("activeTab");
       expect(m.permissions).not.toContain("cookies");
       expect(m.permissions).not.toContain("history");
       expect(m.chrome_url_overrides).toBeUndefined();

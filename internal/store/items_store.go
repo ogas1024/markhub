@@ -393,6 +393,7 @@ func (s *Store) ListActiveCanonicalKeys(ctx context.Context) ([]domain.Canonical
 			Platform:     r.Platform,
 			Kind:         domain.ItemKind(r.Kind),
 			FolderID:     nullStringPtr(r.FolderID),
+			HasThumbnail: strings.TrimSpace(r.ThumbnailPath) != "",
 		})
 	}
 	return out, nil

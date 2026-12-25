@@ -96,7 +96,7 @@ FROM items
 ORDER BY created_at ASC;
 
 -- name: ListActiveCanonicalKeys :many
-SELECT id, canonical_key, platform, kind, folder_id
+SELECT id, canonical_key, platform, kind, folder_id, thumbnail_path
 FROM items
 WHERE deleted_at IS NULL
 ORDER BY created_at DESC;

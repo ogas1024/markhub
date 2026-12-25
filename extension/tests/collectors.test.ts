@@ -153,6 +153,7 @@ describe("Client-side DOM page collectors (YouTube Watch Later / X / Forums, zer
       serverUrl: "https://markhub.example.com",
       apiToken: "mh_rw_test",
       aiRecommendEnabled: true,
+      autoCaptureThumbnail: true,
       platformIndicatorMode: "always",
       syncIntervalMinutes: 30,
     });
