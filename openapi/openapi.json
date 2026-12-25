@@ -4272,6 +4272,42 @@
         ],
         "type": "object"
       },
+      "ReorderFoldersInputBody": {
+        "additionalProperties": false,
+        "properties": {
+          "$schema": {
+            "description": "A URL to the JSON Schema for this object.",
+            "examples": [
+              "https://example.com/ReorderFoldersInputBody.json"
+            ],
+            "format": "uri",
+            "readOnly": true,
+            "type": "string"
+          },
+          "ordered_ids": {
+            "description": "Ordered sibling Folder IDs to place under parent_id (reparenting any moved folder atomically).",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "parent_id": {
+            "description": "Target parent Folder ID, or null/omitted for root level.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ordered_ids"
+        ],
+        "type": "object"
+      },
       "RestoreReportDTO": {
         "additionalProperties": false,
         "properties": {
@@ -7557,6 +7593,55 @@
           }
         ],
         "summary": "Create a Folder in the nested directory tree",
+        "tags": [
+          "Folders"
+        ]
+      }
+    },
+    "/api/v1/folders/reorder": {
+      "post": {
+        "operationId": "reorderFolders",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReorderFoldersInputBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListFoldersOutputBody"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorModel"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Atomically reparent and reorder sibling Folders under a target parent",
         "tags": [
           "Folders"
         ]

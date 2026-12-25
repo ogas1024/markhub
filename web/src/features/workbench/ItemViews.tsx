@@ -1,4 +1,4 @@
-import { useState, type MouseEvent } from "react";
+import { useState, type DragEvent, type MouseEvent } from "react";
 import {
   Archive,
   ExternalLink,
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { HighlightedMatches } from "../../components/HighlightedSnippet";
 import { TagBadge } from "../../components/TagBadge";
+import { attachDragCountBadge, writeDragPayload } from "../../lib/dnd";
 import {
   formatCompactNumber,
   formatDateShort,
@@ -155,9 +156,12 @@ interface ItemViewsProps {
   selectedItemId?: string;
   contextMenuItemId?: string;
   selectedIds: Set<string>;
+  draggingItemIds?: Set<string>;
   onToggleSelectId: (id: string) => void;
   onSelectItem: (item: ItemDTO) => void;
   onItemContextMenu?: (item: ItemDTO, event: MouseEvent) => void;
+  onItemDragStart?: (itemIds: string[]) => void;
+  onItemDragEnd?: () => void;
   onClickTag: (tagId: string) => void;
   isTrash?: boolean;
   onRestoreItem?: (item: ItemDTO) => void;
@@ -170,14 +174,48 @@ export function ItemViews({
   selectedItemId,
   contextMenuItemId,
   selectedIds,
+  draggingItemIds,
   onToggleSelectId,
   onSelectItem,
   onItemContextMenu,
+  onItemDragStart,
+  onItemDragEnd,
   onClickTag,
   isTrash = false,
   onRestoreItem,
   onPurgeItem,
 }: ItemViewsProps) {
+  const createItemDragProps = (item: ItemDTO) => {
+    if (isTrash) {
+      return { "data-item-id": item.id };
+    }
+    return {
+      "data-item-id": item.id,
+      draggable: true,
+      onDragStart: (e: DragEvent<HTMLElement>) => {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest("a, button, input, textarea, select")) {
+          return;
+        }
+        const selectionText = window.getSelection?.()?.toString().trim();
+        if (selectionText && selectionText.length > 0) {
+          return;
+        }
+        const draggedIds =
+          selectedIds.size > 1 && selectedIds.has(item.id)
+            ? Array.from(selectedIds)
+            : [item.id];
+        writeDragPayload(e.dataTransfer, { kind: "items", itemIds: draggedIds });
+        if (draggedIds.length > 1) {
+          attachDragCountBadge(e.dataTransfer, `移动 ${draggedIds.length} 个条目`);
+        }
+        onItemDragStart?.(draggedIds);
+      },
+      onDragEnd: () => {
+        onItemDragEnd?.();
+      },
+    };
+  };
   if (items.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center rounded-xl border border-zinc-200 bg-white px-6 py-16 text-center dark:border-zinc-800 dark:bg-zinc-900">
@@ -204,12 +242,17 @@ export function ItemViews({
           const isInvalid = metaBoolean(item.meta, "is_invalid");
           const href = safeExternalHref(item.url);
 
+          const isDragging = Boolean(draggingItemIds?.has(item.id));
+
           return (
             <article
               key={item.id}
+              {...createItemDragProps(item)}
               onClick={() => onSelectItem(item)}
               onContextMenu={onItemContextMenu ? (e) => onItemContextMenu(item, e) : undefined}
               className={`group flex cursor-pointer flex-col overflow-hidden rounded-xl border bg-white transition dark:bg-zinc-900 ${
+                isDragging ? "opacity-50" : ""
+              } ${
                 active
                   ? "border-zinc-900 ring-1 ring-zinc-900/10 dark:border-zinc-300 dark:ring-zinc-100/15"
                   : menuOpen
@@ -376,12 +419,15 @@ export function ItemViews({
                 const archived = metaBoolean(item.meta, "archived");
                 const href = safeExternalHref(item.url);
 
+                const isDragging = Boolean(draggingItemIds?.has(item.id));
+
                 return (
                   <tr
                     key={item.id}
+                    {...createItemDragProps(item)}
                     onClick={() => onSelectItem(item)}
                     onContextMenu={onItemContextMenu ? (e) => onItemContextMenu(item, e) : undefined}
-                    className={`cursor-pointer transition ${
+                    className={`cursor-pointer transition ${isDragging ? "opacity-50" : ""} ${
                       active
                         ? "bg-zinc-100/90 dark:bg-zinc-800/70"
                         : menuOpen
@@ -525,12 +571,17 @@ export function ItemViews({
         const uploader = metaString(item.meta, "uploader") || metaString(item.meta, "nickname");
         const duration = formatDuration(metaNumber(item.meta, "duration"));
 
+        const isDragging = Boolean(draggingItemIds?.has(item.id));
+
         return (
           <div
             key={item.id}
+            {...createItemDragProps(item)}
             onClick={() => onSelectItem(item)}
             onContextMenu={onItemContextMenu ? (e) => onItemContextMenu(item, e) : undefined}
             className={`group flex cursor-pointer items-start gap-2.5 px-3 py-2.5 transition sm:gap-3 sm:px-4 sm:py-3 ${
+              isDragging ? "opacity-50" : ""
+            } ${
               active
                 ? "bg-zinc-100/90 dark:bg-zinc-800/70"
                 : menuOpen

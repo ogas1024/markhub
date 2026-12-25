@@ -74,6 +74,13 @@ type MergeFolderInput struct {
 	}
 }
 
+type ReorderFoldersInput struct {
+	Body struct {
+		ParentID   PatchString `json:"parent_id,omitempty" required:"false" doc:"Target parent Folder ID, or null/omitted for root level."`
+		OrderedIDs []string    `json:"ordered_ids" minItems:"1" doc:"Ordered sibling Folder IDs to place under parent_id (reparenting any moved folder atomically)."`
+	}
+}
+
 func (s *Server) registerFolderRoutes() {
 	anyAuth := []map[string][]string{{"sessionCookie": {}}, {"bearerAuth": {}}}
 
@@ -90,16 +97,7 @@ func (s *Server) registerFolderRoutes() {
 		if err != nil {
 			return nil, mapError(err)
 		}
-		out := &ListFoldersOutput{}
-		out.Body.StructureVersion = res.StructureVersion
-		out.Body.InboxCount = res.InboxCount
-		out.Body.TrashCount = res.TrashCount
-		out.Body.Folders = make([]FolderDTO, 0, len(res.Folders))
-		for _, f := range res.Folders {
-			out.Body.Folders = append(out.Body.Folders, toFolderSummaryDTO(f))
-		}
-		out.Body.Tree = toFolderTreeNodeDTOs(res.Tree)
-		return out, nil
+		return toListFoldersOutput(res), nil
 	})
 
 	huma.Register(s.api, huma.Operation{
@@ -180,6 +178,38 @@ func (s *Server) registerFolderRoutes() {
 		}
 		return &FolderOutput{Body: toFolderDTO(folder)}, nil
 	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "reorderFolders",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/folders/reorder",
+		Summary:     "Atomically reparent and reorder sibling Folders under a target parent",
+		Tags:        []string{"Folders"},
+		Security:    anyAuth,
+		Middlewares: huma.Middlewares{s.requireWriteMiddleware},
+	}, func(ctx context.Context, in *ReorderFoldersInput) (*ListFoldersOutput, error) {
+		res, err := s.lib.ReorderFolders(ctx, principalFromCtx(ctx), core.ReorderFoldersInput{
+			ParentID:   in.Body.ParentID.Value,
+			OrderedIDs: in.Body.OrderedIDs,
+		})
+		if err != nil {
+			return nil, mapError(err)
+		}
+		return toListFoldersOutput(res), nil
+	})
+}
+
+func toListFoldersOutput(res domain.FolderTreeResponse) *ListFoldersOutput {
+	out := &ListFoldersOutput{}
+	out.Body.StructureVersion = res.StructureVersion
+	out.Body.InboxCount = res.InboxCount
+	out.Body.TrashCount = res.TrashCount
+	out.Body.Folders = make([]FolderDTO, 0, len(res.Folders))
+	for _, f := range res.Folders {
+		out.Body.Folders = append(out.Body.Folders, toFolderSummaryDTO(f))
+	}
+	out.Body.Tree = toFolderTreeNodeDTOs(res.Tree)
+	return out
 }
 
 func toFolderDTO(f domain.Folder) FolderDTO {

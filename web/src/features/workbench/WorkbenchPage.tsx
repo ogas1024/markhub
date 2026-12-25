@@ -116,6 +116,10 @@ export function WorkbenchPage({
   onEditSmartList,
   onCreateChildSmartList,
   onSaveAsSmartList,
+  draggingItemIds,
+  onItemDragStart,
+  onItemDragEnd,
+  selectionResetKey = 0,
 }: {
   scope: WorkbenchScope;
   onSelectScope: (next: WorkbenchScope) => void;
@@ -138,6 +142,10 @@ export function WorkbenchPage({
     initialAst?: SmartListNodeDTO;
     initialViewMode?: ViewMode;
   }) => void;
+  draggingItemIds?: Set<string>;
+  onItemDragStart?: (itemIds: string[]) => void;
+  onItemDragEnd?: () => void;
+  selectionResetKey?: number;
 }) {
   const qc = useQueryClient();
   const scopeKey = getScopeKey(scope);
@@ -242,14 +250,15 @@ export function WorkbenchPage({
       sortDir: nextSort === "title" ? "asc" : "desc",
     });
 
+  const selectionKey = `${scopeKey}:${selectionResetKey}`;
   const offset = pageState.key === scopeKey ? pageState.offset : 0;
   const setOffset = (next: number) => setPageState({ key: scopeKey, offset: next });
-  const selectedIds = selectionState.key === scopeKey ? selectionState.ids : EMPTY_ID_SET;
+  const selectedIds = selectionState.key === selectionKey ? selectionState.ids : EMPTY_ID_SET;
   const setSelectedIds = (updater: Set<string> | ((prev: Set<string>) => Set<string>)) => {
     setSelectionState((prev) => {
-      const base = prev.key === scopeKey ? prev.ids : new Set<string>();
+      const base = prev.key === selectionKey ? prev.ids : new Set<string>();
       const next = typeof updater === "function" ? updater(base) : updater;
-      return { key: scopeKey, ids: next };
+      return { key: selectionKey, ids: next };
     });
   };
 
@@ -1081,9 +1090,12 @@ export function WorkbenchPage({
                   selectedItemId={selectedItem?.id}
                   contextMenuItemId={itemContextMenu?.item.id}
                   selectedIds={selectedIds}
+                  draggingItemIds={draggingItemIds}
                   onToggleSelectId={toggleSelectId}
                   onSelectItem={onSelectItem}
                   onItemContextMenu={handleItemContextMenu}
+                  onItemDragStart={onItemDragStart}
+                  onItemDragEnd={onItemDragEnd}
                   onClickTag={(tagId) => {
                     onSelectScope({ type: "tag", tagId });
                     setOffset(0);

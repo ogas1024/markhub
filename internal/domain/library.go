@@ -69,6 +69,13 @@ type Folder struct {
 	UpdatedAt time.Time
 }
 
+// FolderOrderUpdate describes a single Folder's target parent and normalized sort_order in an atomic reorder.
+type FolderOrderUpdate struct {
+	ID        string
+	ParentID  *string
+	SortOrder int64
+}
+
 // FolderSummary enriches a Folder with active item counts for sidebar tree display.
 type FolderSummary struct {
 	Folder

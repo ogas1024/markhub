@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Compass, Menu, Plus, Search, X } from "lucide-react";
-import { api } from "./api/client";
+import { api, extractErrorDetail } from "./api/client";
 import { CommandPalette } from "./components/CommandPalette";
 import { FolderDialog, type FolderDialogState } from "./components/FolderDialogs";
 import { QuickSaveModal } from "./components/QuickSaveModal";
@@ -16,6 +16,7 @@ import { StartPage } from "./features/start/StartPage";
 import { Sidebar, type WorkbenchScope } from "./features/workbench/Sidebar";
 import { WorkbenchPage } from "./features/workbench/WorkbenchPage";
 import { flattenFolderTree, flattenSmartListTree } from "./lib/format";
+import type { DragPayload, FolderReorderPlan } from "./lib/dnd";
 import { parseRoute, useRouter } from "./lib/router";
 import { parseShareTarget } from "./lib/shareTarget";
 import { clearStartPageCache } from "./lib/startPageCache";
@@ -41,6 +42,37 @@ function AuthenticatedShell({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [folderDialog, setFolderDialog] = useState<FolderDialogState | null>(null);
   const [smartListDialog, setSmartListDialog] = useState<SmartListDialogState | null>(null);
+  const [activeDrag, setActiveDrag] = useState<DragPayload | null>(null);
+  const [dndError, setDndError] = useState("");
+  const [dndToast, setDndToast] = useState("");
+  const [selectionResetKey, setSelectionResetKey] = useState(0);
+  const dndToastTimerRef = useRef<number | null>(null);
+
+  const showDndToast = useCallback((message: string) => {
+    setDndToast(message);
+    if (dndToastTimerRef.current !== null) {
+      window.clearTimeout(dndToastTimerRef.current);
+    }
+    dndToastTimerRef.current = window.setTimeout(() => {
+      setDndToast("");
+      dndToastTimerRef.current = null;
+    }, 2400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (dndToastTimerRef.current !== null) {
+        window.clearTimeout(dndToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!activeDrag) return;
+    const clearDrag = () => setActiveDrag(null);
+    window.addEventListener("dragend", clearDrag);
+    return () => window.removeEventListener("dragend", clearDrag);
+  }, [activeDrag]);
 
   const isStartPage = route.page === "start";
   const isShareRoute = route.page === "share";
@@ -193,6 +225,129 @@ function AuthenticatedShell({
     },
   });
 
+  const reorderFoldersMutation = useMutation({
+    mutationFn: async (plan: FolderReorderPlan) => {
+      const { data, error } = await api.POST("/api/v1/folders/reorder", {
+        body: {
+          parent_id: plan.parentId,
+          ordered_ids: plan.orderedIds,
+        },
+      });
+      if (error || !data) throw error ?? new Error("调整文件夹顺序失败");
+      return data;
+    },
+    onSuccess: (updatedTree) => {
+      setDndError("");
+      qc.setQueryData(["folders"], updatedTree);
+      void qc.invalidateQueries({ queryKey: ["folders"] });
+      void qc.invalidateQueries({ queryKey: ["items"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
+    },
+    onError: (err) => {
+      setDndError(extractErrorDetail(err, "移动或排序文件夹失败"));
+    },
+  });
+
+  const dropItemsToFolderMutation = useMutation({
+    mutationFn: async ({
+      itemIds,
+      folderId,
+      label,
+    }: {
+      itemIds: string[];
+      folderId: string | null;
+      label: string;
+    }) => {
+      if (itemIds.length === 1) {
+        const { data, error } = await api.PATCH("/api/v1/items/{id}", {
+          params: { path: { id: itemIds[0] } },
+          body: { folder_id: folderId },
+        });
+        if (error || !data) throw error ?? new Error("移动条目失败");
+        return { itemIds, folderId, label, updatedItem: data };
+      }
+      const { error } = await api.POST("/api/v1/items/batch", {
+        body: {
+          item_ids: itemIds,
+          folder_id: folderId,
+        },
+      });
+      if (error) throw error;
+      return { itemIds, folderId, label, updatedItem: null as ItemDTO | null };
+    },
+    onSuccess: ({ itemIds, folderId, label, updatedItem }) => {
+      setDndError("");
+      if (itemIds.length > 1) {
+        setSelectionResetKey((k) => k + 1);
+      }
+      if (selectedItem && itemIds.includes(selectedItem.id)) {
+        if (updatedItem) {
+          setSelectedItem(updatedItem);
+        } else {
+          const targetFolder = folderId
+            ? foldersQuery.data?.folders?.find((f) => f.id === folderId)
+            : undefined;
+          setSelectedItem({
+            ...selectedItem,
+            folder_id: folderId ?? undefined,
+            folder_name: targetFolder?.name,
+          });
+        }
+      }
+      void qc.invalidateQueries({ queryKey: ["items"] });
+      void qc.invalidateQueries({ queryKey: ["folders"] });
+      void qc.invalidateQueries({ queryKey: ["tags"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
+      showDndToast(
+        itemIds.length > 1
+          ? `已将 ${itemIds.length} 项移至「${label}」`
+          : `已移至「${label}」`,
+      );
+    },
+    onError: (err) => {
+      setDndError(extractErrorDetail(err, "移动条目失败"));
+    },
+  });
+
+  const dropItemsToTrashMutation = useMutation({
+    mutationFn: async (itemIds: string[]) => {
+      for (const id of itemIds) {
+        const { error } = await api.DELETE("/api/v1/items/{id}", {
+          params: { path: { id } },
+        });
+        if (error) throw error;
+      }
+      return itemIds;
+    },
+    onSuccess: (itemIds) => {
+      setDndError("");
+      setSelectionResetKey((k) => k + 1);
+      if (selectedItem && itemIds.includes(selectedItem.id)) {
+        setSelectedItem(null);
+      }
+      void qc.invalidateQueries({ queryKey: ["items"] });
+      void qc.invalidateQueries({ queryKey: ["folders"] });
+      void qc.invalidateQueries({ queryKey: ["tags"] });
+      void qc.invalidateQueries({ queryKey: ["smartlists"] });
+      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
+      showDndToast(
+        itemIds.length > 1
+          ? `已将 ${itemIds.length} 项移入回收站`
+          : "已移入回收站",
+      );
+    },
+    onError: (err) => {
+      setDndError(extractErrorDetail(err, "移入回收站失败"));
+    },
+  });
+
+  const draggingItemIds = useMemo(
+    () => (activeDrag?.kind === "items" ? new Set(activeDrag.itemIds) : undefined),
+    [activeDrag],
+  );
+
   const updateThemeMutation = useMutation({
     mutationFn: async (next: ThemePref) => {
       const { data, error } = await api.PUT("/api/v1/settings", {
@@ -303,6 +458,18 @@ function AuthenticatedShell({
       onCreateSmartList={(parentId) => setSmartListDialog({ mode: "create", parentId })}
       onEditSmartList={(smartList) => setSmartListDialog({ mode: "edit", smartList })}
       onDeleteSmartList={handleDeleteSmartList}
+      activeDrag={activeDrag}
+      onDragPayloadChange={(payload) => {
+        if (payload) setDndError("");
+        setActiveDrag(payload);
+      }}
+      onReorderFolders={(plan) => reorderFoldersMutation.mutate(plan)}
+      onDropItemsToFolder={(itemIds, folderId, label) =>
+        dropItemsToFolderMutation.mutate({ itemIds, folderId, label })
+      }
+      onDropItemsToTrash={(itemIds) => dropItemsToTrashMutation.mutate(itemIds)}
+      dndError={dndError}
+      onDismissDndError={() => setDndError("")}
     />
   );
 
@@ -447,6 +614,13 @@ function AuthenticatedShell({
                       initialViewMode: initial.initialViewMode,
                     })
                   }
+                  draggingItemIds={draggingItemIds}
+                  onItemDragStart={(itemIds) => {
+                    setDndError("");
+                    setActiveDrag({ kind: "items", itemIds });
+                  }}
+                  onItemDragEnd={() => setActiveDrag(null)}
+                  selectionResetKey={selectionResetKey}
                 />
               )}
 
@@ -549,6 +723,25 @@ function AuthenticatedShell({
             setSelectedItem(null);
           }}
         />
+      )}
+
+      {activeDrag?.kind === "items" && activeDrag.itemIds.length > 1 && (
+        <div
+          data-testid="drag-count-badge"
+          className="pointer-events-none fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full border border-zinc-700 bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white shadow-lg dark:border-zinc-300 dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          移动 {activeDrag.itemIds.length} 个条目
+        </div>
+      )}
+
+      {dndToast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="pointer-events-none fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-zinc-900 px-3.5 py-2 text-xs font-medium text-white shadow-lg dark:bg-zinc-100 dark:text-zinc-900"
+        >
+          {dndToast}
+        </div>
       )}
     </div>
   );

@@ -1,4 +1,11 @@
-import { useState, type MouseEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type DragEvent,
+  type MouseEvent,
+} from "react";
 import {
   AlertTriangle,
   ChevronDown,
@@ -28,6 +35,7 @@ import {
   Table2,
   Tag,
   Trash2,
+  X,
 } from "lucide-react";
 import {
   ContextMenu,
@@ -38,6 +46,17 @@ import {
   shouldBypassContextMenu,
   type ContextMenuAnchor,
 } from "../../lib/contextMenu";
+import {
+  buildFolderTreeIndex,
+  computeFolderDropPosition,
+  computeFolderReorderPlan,
+  isFolderDropValid,
+  readDragPayload,
+  writeDragPayload,
+  type DragPayload,
+  type FolderDropPosition,
+  type FolderReorderPlan,
+} from "../../lib/dnd";
 import type {
   DraftTagStatsDTO,
   FolderDTO,
@@ -84,7 +103,25 @@ interface SidebarProps {
   onCreateSmartList: (parentId?: string) => void;
   onEditSmartList: (smartList: SmartListDTO) => void;
   onDeleteSmartList: (smartList: SmartListDTO) => void;
+  activeDrag?: DragPayload | null;
+  onDragPayloadChange?: (payload: DragPayload | null) => void;
+  onReorderFolders?: (plan: FolderReorderPlan) => void;
+  onDropItemsToFolder?: (itemIds: string[], folderId: string | null, label: string) => void;
+  onDropItemsToTrash?: (itemIds: string[]) => void;
+  dndError?: string;
+  onDismissDndError?: () => void;
 }
+
+type SidebarDropTarget =
+  | { kind: "inbox" }
+  | { kind: "trash" }
+  | { kind: "folder-root"; zone: "header" | "footer" }
+  | {
+      kind: "folder";
+      folderId: string;
+      position: FolderDropPosition;
+      valid: boolean;
+    };
 
 function FolderNodeRow({
   node,
@@ -95,6 +132,13 @@ function FolderNodeRow({
   onSelect,
   onContextMenu,
   onOpenButtonMenu,
+  activeDrag,
+  dropTarget,
+  onFolderDragStart,
+  onFolderDragEnd,
+  onFolderDragOver,
+  onFolderDragLeave,
+  onFolderDrop,
 }: {
   node: FolderTreeNodeDTO;
   activeFolderId?: string;
@@ -104,28 +148,72 @@ function FolderNodeRow({
   onSelect: (id: string) => void;
   onContextMenu: (node: FolderTreeNodeDTO, event: MouseEvent) => void;
   onOpenButtonMenu: (node: FolderTreeNodeDTO, el: HTMLElement) => void;
+  activeDrag: DragPayload | null;
+  dropTarget: SidebarDropTarget | null;
+  onFolderDragStart: (node: FolderTreeNodeDTO, event: DragEvent<HTMLDivElement>) => void;
+  onFolderDragEnd: () => void;
+  onFolderDragOver: (node: FolderTreeNodeDTO, event: DragEvent<HTMLDivElement>) => void;
+  onFolderDragLeave: (node: FolderTreeNodeDTO, event: DragEvent<HTMLDivElement>) => void;
+  onFolderDrop: (node: FolderTreeNodeDTO, event: DragEvent<HTMLDivElement>) => void;
 }) {
   const hasChildren = Boolean(node.children && node.children.length > 0);
   const isCollapsed = Boolean(collapsed[node.id]);
   const isActive = activeFolderId === node.id;
   const isMenuOpen = menuFolderId === node.id;
+  const isBeingDragged =
+    activeDrag?.kind === "folder" && activeDrag.folderId === node.id;
+  const isFolderDropTarget =
+    dropTarget?.kind === "folder" && dropTarget.folderId === node.id;
+  const dropPosition = isFolderDropTarget ? dropTarget.position : undefined;
+  const isDropValid = isFolderDropTarget ? dropTarget.valid : undefined;
+
+  const rowToneClass =
+    isFolderDropTarget && !isDropValid
+      ? "cursor-not-allowed bg-red-50/80 text-red-700 ring-1 ring-red-400/80 dark:bg-red-950/40 dark:text-red-300 dark:ring-red-500/70"
+      : isFolderDropTarget && dropPosition === "inside"
+        ? "bg-sky-50 font-medium text-sky-950 ring-1 ring-sky-500/70 dark:bg-sky-950/50 dark:text-sky-100 dark:ring-sky-400/70"
+        : isActive
+          ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
+          : isMenuOpen
+            ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100"
+            : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900";
 
   return (
     <li>
       <div
+        draggable
+        data-folder-id={node.id}
+        data-drop-position={isFolderDropTarget && isDropValid ? dropPosition : undefined}
+        data-drop-invalid={isFolderDropTarget && !isDropValid ? "true" : undefined}
+        onDragStart={(e) => onFolderDragStart(node, e)}
+        onDragEnd={onFolderDragEnd}
+        onDragOver={(e) => onFolderDragOver(node, e)}
+        onDragLeave={(e) => onFolderDragLeave(node, e)}
+        onDrop={(e) => onFolderDrop(node, e)}
         onContextMenu={(e) => onContextMenu(node, e)}
-        className={`group flex items-center justify-between gap-1 rounded-lg py-1.5 pr-3 pl-1.5 text-xs transition ${
-          isActive
-            ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
-            : isMenuOpen
-              ? "bg-zinc-100 text-zinc-900 dark:bg-zinc-900 dark:text-zinc-100"
-              : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
-        }`}
+        className={`group relative flex items-center justify-between gap-1 rounded-lg py-1.5 pr-3 pl-1.5 text-xs transition ${
+          isBeingDragged ? "opacity-50" : ""
+        } ${rowToneClass}`}
       >
+        {isFolderDropTarget && isDropValid && dropPosition === "before" && (
+          <span
+            aria-hidden="true"
+            data-drop-indicator="before"
+            className="pointer-events-none absolute -top-0.5 right-1 left-1 z-10 h-0.5 rounded-full bg-sky-500 dark:bg-sky-400"
+          />
+        )}
+        {isFolderDropTarget && isDropValid && dropPosition === "after" && (
+          <span
+            aria-hidden="true"
+            data-drop-indicator="after"
+            className="pointer-events-none absolute -bottom-0.5 right-1 left-1 z-10 h-0.5 rounded-full bg-sky-500 dark:bg-sky-400"
+          />
+        )}
         <div className="flex min-w-0 flex-1 items-center gap-1">
           {hasChildren ? (
             <button
               type="button"
+              data-folder-toggle={node.id}
               aria-label={isCollapsed ? `展开 ${node.name}` : `收起 ${node.name}`}
               onClick={(e) => {
                 e.stopPropagation();
@@ -201,6 +289,13 @@ function FolderNodeRow({
               onSelect={onSelect}
               onContextMenu={onContextMenu}
               onOpenButtonMenu={onOpenButtonMenu}
+              activeDrag={activeDrag}
+              dropTarget={dropTarget}
+              onFolderDragStart={onFolderDragStart}
+              onFolderDragEnd={onFolderDragEnd}
+              onFolderDragOver={onFolderDragOver}
+              onFolderDragLeave={onFolderDragLeave}
+              onFolderDrop={onFolderDrop}
             />
           ))}
         </ul>
@@ -363,15 +458,264 @@ export function Sidebar({
   onCreateSmartList,
   onEditSmartList,
   onDeleteSmartList,
+  activeDrag = null,
+  onDragPayloadChange,
+  onReorderFolders,
+  onDropItemsToFolder,
+  onDropItemsToTrash,
+  dndError,
+  onDismissDndError,
 }: SidebarProps) {
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
   const [collapsedSmartLists, setCollapsedSmartLists] = useState<Record<string, boolean>>({});
   const [tagsExpanded, setTagsExpanded] = useState(true);
+  const [dropTarget, setDropTarget] = useState<SidebarDropTarget | null>(null);
+  const expandTimerRef = useRef<{ folderId: string; timer: number } | null>(null);
   const [sidebarMenu, setSidebarMenu] = useState<
     | { kind: "folder"; folder: FolderTreeNodeDTO; anchor: ContextMenuAnchor }
     | { kind: "smartlist"; smartList: SmartListTreeNodeDTO; anchor: ContextMenuAnchor }
     | null
   >(null);
+
+  const folderParentById = useMemo(
+    () => buildFolderTreeIndex(folderTree).parentById,
+    [folderTree],
+  );
+  const isDraggingNestedFolder =
+    activeDrag?.kind === "folder" &&
+    (folderParentById.get(activeDrag.folderId) ?? null) !== null;
+
+  const cancelAutoExpand = () => {
+    if (expandTimerRef.current !== null) {
+      window.clearTimeout(expandTimerRef.current.timer);
+      expandTimerRef.current = null;
+    }
+  };
+
+  const scheduleAutoExpand = (node: FolderTreeNodeDTO) => {
+    const hasKids = Boolean(node.children && node.children.length > 0);
+    if (!hasKids || !collapsedFolders[node.id]) {
+      cancelAutoExpand();
+      return;
+    }
+    if (expandTimerRef.current?.folderId === node.id) {
+      return;
+    }
+    cancelAutoExpand();
+    const timer = window.setTimeout(() => {
+      setCollapsedFolders((prev) => ({ ...prev, [node.id]: false }));
+      expandTimerRef.current = null;
+    }, 550);
+    expandTimerRef.current = { folderId: node.id, timer };
+  };
+
+  useEffect(() => {
+    return () => {
+      if (expandTimerRef.current !== null) {
+        window.clearTimeout(expandTimerRef.current.timer);
+        expandTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  const clearDragHover = () => {
+    cancelAutoExpand();
+    setDropTarget(null);
+  };
+
+  const handleFolderDragStart = (
+    node: FolderTreeNodeDTO,
+    e: DragEvent<HTMLDivElement>,
+  ) => {
+    const target = e.target as HTMLElement | null;
+    if (target?.closest("[data-context-menu-trigger], [data-folder-toggle]")) {
+      e.preventDefault();
+      return;
+    }
+    e.stopPropagation();
+    const payload: DragPayload = {
+      kind: "folder",
+      folderId: node.id,
+      folderName: node.name,
+    };
+    writeDragPayload(e.dataTransfer, payload);
+    onDragPayloadChange?.(payload);
+  };
+
+  const handleFolderDragEnd = () => {
+    clearDragHover();
+    onDragPayloadChange?.(null);
+  };
+
+  const handleFolderDragOver = (
+    node: FolderTreeNodeDTO,
+    e: DragEvent<HTMLDivElement>,
+  ) => {
+    e.stopPropagation();
+    const payload = readDragPayload(e.dataTransfer, activeDrag);
+    if (!payload) return;
+
+    if (payload.kind === "items") {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      setDropTarget({ kind: "folder", folderId: node.id, position: "inside", valid: true });
+      scheduleAutoExpand(node);
+      return;
+    }
+
+    const position = computeFolderDropPosition(
+      e.clientY,
+      e.currentTarget.getBoundingClientRect(),
+    );
+    const valid = isFolderDropValid(folderTree, payload.folderId, {
+      type: position,
+      targetId: node.id,
+    });
+    setDropTarget({ kind: "folder", folderId: node.id, position, valid });
+    if (valid) {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+      if (position === "inside") {
+        scheduleAutoExpand(node);
+      } else {
+        cancelAutoExpand();
+      }
+    } else {
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+      cancelAutoExpand();
+    }
+  };
+
+  const handleFolderDragLeave = (
+    node: FolderTreeNodeDTO,
+    e: DragEvent<HTMLDivElement>,
+  ) => {
+    e.stopPropagation();
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      return;
+    }
+    if (expandTimerRef.current?.folderId === node.id) {
+      cancelAutoExpand();
+    }
+    setDropTarget((prev) =>
+      prev?.kind === "folder" && prev.folderId === node.id ? null : prev,
+    );
+  };
+
+  const handleFolderDrop = (
+    node: FolderTreeNodeDTO,
+    e: DragEvent<HTMLDivElement>,
+  ) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const payload = readDragPayload(e.dataTransfer, activeDrag);
+    const rect = e.currentTarget.getBoundingClientRect();
+    const fallbackPosition =
+      dropTarget?.kind === "folder" && dropTarget.folderId === node.id
+        ? dropTarget.position
+        : "inside";
+    const position =
+      rect.height > 0 ? computeFolderDropPosition(e.clientY, rect) : fallbackPosition;
+
+    clearDragHover();
+    onDragPayloadChange?.(null);
+
+    if (!payload) return;
+    if (payload.kind === "items") {
+      onDropItemsToFolder?.(payload.itemIds, node.id, node.name);
+      return;
+    }
+
+    const plan = computeFolderReorderPlan(folderTree, payload.folderId, {
+      type: position,
+      targetId: node.id,
+    });
+    if (plan) {
+      onReorderFolders?.(plan);
+    }
+  };
+
+  const handleRootDropZoneDragOver = (
+    zone: "header" | "footer",
+    e: DragEvent<HTMLElement>,
+  ) => {
+    const payload = readDragPayload(e.dataTransfer, activeDrag);
+    if (payload?.kind !== "folder") return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    cancelAutoExpand();
+    setDropTarget({ kind: "folder-root", zone });
+  };
+
+  const handleRootDropZoneDragLeave = (
+    zone: "header" | "footer",
+    e: DragEvent<HTMLElement>,
+  ) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setDropTarget((prev) =>
+      prev?.kind === "folder-root" && prev.zone === zone ? null : prev,
+    );
+  };
+
+  const handleRootDropZoneDrop = (e: DragEvent<HTMLElement>) => {
+    e.preventDefault();
+    const payload = readDragPayload(e.dataTransfer, activeDrag);
+    clearDragHover();
+    onDragPayloadChange?.(null);
+    if (payload?.kind !== "folder") return;
+    const plan = computeFolderReorderPlan(folderTree, payload.folderId, {
+      type: "root",
+    });
+    if (plan) {
+      onReorderFolders?.(plan);
+    }
+  };
+
+  const handleInboxDragOver = (e: DragEvent<HTMLButtonElement>) => {
+    const payload = readDragPayload(e.dataTransfer, activeDrag);
+    if (payload?.kind !== "items") return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    cancelAutoExpand();
+    setDropTarget({ kind: "inbox" });
+  };
+
+  const handleInboxDragLeave = (e: DragEvent<HTMLButtonElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setDropTarget((prev) => (prev?.kind === "inbox" ? null : prev));
+  };
+
+  const handleInboxDrop = (e: DragEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    const payload = readDragPayload(e.dataTransfer, activeDrag);
+    clearDragHover();
+    onDragPayloadChange?.(null);
+    if (payload?.kind !== "items") return;
+    onDropItemsToFolder?.(payload.itemIds, null, "收件箱");
+  };
+
+  const handleTrashDragOver = (e: DragEvent<HTMLButtonElement>) => {
+    const payload = readDragPayload(e.dataTransfer, activeDrag);
+    if (payload?.kind !== "items") return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    cancelAutoExpand();
+    setDropTarget({ kind: "trash" });
+  };
+
+  const handleTrashDragLeave = (e: DragEvent<HTMLButtonElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    setDropTarget((prev) => (prev?.kind === "trash" ? null : prev));
+  };
+
+  const handleTrashDrop = (e: DragEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    const payload = readDragPayload(e.dataTransfer, activeDrag);
+    clearDragHover();
+    onDragPayloadChange?.(null);
+    if (payload?.kind !== "items") return;
+    onDropItemsToTrash?.(payload.itemIds);
+  };
 
   const toggleCollapse = (id: string) => {
     setCollapsedFolders((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -556,6 +900,25 @@ export function Sidebar({
       </div>
 
       <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 py-3">
+        {dndError && (
+          <div
+            role="alert"
+            className="flex items-start justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-[11px] text-red-700 dark:border-red-900/80 dark:bg-red-950/50 dark:text-red-300"
+          >
+            <span className="min-w-0 flex-1 break-words">{dndError}</span>
+            {onDismissDndError && (
+              <button
+                type="button"
+                aria-label="关闭错误提示"
+                onClick={onDismissDndError}
+                className="shrink-0 rounded p-0.5 text-red-500 hover:bg-red-100 hover:text-red-800 dark:hover:bg-red-900/60 dark:hover:text-red-100"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
+        )}
+
         <div className="space-y-0.5">
           <button
             type="button"
@@ -574,11 +937,18 @@ export function Sidebar({
 
           <button
             type="button"
+            data-drop-target="inbox"
+            data-drop-active={dropTarget?.kind === "inbox" ? "true" : undefined}
             onClick={() => selectWorkbench({ type: "inbox" })}
+            onDragOver={handleInboxDragOver}
+            onDragLeave={handleInboxDragLeave}
+            onDrop={handleInboxDrop}
             className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
-              isWorkbench && scope.type === "inbox"
-                ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
-                : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
+              dropTarget?.kind === "inbox"
+                ? "bg-sky-50 font-medium text-sky-950 ring-1 ring-sky-500/70 dark:bg-sky-950/50 dark:text-sky-100 dark:ring-sky-400/70"
+                : isWorkbench && scope.type === "inbox"
+                  ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
+                  : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
             }`}
           >
             <span className="flex items-center gap-2">
@@ -621,8 +991,30 @@ export function Sidebar({
         </div>
 
         <div>
-          <div className="mb-1 flex items-center justify-between px-2.5">
-            <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">文件夹</span>
+          <div
+            data-folder-root-dropzone="header"
+            data-drop-active={
+              dropTarget?.kind === "folder-root" && dropTarget.zone === "header"
+                ? "true"
+                : undefined
+            }
+            onDragOver={(e) => handleRootDropZoneDragOver("header", e)}
+            onDragLeave={(e) => handleRootDropZoneDragLeave("header", e)}
+            onDrop={handleRootDropZoneDrop}
+            className={`mb-1 flex items-center justify-between rounded-md px-2.5 py-0.5 transition ${
+              dropTarget?.kind === "folder-root" && dropTarget.zone === "header"
+                ? "bg-sky-50 text-sky-900 ring-1 ring-sky-500/70 dark:bg-sky-950/50 dark:text-sky-100 dark:ring-sky-400/70"
+                : ""
+            }`}
+          >
+            <span className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
+              <span>文件夹</span>
+              {dropTarget?.kind === "folder-root" && dropTarget.zone === "header" && (
+                <span className="rounded bg-sky-100 px-1 py-0 text-[10px] font-medium text-sky-700 dark:bg-sky-900/70 dark:text-sky-200">
+                  移至顶层
+                </span>
+              )}
+            </span>
             <button
               type="button"
               onClick={() => onCreateFolder(undefined)}
@@ -648,9 +1040,36 @@ export function Sidebar({
                   onSelect={(id) => selectWorkbench({ type: "folder", folderId: id })}
                   onContextMenu={handleFolderContextMenu}
                   onOpenButtonMenu={handleFolderButtonMenu}
+                  activeDrag={activeDrag}
+                  dropTarget={dropTarget}
+                  onFolderDragStart={handleFolderDragStart}
+                  onFolderDragEnd={handleFolderDragEnd}
+                  onFolderDragOver={handleFolderDragOver}
+                  onFolderDragLeave={handleFolderDragLeave}
+                  onFolderDrop={handleFolderDrop}
                 />
               ))}
             </ul>
+          )}
+          {isDraggingNestedFolder && (
+            <div
+              data-folder-root-dropzone="footer"
+              data-drop-active={
+                dropTarget?.kind === "folder-root" && dropTarget.zone === "footer"
+                  ? "true"
+                  : undefined
+              }
+              onDragOver={(e) => handleRootDropZoneDragOver("footer", e)}
+              onDragLeave={(e) => handleRootDropZoneDragLeave("footer", e)}
+              onDrop={handleRootDropZoneDrop}
+              className={`mt-1.5 rounded-lg border border-dashed px-2.5 py-1.5 text-center text-[11px] transition ${
+                dropTarget?.kind === "folder-root" && dropTarget.zone === "footer"
+                  ? "border-sky-500 bg-sky-50 font-medium text-sky-800 dark:border-sky-400 dark:bg-sky-950/50 dark:text-sky-200"
+                  : "border-zinc-300 text-zinc-500 dark:border-zinc-700 dark:text-zinc-400"
+              }`}
+            >
+              拖至此处移至顶层
+            </div>
           )}
         </div>
 
@@ -802,11 +1221,18 @@ export function Sidebar({
 
           <button
             type="button"
+            data-drop-target="trash"
+            data-drop-active={dropTarget?.kind === "trash" ? "true" : undefined}
             onClick={() => selectWorkbench({ type: "trash" })}
+            onDragOver={handleTrashDragOver}
+            onDragLeave={handleTrashDragLeave}
+            onDrop={handleTrashDrop}
             className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
-              isWorkbench && scope.type === "trash"
-                ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
-                : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
+              dropTarget?.kind === "trash"
+                ? "bg-red-50 font-medium text-red-900 ring-1 ring-red-400/80 dark:bg-red-950/50 dark:text-red-200 dark:ring-red-500/70"
+                : isWorkbench && scope.type === "trash"
+                  ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
+                  : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
             }`}
           >
             <span className="flex items-center gap-2">
