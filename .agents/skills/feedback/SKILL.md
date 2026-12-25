@@ -40,7 +40,7 @@ Turn raw usage observations into verified, critically vetted, deduplicated GitHu
 2. For duplicates or same-root-cause reports, update the existing issue (`gh issue comment` / `gh issue edit`) instead of opening a new one.
 3. Create concise, self-contained issues (`gh issue create`) containing:
    - Verified current behavior and target behavior;
-   - Affected area/files and concrete acceptance check;
+   - Initial scope/file hints (explicitly non-binding—implementing agents should inspect the latest codebase with a wider view and adopt a cleaner design when appropriate) and concrete acceptance check;
    - `depends-on: #N` links when ordered;
    - Accurate type, size, area, and optional `pinned` labels.
 4. Keep the git working tree untouched.

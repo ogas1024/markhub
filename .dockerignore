@@ -1,0 +1,13 @@
+.git
+.worktrees
+.env
+.env.*
+data
+bin
+dist
+coverage.out
+**/node_modules
+web/dist
+web/.vite
+extension/dist
+extension/web-ext-artifacts
