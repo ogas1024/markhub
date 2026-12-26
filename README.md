@@ -126,6 +126,18 @@ pnpm --dir extension run build:chrome  # 可选：生成 Chrome MV3 目标 exten
 
 在 Zen / Firefox 中打开 `about:debugging#/runtime/this-firefox` 加载 `extension/dist/firefox/manifest.json`（或从 GitHub Releases 下载 `.xpi`），在扩展设置页填写 MarkHub 地址与 `read_write` API Token 即可使用。
 
+#### 自动更新与一次性 AMO 签名配置（可选）
+
+Firefox 扩展清单已内置 `browser_specific_settings.gecko.update_url`，指向 `https://github.com/ogas1024/markhub/releases/latest/download/updates.json`，并在发布工作流中自动将 GitHub Tag（如 `v0.5.0` → `0.5.0`）同步写入 `manifest.json` 的 `version`。
+
+- **未配置签名凭据时**：`release.yml` 仍会正常构建并发布未签名 `.xpi`（不会中断发版），适合临时加载或测试。
+- **启用 Zen / Firefox 正式版永久安装与自动更新**：
+  1. 登录 [Mozilla Add-ons Developer Hub](https://addons.mozilla.org/developers/addon/api/key/) 创建一组 API Key（Issuer / Secret）。
+  2. 在 GitHub 仓库的 **Settings → Secrets and variables → Actions** 中新增两个 Repository Secrets：
+     - `WEB_EXT_API_KEY`（AMO JWT issuer）
+     - `WEB_EXT_API_SECRET`（AMO JWT secret）
+  3. 此后每次推送 `vX.Y.Z` Tag，`.github/workflows/release.yml` 会自动调用 `web-ext sign --channel=unlisted` 签发 Mozilla 自托管 `.xpi`，并同步生成含 `sha256` 校验值的 `updates.json` 上传至 GitHub Release。Zen / Firefox 会通过 `update_url` 自动检测并静默更新到新版本。
+
 ## 轻量启动页（`/start`）与移动端 PWA
 
 - **不劫持 Zen 新标签页（D23）**：访问 `/start` 并固定为 Zen Essential / Pinned Tab 即可一点直达；内置顶部全局搜索框、置顶快捷链接分组、固定 SmartList 列表 3 个极简模块，支持工作/学习多套预设、作用域隔离自定义 CSS、前端 `localStorage` 秒开缓存，并可通过 REST API 或 `markhub start-page get|set` 交由外部 Agent 调整布局。

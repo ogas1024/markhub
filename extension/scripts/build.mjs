@@ -3,7 +3,7 @@ import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import * as esbuild from "esbuild";
-import { buildManifest } from "./manifest.mjs";
+import { buildManifest, normalizeExtensionVersion } from "./manifest.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
@@ -19,6 +19,12 @@ function parseTargetArg() {
     return raw;
   }
   throw new Error(`Unsupported --target value: ${raw} (expected firefox | chrome | all)`);
+}
+
+function parseVersionArg() {
+  const arg = process.argv.find((a) => a.startsWith("--version="));
+  const raw = arg ? arg.slice("--version=".length) : process.env.MARKHUB_EXT_VERSION || pkg.version;
+  return normalizeExtensionVersion(raw);
 }
 
 // ---------- Deterministic Pure-Node PNG Icon Generator ----------
@@ -188,7 +194,7 @@ function copyHtml(srcRel, outDir, outName) {
   fs.writeFileSync(path.join(outDir, outName), content, "utf8");
 }
 
-async function buildTarget(target) {
+async function buildTarget(target, version) {
   const outDir = path.join(distRoot, target);
   fs.rmSync(outDir, { recursive: true, force: true });
   fs.mkdirSync(outDir, { recursive: true });
@@ -201,7 +207,7 @@ async function buildTarget(target) {
     define: {
       "process.env.NODE_ENV": '"production"',
       __MARKHUB_EXT_TARGET__: JSON.stringify(target),
-      __MARKHUB_EXT_VERSION__: JSON.stringify(pkg.version),
+      __MARKHUB_EXT_VERSION__: JSON.stringify(version),
     },
     logLevel: "silent",
   };
@@ -239,18 +245,21 @@ async function buildTarget(target) {
   copyHtml("src/options/index.html", outDir, "options.html");
   writeIcons(outDir);
 
-  const manifest = buildManifest(target, pkg.version);
+  const manifest = buildManifest(target, version);
   fs.writeFileSync(
     path.join(outDir, "manifest.json"),
     `${JSON.stringify(manifest, null, 2)}\n`,
     "utf8",
   );
 
-  console.log(`[markhub-extension] Built ${target} target -> ${path.relative(rootDir, outDir)}`);
+  console.log(
+    `[markhub-extension] Built ${target} target (v${version}) -> ${path.relative(rootDir, outDir)}`,
+  );
 }
 
 const targetArg = parseTargetArg();
+const version = parseVersionArg();
 const targets = targetArg === "all" ? ["firefox", "chrome"] : [targetArg];
 for (const t of targets) {
-  await buildTarget(t);
+  await buildTarget(t, version);
 }
