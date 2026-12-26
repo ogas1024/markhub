@@ -1,6 +1,11 @@
 @import "tailwindcss";
 
 @custom-variant dark (&:where(.dark, .dark *));
+@custom-variant sidebar-pin {
+  @media (min-width: 48rem) and (min-height: 40rem) {
+    @slot;
+  }
+}
 
 @layer base {
   :root {
