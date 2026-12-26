@@ -695,7 +695,7 @@ markhub.example.com {
 | 工作流 | 触发时机 | 职责 |
 |---|---|---|
 | **`ci.yml`** | 每次 PR / Push `main` | 通过 `jdx/mise-action` 装齐与本地一致的 Go/Node/pnpm/sqlc/golangci-lint：<br>① Go：`go test -race ./...` + `golangci-lint` + `sqlc generate` / `openapi.json` 零漂移校验；<br>② **跨语言规则一致性测试**：用同一份 `shared/url-rules.json` 同时跑 Go `urlnorm` 与 TS 规则单测；<br>③ Web：`pnpm typecheck`（消费 OpenAPI 生成类型）+ `lint` + `build`；<br>④ Docker 多阶段构建冒烟测试（不推送） |
-| **`release.yml`** | 推送 `v*` Tag（如 `v0.1.0`） | ① 构建多架构 Docker 镜像（`linux/amd64`、`linux/arm64`）推送到公开 **GHCR**（`ghcr.io/ogas1024/markhub`）并附带 **Artifact Attestations** 构建来源证明；<br>② 编译本机用的跨平台 CLI/MCP 单二进制（`darwin_arm64` 给本机 Mac、`linux_amd64` 等）+ `checksums.txt` 自动发布到 **GitHub Releases**（M2 起一并产出 Zen/Firefox `.xpi` 扩展包）；<br>③ 依据 `.github/release.yml` 按 PR Label 自动生成分类 Changelog |
+| **`release.yml`** | 推送 `v*` Tag（如 `v0.1.0`） | ① 构建多架构 Docker 镜像（`linux/amd64`、`linux/arm64`）推送到公开 **GHCR**（`ghcr.io/ogas1024/markhub`）并附带 **Artifact Attestations** 构建来源证明；<br>② 编译本机用的跨平台 CLI/MCP 单二进制（`darwin_arm64` 给本机 Mac、`linux_amd64` 等）+ `checksums.txt` 自动发布到 **GitHub Releases**（同步 Tag 版本至 Zen/Firefox `.xpi` 扩展包；配置 AMO Secrets 时自动 `unlisted` 签名并发布 `updates.json` 供 `update_url` 自动更新，未配置时回退至未签名 `.xpi`）；<br>③ 依据 `.github/release.yml` 按 PR Label 自动生成分类 Changelog |
 | **`codeql.yml`** | PR + 每周定时 | 对 Go 与 TypeScript 做静态安全扫描，重点守护公网 443 鉴权、SQL 拼接、SSRF 与 XSS |
 
 ### 9.3 安全防护与依赖保鲜

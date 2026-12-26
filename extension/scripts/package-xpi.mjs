@@ -8,16 +8,19 @@ const rootDir = path.resolve(__dirname, "..");
 const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, "package.json"), "utf8"));
 
 const srcDir = path.join(rootDir, "dist", "firefox");
-const outArg = process.argv.find((a) => a.startsWith("--out="));
-const outPath = outArg
-  ? path.resolve(process.cwd(), outArg.slice("--out=".length))
-  : path.join(rootDir, "web-ext-artifacts", `markhub-${pkg.version}-firefox.xpi`);
-
-if (!fs.existsSync(path.join(srcDir, "manifest.json"))) {
+const manifestPath = path.join(srcDir, "manifest.json");
+if (!fs.existsSync(manifestPath)) {
   throw new Error(
     `Missing built Firefox extension at ${srcDir}. Run "pnpm run build:firefox" first.`,
   );
 }
+
+const builtManifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+const extVersion = builtManifest.version || pkg.version;
+const outArg = process.argv.find((a) => a.startsWith("--out="));
+const outPath = outArg
+  ? path.resolve(process.cwd(), outArg.slice("--out=".length))
+  : path.join(rootDir, "web-ext-artifacts", `markhub-${extVersion}-firefox.xpi`);
 
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);

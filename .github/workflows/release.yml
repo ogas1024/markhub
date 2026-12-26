@@ -77,13 +77,50 @@ jobs:
             rm "${OUT}"
           done
       - name: Build & package Zen/Firefox extension (.xpi)
+        env:
+          WEB_EXT_API_KEY: ${{ secrets.WEB_EXT_API_KEY }}
+          WEB_EXT_API_SECRET: ${{ secrets.WEB_EXT_API_SECRET }}
         run: |
+          XPI_NAME="markhub_${GITHUB_REF_NAME}_firefox.xpi"
+          XPI_PATH="dist/${XPI_NAME}"
           pnpm --dir extension install --frozen-lockfile
-          pnpm --dir extension run build:firefox
-          node extension/scripts/package-xpi.mjs --out="dist/markhub_${GITHUB_REF_NAME}_firefox.xpi"
+          node extension/scripts/build.mjs --target=firefox --version="${GITHUB_REF_NAME}"
+          if [ -n "${WEB_EXT_API_KEY}" ] && [ -n "${WEB_EXT_API_SECRET}" ]; then
+            echo "AMO credentials detected; signing unlisted .xpi for self-hosted auto-update."
+            rm -rf dist/signed
+            mkdir -p dist/signed
+            npx --yes web-ext@8 sign \
+              --channel=unlisted \
+              --source-dir=extension/dist/firefox \
+              --artifacts-dir=dist/signed \
+              --api-key="${WEB_EXT_API_KEY}" \
+              --api-secret="${WEB_EXT_API_SECRET}"
+            SIGNED_XPI="$(find dist/signed -maxdepth 1 -name '*.xpi' | head -n 1)"
+            if [ -z "${SIGNED_XPI}" ]; then
+              echo "::error::web-ext sign succeeded but no .xpi was produced in dist/signed."
+              exit 1
+            fi
+            mv "${SIGNED_XPI}" "${XPI_PATH}"
+            rm -rf dist/signed
+            node extension/scripts/generate-updates.mjs \
+              --version="${GITHUB_REF_NAME}" \
+              --link="https://github.com/${GITHUB_REPOSITORY}/releases/download/${GITHUB_REF_NAME}/${XPI_NAME}" \
+              --xpi="${XPI_PATH}" \
+              --out="dist/updates.json"
+          else
+            echo "::notice::WEB_EXT_API_KEY / WEB_EXT_API_SECRET not set; packaging unsigned .xpi fallback without updates.json."
+            node extension/scripts/package-xpi.mjs --out="${XPI_PATH}"
+          fi
       - name: Generate release checksums
         run: |
-          (cd dist && sha256sum *.tar.gz *.xpi > checksums.txt)
+          (
+            cd dist
+            if [ -f updates.json ]; then
+              sha256sum *.tar.gz *.xpi updates.json > checksums.txt
+            else
+              sha256sum *.tar.gz *.xpi > checksums.txt
+            fi
+          )
       - uses: actions/attest-build-provenance@v2
         with:
           subject-path: dist/*.tar.gz
@@ -94,6 +131,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${GITHUB_REF_NAME}" dist/*.tar.gz dist/*.xpi dist/checksums.txt \
+          ASSETS=(dist/*.tar.gz dist/*.xpi dist/checksums.txt)
+          if [ -f dist/updates.json ]; then
+            ASSETS+=(dist/updates.json)
+          fi
+          gh release create "${GITHUB_REF_NAME}" "${ASSETS[@]}" \
             --generate-notes \
             --title "MarkHub ${GITHUB_REF_NAME}"

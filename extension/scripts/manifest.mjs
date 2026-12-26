@@ -16,7 +16,61 @@ export const CONTENT_SCRIPT_MATCHES = [
   "https://old.reddit.com/*",
 ];
 
-export function buildManifest(target, version) {
+export const GECKO_ADDON_ID = "markhub@ogas1024.github.io";
+export const GECKO_STRICT_MIN_VERSION = "121.0";
+export const GECKO_UPDATE_URL =
+  "https://github.com/ogas1024/markhub/releases/latest/download/updates.json";
+
+const EXTENSION_VERSION_RE = /^\d+(?:\.\d+){1,3}$/;
+
+export function normalizeExtensionVersion(rawVersion) {
+  const normalized = String(rawVersion ?? "")
+    .trim()
+    .replace(/^[vV]/, "");
+  if (!EXTENSION_VERSION_RE.test(normalized)) {
+    throw new Error(
+      `Invalid extension version "${rawVersion}" (expected numeric dot-separated version like 0.5.0 or v0.5.0)`,
+    );
+  }
+  return normalized;
+}
+
+export function buildUpdateManifest({
+  version,
+  updateLink,
+  updateHash,
+  addonId = GECKO_ADDON_ID,
+  strictMinVersion = GECKO_STRICT_MIN_VERSION,
+}) {
+  const normalizedVersion = normalizeExtensionVersion(version);
+  if (typeof updateLink !== "string" || !updateLink.startsWith("https://")) {
+    throw new Error(`Invalid updateLink "${updateLink}" (must be an https:// URL)`);
+  }
+
+  const entry = {
+    version: normalizedVersion,
+    update_link: updateLink,
+    applications: {
+      gecko: {
+        strict_min_version: strictMinVersion,
+      },
+    },
+  };
+  if (updateHash) {
+    entry.update_hash = updateHash;
+  }
+
+  return {
+    addons: {
+      [addonId]: {
+        updates: [entry],
+      },
+    },
+  };
+}
+
+export function buildManifest(target, rawVersion) {
+  const version = normalizeExtensionVersion(rawVersion);
   const base = {
     manifest_version: 3,
     name: "MarkHub",
@@ -67,8 +121,9 @@ export function buildManifest(target, version) {
       },
       browser_specific_settings: {
         gecko: {
-          id: "markhub@ogas1024.github.io",
-          strict_min_version: "121.0",
+          id: GECKO_ADDON_ID,
+          strict_min_version: GECKO_STRICT_MIN_VERSION,
+          update_url: GECKO_UPDATE_URL,
         },
       },
     };
