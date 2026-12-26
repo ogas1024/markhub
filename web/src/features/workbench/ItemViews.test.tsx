@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { FolderDTO, FolderTreeNodeDTO, ItemDTO, SmartListDTO, TagDTO } from "../../lib/types";
 import { WORKBENCH_VIEW_MODE_STORAGE_KEY } from "../../lib/viewMode";
@@ -64,14 +64,14 @@ const SAMPLE_ITEMS: ItemDTO[] = [
   },
 ];
 
-describe("ItemViews (#59)", () => {
+describe("ItemViews (#59, #82, #84)", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
   });
 
   it.each(["list", "card", "table"] as const)(
-    "renders clean clickable URL directly under Title in %s view without selecting the row",
+    "renders dimmed clickable URL in %s view without selecting the row",
     (mode) => {
       const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}"));
       const onSelectItem = vi.fn();
@@ -83,6 +83,7 @@ describe("ItemViews (#59)", () => {
           selectedIds={new Set()}
           onToggleSelectId={vi.fn()}
           onSelectItem={onSelectItem}
+          onClickFolder={vi.fn()}
           onClickTag={vi.fn()}
         />,
       );
@@ -93,9 +94,12 @@ describe("ItemViews (#59)", () => {
       expect(urlLink).toHaveAttribute("rel", "noopener noreferrer");
       expect(urlLink).toHaveAttribute("title", "https://www.docs.rs/tokio/latest/tokio/");
       expect(urlLink.className).toContain("font-mono");
-      expect(urlLink.className).toContain("text-xs");
-      expect(urlLink.className).toContain("text-zinc-600");
-      expect(urlLink.className).toContain("dark:text-zinc-300");
+      expect(urlLink.className).toContain("text-[11px]");
+      expect(urlLink.className).toContain("text-zinc-400");
+      expect(urlLink.className).toContain("dark:text-zinc-500");
+      expect(urlLink.className).toContain("hover:underline");
+      expect(urlLink.className).toContain("hover:text-zinc-700");
+      expect(urlLink.className).toContain("dark:hover:text-zinc-200");
 
       // Clicking the URL opens externally and triggers missing thumbnail backfill without selecting row.
       fireEvent.click(urlLink);
@@ -106,6 +110,119 @@ describe("ItemViews (#59)", () => {
       );
     },
   );
+
+  it.each(["list", "card"] as const)(
+    "places folder, tags, and compact metadata above the dimmed URL in %s view while keeping AI summary and highlights readable",
+    (mode) => {
+      const matchedItem: ItemDTO = {
+        ...SAMPLE_ITEMS[0],
+        matches: [
+          {
+            field: "note",
+            snippet: "重点看 runtime 调度章节",
+            ranges: [{ start: 4, end: 11 }],
+          },
+        ],
+      };
+
+      const { rerender } = render(
+        <ItemViews
+          items={[SAMPLE_ITEMS[0]]}
+          viewMode={mode}
+          selectedIds={new Set()}
+          onToggleSelectId={vi.fn()}
+          onSelectItem={vi.fn()}
+          onClickFolder={vi.fn()}
+          onClickTag={vi.fn()}
+        />,
+      );
+
+      const title = screen.getByRole("heading", { name: "Tokio Async Runtime Docs" });
+      const folderBtn = screen.getByRole("button", { name: "技术文档" });
+      const tagBtn = screen.getByRole("button", { name: "#tech/soft-router" });
+      const urlLink = screen.getByRole("link", { name: "docs.rs/tokio/latest/tokio" });
+      const summary = screen.getByText("这是一段不应出现在普通表格里的密集摘要文本");
+
+      expect(title.compareDocumentPosition(folderBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(title.compareDocumentPosition(tagBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(folderBtn.compareDocumentPosition(urlLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(tagBtn.compareDocumentPosition(urlLink) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(urlLink.compareDocumentPosition(summary) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      rerender(
+        <ItemViews
+          items={[matchedItem]}
+          viewMode={mode}
+          selectedIds={new Set()}
+          onToggleSelectId={vi.fn()}
+          onSelectItem={vi.fn()}
+          onClickFolder={vi.fn()}
+          onClickTag={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByText("命中：笔记")).toBeInTheDocument();
+      expect(screen.getByText("runtime").tagName.toLowerCase()).toBe("mark");
+    },
+  );
+
+  it.each(["list", "card", "table"] as const)(
+    "makes folder and Inbox badges clickable in %s view without opening the detail drawer",
+    (mode) => {
+      const onSelectItem = vi.fn();
+      const onClickFolder = vi.fn();
+
+      render(
+        <ItemViews
+          items={SAMPLE_ITEMS}
+          viewMode={mode}
+          selectedIds={new Set()}
+          onToggleSelectId={vi.fn()}
+          onSelectItem={onSelectItem}
+          onClickFolder={onClickFolder}
+          onClickTag={vi.fn()}
+        />,
+      );
+
+      const folderBtn = screen.getByRole("button", { name: "技术文档" });
+      expect(folderBtn).toHaveAttribute("type", "button");
+      expect(folderBtn.className).toContain("hover:bg-zinc-200/80");
+      expect(folderBtn.className).toContain("dark:hover:bg-zinc-700");
+      expect(folderBtn.className).toContain("focus-visible:ring-2");
+
+      fireEvent.click(folderBtn);
+      expect(onClickFolder).toHaveBeenCalledWith("fld_01JTECH");
+      expect(onSelectItem).not.toHaveBeenCalled();
+
+      const inboxBtn = screen.getByRole("button", { name: "Inbox" });
+      expect(inboxBtn).toHaveAttribute("type", "button");
+      expect(inboxBtn.className).toContain("hover:bg-zinc-100");
+      expect(inboxBtn.className).toContain("dark:hover:bg-zinc-800");
+      expect(inboxBtn.className).toContain("focus-visible:ring-2");
+
+      fireEvent.click(inboxBtn);
+      expect(onClickFolder).toHaveBeenCalledWith(null);
+      expect(onSelectItem).not.toHaveBeenCalled();
+    },
+  );
+
+  it("renders non-interactive folder and Inbox spans when onClickFolder is omitted", () => {
+    render(
+      <ItemViews
+        items={SAMPLE_ITEMS}
+        viewMode="list"
+        selectedIds={new Set()}
+        onToggleSelectId={vi.fn()}
+        onSelectItem={vi.fn()}
+        onClickTag={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByRole("button", { name: "技术文档" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Inbox" })).not.toBeInTheDocument();
+    expect(screen.getByText("技术文档")).toBeInTheDocument();
+    expect(screen.getByText("Inbox")).toBeInTheDocument();
+  });
 
   it("renders Table View with dedicated 条目/文件夹/标签/时间 columns, no Stars or Language columns, and no dense excerpt row", () => {
     const onClickTag = vi.fn();
@@ -302,7 +419,13 @@ describe("WorkbenchPage view mode persistence (#59)", () => {
     window.localStorage.clear();
   });
 
-  function Harness({ initialScope }: { initialScope: WorkbenchScope }) {
+  function Harness({
+    initialScope,
+    onSelectItem = vi.fn(),
+  }: {
+    initialScope: WorkbenchScope;
+    onSelectItem?: (item: ItemDTO | null) => void;
+  }) {
     const [scope, setScope] = useState<WorkbenchScope>(initialScope);
     return (
       <div>
@@ -334,7 +457,7 @@ describe("WorkbenchPage view mode persistence (#59)", () => {
           onOpenCommandPalette={vi.fn()}
           onOpenQuickSave={vi.fn()}
           selectedItem={null}
-          onSelectItem={vi.fn()}
+          onSelectItem={onSelectItem}
           folders={folders}
           folderTree={folderTree}
           smartLists={smartLists}
@@ -347,13 +470,16 @@ describe("WorkbenchPage view mode persistence (#59)", () => {
     );
   }
 
-  function renderHarness(initialScope: WorkbenchScope = { type: "all" }) {
+  function renderHarness(
+    initialScope: WorkbenchScope = { type: "all" },
+    onSelectItem?: (item: ItemDTO | null) => void,
+  ) {
     const qc = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     });
     return render(
       <QueryClientProvider client={qc}>
-        <Harness initialScope={initialScope} />
+        <Harness initialScope={initialScope} onSelectItem={onSelectItem} />
       </QueryClientProvider>,
     );
   }
@@ -402,5 +528,74 @@ describe("WorkbenchPage view mode persistence (#59)", () => {
       "aria-pressed",
       "true",
     );
+  });
+
+  it("filters by folder or Inbox and resets pagination to page 1 when clicking badges without opening detail drawer (#84)", async () => {
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+      return new Response(
+        JSON.stringify({
+          items: SAMPLE_ITEMS,
+          total: 60,
+          limit: 50,
+          offset: 0,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    const onSelectItem = vi.fn();
+    renderHarness({ type: "all" }, onSelectItem);
+    expect(await screen.findByText("Tokio Async Runtime Docs")).toBeInTheDocument();
+
+    // Advance to page 2 (offset=50) first to confirm clicking a badge resets pagination to offset=0.
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    await waitFor(() => {
+      expect(requestedUrls.some((u) => u.includes("offset=50"))).toBe(true);
+    });
+    const folderBadgePage2 = await screen.findByRole("button", { name: "技术文档" });
+
+    // Click folder badge -> switches scope to folder, queries offset=0, does not open detail drawer.
+    fireEvent.click(folderBadgePage2);
+    expect(screen.getByRole("heading", { level: 1, name: "技术文档" })).toBeInTheDocument();
+    await waitFor(() => {
+      const last = requestedUrls[requestedUrls.length - 1];
+      expect(last).toContain("folder_id=fld_01JTECH");
+      expect(last).toContain("offset=0");
+    });
+
+    // Advance to page 2 inside folder scope, then click Inbox badge -> switches to inbox with offset=0.
+    fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
+    await waitFor(() => {
+      const last = requestedUrls[requestedUrls.length - 1];
+      expect(last).toContain("folder_id=fld_01JTECH");
+      expect(last).toContain("offset=50");
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Inbox" }));
+    expect(screen.getByRole("heading", { level: 1, name: "收件箱" })).toBeInTheDocument();
+    await waitFor(() => {
+      const last = requestedUrls[requestedUrls.length - 1];
+      expect(last).toContain("inbox=true");
+      expect(last).toContain("offset=0");
+    });
+
+    // Advance to page 2 inside inbox scope, then click Inbox badge again -> stays in inbox and resets offset=0.
+    fireEvent.click(await screen.findByRole("button", { name: "下一页" }));
+    await waitFor(() => {
+      const last = requestedUrls[requestedUrls.length - 1];
+      expect(last).toContain("inbox=true");
+      expect(last).toContain("offset=50");
+    });
+
+    fireEvent.click(await screen.findByRole("button", { name: "Inbox" }));
+    await waitFor(() => {
+      const last = requestedUrls[requestedUrls.length - 1];
+      expect(last).toContain("inbox=true");
+      expect(last).toContain("offset=0");
+    });
+    expect(onSelectItem).not.toHaveBeenCalled();
   });
 });

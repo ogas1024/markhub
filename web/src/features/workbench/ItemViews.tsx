@@ -7,6 +7,7 @@ import {
   Folder,
   GitBranch,
   Globe,
+  Inbox,
   RotateCcw,
   Star,
   Trash2,
@@ -46,7 +47,7 @@ function ItemDisplayUrl({
   if (!displayUrl) return null;
 
   const baseClass =
-    "block w-fit max-w-full truncate font-mono text-xs text-zinc-600 dark:text-zinc-300";
+    "block w-fit max-w-full truncate font-mono text-[11px] text-zinc-400 dark:text-zinc-500";
 
   if (!href) {
     return (
@@ -66,10 +67,85 @@ function ItemDisplayUrl({
         e.stopPropagation();
         triggerMissingThumbnailRefresh(item);
       }}
-      className={`${baseClass} transition hover:text-zinc-900 hover:underline dark:hover:text-zinc-100 ${className}`.trim()}
+      className={`${baseClass} transition hover:text-zinc-700 hover:underline focus-visible:text-zinc-700 focus-visible:underline focus-visible:outline-none dark:hover:text-zinc-200 dark:focus-visible:text-zinc-200 ${className}`.trim()}
     >
       {displayUrl}
     </a>
+  );
+}
+
+function FolderBadge({
+  item,
+  onClickFolder,
+  className = "",
+}: {
+  item: Pick<ItemDTO, "folder_id" | "folder_name">;
+  onClickFolder?: (folderId: string | null) => void;
+  className?: string;
+}) {
+  const hasFolder = Boolean(item.folder_name);
+  const canFilterFolder = Boolean(onClickFolder && item.folder_id && item.folder_name);
+  const canFilterInbox = Boolean(onClickFolder && !item.folder_id && !item.folder_name);
+
+  if (hasFolder) {
+    const baseClass =
+      "inline-flex max-w-full items-center gap-1 rounded-md border border-zinc-200/80 bg-zinc-100/90 px-1.5 py-0 text-[11px] leading-5 text-zinc-700 dark:border-zinc-700/80 dark:bg-zinc-800/90 dark:text-zinc-200";
+    const interactiveClass =
+      "cursor-pointer transition hover:border-zinc-300 hover:bg-zinc-200/80 hover:text-zinc-950 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/70 dark:hover:border-zinc-600 dark:hover:bg-zinc-700 dark:hover:text-zinc-50 dark:focus-visible:ring-zinc-500/70";
+
+    if (canFilterFolder && onClickFolder && item.folder_id) {
+      const folderId = item.folder_id;
+      return (
+        <button
+          type="button"
+          title={`筛选文件夹：${item.folder_name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            onClickFolder(folderId);
+          }}
+          className={`${baseClass} ${interactiveClass} ${className}`.trim()}
+        >
+          <Folder className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+          <span className="truncate">{item.folder_name}</span>
+        </button>
+      );
+    }
+
+    return (
+      <span title={item.folder_name} className={`${baseClass} ${className}`.trim()}>
+        <Folder className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+        <span className="truncate">{item.folder_name}</span>
+      </span>
+    );
+  }
+
+  const inboxBaseClass =
+    "inline-flex max-w-full items-center gap-1 rounded-md border border-dashed border-zinc-200/90 bg-zinc-50/90 px-1.5 py-0 text-[11px] leading-5 text-zinc-500 dark:border-zinc-700/70 dark:bg-zinc-800/40 dark:text-zinc-400";
+  const inboxInteractiveClass =
+    "cursor-pointer transition hover:border-zinc-300 hover:bg-zinc-100 hover:text-zinc-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/70 dark:hover:border-zinc-600 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 dark:focus-visible:ring-zinc-500/70";
+
+  if (canFilterInbox && onClickFolder) {
+    return (
+      <button
+        type="button"
+        title="筛选收件箱 (Inbox)"
+        onClick={(e) => {
+          e.stopPropagation();
+          onClickFolder(null);
+        }}
+        className={`${inboxBaseClass} ${inboxInteractiveClass} ${className}`.trim()}
+      >
+        <Inbox className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+        <span>Inbox</span>
+      </button>
+    );
+  }
+
+  return (
+    <span className={`${inboxBaseClass} ${className}`.trim()}>
+      <Inbox className="h-2.5 w-2.5 shrink-0" aria-hidden="true" />
+      <span>Inbox</span>
+    </span>
   );
 }
 
@@ -162,6 +238,7 @@ interface ItemViewsProps {
   onItemContextMenu?: (item: ItemDTO, event: MouseEvent) => void;
   onItemDragStart?: (itemIds: string[]) => void;
   onItemDragEnd?: () => void;
+  onClickFolder?: (folderId: string | null) => void;
   onClickTag: (tagId: string) => void;
   isTrash?: boolean;
   onRestoreItem?: (item: ItemDTO) => void;
@@ -180,6 +257,7 @@ export function ItemViews({
   onItemContextMenu,
   onItemDragStart,
   onItemDragEnd,
+  onClickFolder,
   onClickTag,
   isTrash = false,
   onRestoreItem,
@@ -288,9 +366,9 @@ export function ItemViews({
                 )}
               </div>
 
-              <div className="flex flex-1 flex-col p-3.5">
+              <div className="flex min-w-0 flex-1 flex-col p-3.5">
                 <div className="flex items-start justify-between gap-2">
-                  <h3 className="line-clamp-2 text-sm font-medium leading-snug text-zinc-900 dark:text-zinc-100">
+                  <h3 className="min-w-0 break-words line-clamp-2 text-sm font-medium leading-snug text-zinc-900 dark:text-zinc-100">
                     {item.title}
                   </h3>
                   {href && (
@@ -310,31 +388,16 @@ export function ItemViews({
                   )}
                 </div>
 
-                <ItemDisplayUrl item={item} className="mt-1" />
-
-                {(uploader || item.folder_name) && (
-                  <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {uploader && <span className="truncate">{uploader}</span>}
-                    {item.folder_name && (
-                      <span className="inline-flex items-center gap-1 rounded bg-zinc-100 px-1.5 py-0 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                        <Folder className="h-2.5 w-2.5" />
-                        {item.folder_name}
-                      </span>
-                    )}
-                  </div>
-                )}
-
-                {item.ai_summary && (!item.matches || item.matches.length === 0) && (
-                  <p className="mt-1 line-clamp-2 text-[11px] text-zinc-500 dark:text-zinc-400">
-                    {item.ai_summary}
+                {uploader && (
+                  <p className="mt-1 truncate text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {uploader}
                   </p>
                 )}
 
-                <HighlightedMatches matches={item.matches} maxItems={2} />
-
-                {item.tags && item.tags.length > 0 && (
-                  <div className="mt-2.5 flex flex-wrap gap-1">
-                    {item.tags.slice(0, 4).map((t) => (
+                <div className="mt-2 flex flex-wrap items-center gap-1">
+                  <FolderBadge item={item} onClickFolder={onClickFolder} />
+                  {item.tags &&
+                    item.tags.slice(0, 4).map((t) => (
                       <TagBadge
                         key={t.id}
                         tag={t}
@@ -342,13 +405,22 @@ export function ItemViews({
                         onClick={() => onClickTag(t.id)}
                       />
                     ))}
-                    {item.tags.length > 4 && (
-                      <span className="font-mono text-[10px] text-zinc-400">
-                        +{item.tags.length - 4}
-                      </span>
-                    )}
-                  </div>
+                  {item.tags && item.tags.length > 4 && (
+                    <span className="font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
+                      +{item.tags.length - 4}
+                    </span>
+                  )}
+                </div>
+
+                <ItemDisplayUrl item={item} className="mt-1.5" />
+
+                {item.ai_summary && (!item.matches || item.matches.length === 0) && (
+                  <p className="mt-1.5 line-clamp-2 text-[11px] text-zinc-500 dark:text-zinc-400">
+                    {item.ai_summary}
+                  </p>
                 )}
+
+                <HighlightedMatches matches={item.matches} maxItems={2} />
 
                 <div className="mt-auto flex items-center justify-between gap-2 pt-2.5 text-[10px] text-zinc-400">
                   {isTrash ? (
@@ -486,16 +558,11 @@ export function ItemViews({
                       </div>
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5 align-top">
-                      {item.folder_name ? (
-                        <span className="inline-flex items-center gap-1 rounded bg-zinc-100 px-1.5 py-0.5 text-[11px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                          <Folder className="h-2.5 w-2.5 shrink-0" />
-                          {item.folder_name}
-                        </span>
-                      ) : (
-                        <span className="inline-flex rounded bg-zinc-100/70 px-1.5 py-0.5 text-[11px] text-zinc-400 dark:bg-zinc-800/50 dark:text-zinc-500">
-                          Inbox
-                        </span>
-                      )}
+                      <FolderBadge
+                        item={item}
+                        onClickFolder={onClickFolder}
+                        className="max-w-[12rem]"
+                      />
                     </td>
                     <td className="px-3 py-2.5 align-top">
                       {item.tags && item.tags.length > 0 && (
@@ -662,42 +729,10 @@ export function ItemViews({
                 </div>
               </div>
 
-              <ItemDisplayUrl item={item} className="mt-0.5" />
-
-              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
-                <span className="font-mono text-[10px] text-zinc-400">
-                  {kindLabel(item.kind)}
-                </span>
-                {uploader && <span className="truncate">UP: {uploader}</span>}
-                {duration && <span className="font-mono tabular-nums">{duration}</span>}
-                {lang && <span className="font-mono">{lang}</span>}
-                {stars !== undefined && (
-                  <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
-                    <Star className="h-3 w-3" />
-                    {formatCompactNumber(stars)}
-                  </span>
-                )}
-                {item.folder_name ? (
-                  <span className="inline-flex items-center gap-1 rounded bg-zinc-100 px-1.5 py-0 text-[10px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                    <Folder className="h-2.5 w-2.5" />
-                    {item.folder_name}
-                  </span>
-                ) : (
-                  <span className="rounded bg-zinc-100/70 px-1.5 py-0 text-[10px] text-zinc-400 dark:bg-zinc-800/50">
-                    Inbox
-                  </span>
-                )}
-                {item.note && (
-                  <span className="inline-flex items-center gap-0.5 text-[10px] text-zinc-500">
-                    <FileText className="h-2.5 w-2.5" />
-                    笔记
-                  </span>
-                )}
-              </div>
-
-              {item.tags && item.tags.length > 0 && (
-                <div className="mt-1.5 flex flex-wrap gap-1">
-                  {item.tags.map((t) => (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                <FolderBadge item={item} onClickFolder={onClickFolder} />
+                {item.tags &&
+                  item.tags.map((t) => (
                     <TagBadge
                       key={t.id}
                       tag={t}
@@ -705,11 +740,34 @@ export function ItemViews({
                       onClick={() => onClickTag(t.id)}
                     />
                   ))}
-                </div>
-              )}
+                <span className="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 pl-0.5">
+                  <span className="font-mono text-[10px] text-zinc-400 dark:text-zinc-500">
+                    {kindLabel(item.kind)}
+                  </span>
+                  {uploader && (
+                    <span className="max-w-[14rem] truncate">UP: {uploader}</span>
+                  )}
+                  {duration && <span className="font-mono tabular-nums">{duration}</span>}
+                  {lang && <span className="font-mono">{lang}</span>}
+                  {stars !== undefined && (
+                    <span className="inline-flex items-center gap-0.5 font-mono tabular-nums">
+                      <Star className="h-3 w-3" />
+                      {formatCompactNumber(stars)}
+                    </span>
+                  )}
+                  {item.note && (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] text-zinc-500 dark:text-zinc-400">
+                      <FileText className="h-2.5 w-2.5" />
+                      笔记
+                    </span>
+                  )}
+                </span>
+              </div>
+
+              <ItemDisplayUrl item={item} className="mt-1" />
 
               {item.ai_summary && (!item.matches || item.matches.length === 0) && (
-                <p className="mt-1 line-clamp-1 text-xs text-zinc-500 dark:text-zinc-400">
+                <p className="mt-1.5 line-clamp-1 text-xs text-zinc-500 dark:text-zinc-400">
                   {item.ai_summary}
                 </p>
               )}

@@ -1102,6 +1102,12 @@ export function WorkbenchPage({
                   onItemContextMenu={handleItemContextMenu}
                   onItemDragStart={onItemDragStart}
                   onItemDragEnd={onItemDragEnd}
+                  onClickFolder={(folderId) => {
+                    onSelectScope(
+                      folderId ? { type: "folder", folderId } : { type: "inbox" },
+                    );
+                    setOffset(0);
+                  }}
                   onClickTag={(tagId) => {
                     onSelectScope({ type: "tag", tagId });
                     setOffset(0);
