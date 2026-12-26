@@ -36,8 +36,11 @@ import {
 } from "../../lib/format";
 import { triggerMissingThumbnailRefresh } from "../../lib/thumbnail";
 import {
+  readStoredPageSize,
   readStoredViewMode,
+  writeStoredPageSize,
   writeStoredViewMode,
+  type PageSizeOption,
 } from "../../lib/viewMode";
 import type {
   DraftTagStatsDTO,
@@ -54,9 +57,9 @@ import type {
 import { TagsPanel } from "./TagsPanel";
 import { ItemDetailDrawer } from "./ItemDetailDrawer";
 import { ItemViews } from "./ItemViews";
+import { Pagination } from "./Pagination";
 import type { WorkbenchScope } from "./Sidebar";
 
-const PAGE_SIZE = 50;
 const EMPTY_ID_SET = new Set<string>();
 
 async function copyTextToClipboard(text: string): Promise<boolean> {
@@ -162,6 +165,9 @@ export function WorkbenchPage({
   const [preferredViewMode, setPreferredViewMode] = useState<ViewMode>(() =>
     readStoredViewMode(),
   );
+  const [pageSize, setPageSize] = useState<PageSizeOption>(() =>
+    readStoredPageSize(),
+  );
   const [smartListViewOverride, setSmartListViewOverride] = useState<{
     key: string;
     mode: ViewMode;
@@ -177,7 +183,7 @@ export function WorkbenchPage({
     sortDir: "desc",
   });
   const [pageState, setPageState] = useState<{ key: string; offset: number }>({
-    key: scopeKey,
+    key: "",
     offset: 0,
   });
   const [selectionState, setSelectionState] = useState<{ key: string; ids: Set<string> }>({
@@ -253,8 +259,17 @@ export function WorkbenchPage({
     });
 
   const selectionKey = `${scopeKey}:${selectionResetKey}`;
-  const offset = pageState.key === scopeKey ? pageState.offset : 0;
-  const setOffset = (next: number) => setPageState({ key: scopeKey, offset: next });
+  const pageKey = `${scopeKey}|${searchQueryText.trim()}|${kindFilter}|${sortBy}|${sortDir}|${pageSize}`;
+  const offset = pageState.key === pageKey ? pageState.offset : 0;
+  const setOffset = (next: number) => setPageState({ key: pageKey, offset: next });
+  const handlePageSizeChange = (nextSize: PageSizeOption) => {
+    setPageSize(nextSize);
+    writeStoredPageSize(nextSize);
+    setPageState({
+      key: `${scopeKey}|${searchQueryText.trim()}|${kindFilter}|${sortBy}|${sortDir}|${nextSize}`,
+      offset: 0,
+    });
+  };
   const selectedIds = selectionState.key === selectionKey ? selectionState.ids : EMPTY_ID_SET;
   const setSelectedIds = (updater: Set<string> | ((prev: Set<string>) => Set<string>)) => {
     setSelectionState((prev) => {
@@ -274,6 +289,7 @@ export function WorkbenchPage({
       searchQueryText.trim(),
       kindFilter,
       sortBy,
+      pageSize,
       offset,
     ],
     enabled: !isTagsManagerView && !isSmartList,
@@ -291,7 +307,7 @@ export function WorkbenchPage({
             ...(searchQueryText.trim() ? { q: searchQueryText.trim() } : {}),
             sort_by: regularSortBy,
             sort_dir: regularSortBy === "title" ? "asc" : "desc",
-            limit: PAGE_SIZE,
+            limit: pageSize,
             offset,
           },
         },
@@ -308,6 +324,7 @@ export function WorkbenchPage({
       searchQueryText.trim(),
       sortBy,
       sortDir,
+      pageSize,
       offset,
     ],
     enabled: isSmartList,
@@ -320,7 +337,7 @@ export function WorkbenchPage({
             ...(searchQueryText.trim() ? { q: searchQueryText.trim() } : {}),
             sort_by: sortBy,
             sort_dir: sortDir,
-            limit: PAGE_SIZE,
+            limit: pageSize,
             offset,
           },
         },
@@ -798,6 +815,62 @@ export function WorkbenchPage({
     ];
   })();
 
+  const isTableViewport = !isTagsManagerView && viewMode === "table" && !activeQuery.isPending && !activeQuery.isError && items.length > 0;
+  const showBatchBar = !isTagsManagerView && !isTrash && selectedIds.size > 0;
+
+  const batchActionBar = showBatchBar ? (
+    <div
+      role="region"
+      aria-label="批量操作栏"
+      className={`flex flex-wrap items-center gap-2 rounded-xl border border-zinc-300/90 bg-white/95 px-3.5 py-2 text-xs shadow-lg backdrop-blur-md dark:border-zinc-700/90 dark:bg-zinc-900/95 ${
+        isTableViewport ? "shrink-0" : "sticky bottom-3 z-20"
+      }`}
+    >
+      <span className="font-mono font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
+        已选 {selectedIds.size} 项
+      </span>
+      <select
+        aria-label="批量移动到文件夹"
+        value={batchFolderId}
+        onChange={(e) => setBatchFolderId(e.target.value)}
+        className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none dark:border-zinc-700 dark:bg-zinc-950"
+      >
+        <option value="__unchanged__">保持原文件夹</option>
+        <option value="__inbox__">移至收件箱 (Inbox)</option>
+        {folderOptions.map((f) => (
+          <option key={f.id} value={f.id}>
+            移至 {f.path}
+          </option>
+        ))}
+      </select>
+      <input
+        type="text"
+        value={batchAddTag}
+        onChange={(e) => setBatchAddTag(e.target.value)}
+        placeholder="批量追加标签名（可选）"
+        className="w-full rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs outline-none sm:w-44 dark:border-zinc-700 dark:bg-zinc-950"
+      />
+      <button
+        type="button"
+        disabled={
+          batchMutation.isPending ||
+          (batchFolderId === "__unchanged__" && !batchAddTag.trim())
+        }
+        onClick={() => batchMutation.mutate()}
+        className="rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900"
+      >
+        {batchMutation.isPending ? "执行中…" : "应用批量调整"}
+      </button>
+      <button
+        type="button"
+        onClick={() => setSelectedIds(new Set())}
+        className="ml-auto text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
+      >
+        取消选择
+      </button>
+    </div>
+  ) : null;
+
   return (
     <div className="flex h-full min-w-0 flex-1 overflow-hidden">
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -1010,9 +1083,18 @@ export function WorkbenchPage({
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:py-4">
+        <div
+          className={
+            isTableViewport
+              ? "flex min-h-0 flex-1 flex-col overflow-hidden px-3 py-3 sm:px-5 sm:py-4"
+              : `flex-1 overflow-y-auto px-3 py-3 sm:px-5 sm:pt-4 ${showBatchBar ? "pb-6 sm:pb-6" : "sm:pb-4"}`
+          }
+        >
           {actionError && (
-            <p role="alert" className="mb-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">
+            <p
+              role="alert"
+              className="mb-3 shrink-0 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300"
+            >
               {actionError}
             </p>
           )}
@@ -1029,57 +1111,10 @@ export function WorkbenchPage({
               }}
             />
           ) : (
-            <div className="space-y-3">
+            <div className={isTableViewport ? "flex min-h-0 flex-1 flex-col gap-3" : "space-y-3"}>
               {isTrash && (
-                <div className="rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
+                <div className="shrink-0 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-2.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-400">
                   回收站中的条目可随时还原；点击「彻底清除」将永久删除并写入墓碑（Tombstone），防止后续平台导入再次拉回。
-                </div>
-              )}
-
-              {!isTrash && selectedIds.size > 0 && (
-                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-zinc-300 bg-zinc-100/80 px-3.5 py-2 text-xs dark:border-zinc-700 dark:bg-zinc-900">
-                  <span className="font-mono font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
-                    已选 {selectedIds.size} 项
-                  </span>
-                  <select
-                    aria-label="批量移动到文件夹"
-                    value={batchFolderId}
-                    onChange={(e) => setBatchFolderId(e.target.value)}
-                    className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none dark:border-zinc-700 dark:bg-zinc-950"
-                  >
-                    <option value="__unchanged__">保持原文件夹</option>
-                    <option value="__inbox__">移至收件箱 (Inbox)</option>
-                    {folderOptions.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        移至 {f.path}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={batchAddTag}
-                    onChange={(e) => setBatchAddTag(e.target.value)}
-                    placeholder="批量追加标签名（可选）"
-                    className="w-full rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs outline-none sm:w-44 dark:border-zinc-700 dark:bg-zinc-950"
-                  />
-                  <button
-                    type="button"
-                    disabled={
-                      batchMutation.isPending ||
-                      (batchFolderId === "__unchanged__" && !batchAddTag.trim())
-                    }
-                    onClick={() => batchMutation.mutate()}
-                    className="rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900"
-                  >
-                    {batchMutation.isPending ? "执行中…" : "应用批量调整"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedIds(new Set())}
-                    className="ml-auto text-zinc-500 hover:text-zinc-900 dark:hover:text-zinc-100"
-                  >
-                    取消选择
-                  </button>
                 </div>
               )}
 
@@ -1122,31 +1157,18 @@ export function WorkbenchPage({
                 />
               )}
 
-              {total > PAGE_SIZE && (
-                <div className="flex items-center justify-between pt-2 text-xs text-zinc-500">
-                  <span className="font-mono tabular-nums">
-                    第 {offset + 1}–{Math.min(offset + PAGE_SIZE, total)} / 共 {total} 条
-                  </span>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled={offset === 0}
-                      onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}
-                      className="rounded-lg border border-zinc-200 px-3 py-1 transition hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-800 dark:hover:bg-zinc-900"
-                    >
-                      上一页
-                    </button>
-                    <button
-                      type="button"
-                      disabled={offset + PAGE_SIZE >= total}
-                      onClick={() => setOffset(offset + PAGE_SIZE)}
-                      className="rounded-lg border border-zinc-200 px-3 py-1 transition hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-800 dark:hover:bg-zinc-900"
-                    >
-                      下一页
-                    </button>
-                  </div>
-                </div>
-              )}
+              {isTableViewport && batchActionBar}
+
+              <Pagination
+                total={total}
+                pageSize={pageSize}
+                offset={offset}
+                onPageChange={setOffset}
+                onPageSizeChange={handlePageSizeChange}
+                className={isTableViewport ? "shrink-0 pt-0.5" : "pt-2"}
+              />
+
+              {!isTableViewport && batchActionBar}
             </div>
           )}
         </div>

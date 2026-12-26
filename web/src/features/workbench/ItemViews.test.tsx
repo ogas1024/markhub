@@ -598,4 +598,98 @@ describe("WorkbenchPage view mode persistence (#59)", () => {
     });
     expect(onSelectItem).not.toHaveBeenCalled();
   });
+
+  it("renders sticky table headers inside an overflow-auto scroll container (#92)", () => {
+    render(
+      <ItemViews
+        items={SAMPLE_ITEMS}
+        viewMode="table"
+        selectedIds={new Set()}
+        onToggleSelectId={vi.fn()}
+        onSelectItem={vi.fn()}
+        onClickTag={vi.fn()}
+      />,
+    );
+
+    const table = screen.getByRole("table");
+    const scrollWrapper = table.parentElement;
+    expect(scrollWrapper?.className).toContain("overflow-auto");
+
+    const headers = screen.getAllByRole("columnheader");
+    for (const th of headers) {
+      expect(th.className).toContain("sticky");
+      expect(th.className).toContain("top-0");
+      expect(th.className).toContain("bg-zinc-50");
+      expect(th.className).toContain("dark:bg-zinc-900");
+    }
+  });
+
+  it("persists page size in localStorage, updates API limit, and resets offset to 0 (#91)", async () => {
+    const requestedUrls: string[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
+      return new Response(
+        JSON.stringify({
+          items: SAMPLE_ITEMS,
+          total: 120,
+          limit: 50,
+          offset: 0,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    const firstRender = renderHarness({ type: "all" });
+    expect(await screen.findByText("Tokio Async Runtime Docs")).toBeInTheDocument();
+
+    // Go to page 2 first
+    fireEvent.click(screen.getByRole("button", { name: "下一页" }));
+    await waitFor(() => {
+      expect(requestedUrls.some((u) => u.includes("offset=50"))).toBe(true);
+    });
+
+    // Switch page size to 20 -> persists, requests limit=20, resets offset=0
+    const select = await screen.findByRole("combobox", { name: "每页显示条数" });
+    fireEvent.change(select, { target: { value: "20" } });
+    expect(window.localStorage.getItem("mh_workbench_page_size")).toBe("20");
+    await waitFor(() => {
+      const last = requestedUrls[requestedUrls.length - 1];
+      expect(last).toContain("limit=20");
+      expect(last).toContain("offset=0");
+    });
+
+    // Simulated reload uses persisted page size 20
+    firstRender.unmount();
+    renderHarness({ type: "all" });
+    expect(await screen.findByRole("combobox", { name: "每页显示条数" })).toHaveValue("20");
+  });
+
+  it("renders floating sticky batch action bar in list mode and docked bar in table mode (#94)", async () => {
+    renderHarness({ type: "all" });
+    expect(await screen.findByText("Tokio Async Runtime Docs")).toBeInTheDocument();
+
+    expect(screen.queryByRole("region", { name: "批量操作栏" })).not.toBeInTheDocument();
+
+    // Check an item in list mode -> sticky bottom bar appears
+    const checkbox = screen.getByRole("checkbox", { name: "选择条目 Tokio Async Runtime Docs" });
+    fireEvent.click(checkbox);
+
+    const listBar = screen.getByRole("region", { name: "批量操作栏" });
+    expect(listBar).toHaveTextContent("已选 1 项");
+    expect(listBar.className).toContain("sticky");
+    expect(listBar.className).toContain("bottom-3");
+    expect(listBar.className).toContain("bg-white/95");
+
+    // Switch to table mode -> bar stays visible and docked cleanly without hiding rows
+    const switcher = screen.getByRole("group", { name: "切换展示视图" });
+    fireEvent.click(within(switcher).getByRole("button", { name: "表格" }));
+    const tableBar = await screen.findByRole("region", { name: "批量操作栏" });
+    expect(tableBar).toHaveTextContent("已选 1 项");
+    expect(tableBar.className).toContain("shrink-0");
+
+    // Cancel clears selection and hides the bar
+    fireEvent.click(within(tableBar).getByRole("button", { name: "取消选择" }));
+    expect(screen.queryByRole("region", { name: "批量操作栏" })).not.toBeInTheDocument();
+  });
 });

@@ -470,21 +470,29 @@ export function ItemViews({
 
   if (viewMode === "table") {
     return (
-      <div className="overflow-hidden rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-zinc-100 text-[11px] text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
-                {!isTrash && <th className="w-8 px-3 py-2.5" />}
-                <th className="px-3 py-2.5 font-medium">条目</th>
-                <th className="whitespace-nowrap px-3 py-2.5 font-medium">文件夹</th>
-                <th className="px-3 py-2.5 font-medium">标签</th>
-                <th className="whitespace-nowrap px-3 py-2.5 text-right font-medium">
+      <div className="flex min-h-0 flex-1 flex-col rounded-xl border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900">
+        <div className="min-h-0 flex-1 overflow-auto rounded-xl">
+          <table className="w-full border-separate border-spacing-0 text-left text-xs">
+            <thead className="sticky top-0 z-10 bg-zinc-50 dark:bg-zinc-900">
+              <tr className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                {!isTrash && (
+                  <th className="sticky top-0 z-10 w-8 border-b border-zinc-200 bg-zinc-50 px-3 py-2.5 dark:border-zinc-800 dark:bg-zinc-900" />
+                )}
+                <th className="sticky top-0 z-10 border-b border-zinc-200 bg-zinc-50 px-3 py-2.5 font-medium dark:border-zinc-800 dark:bg-zinc-900">
+                  条目
+                </th>
+                <th className="sticky top-0 z-10 whitespace-nowrap border-b border-zinc-200 bg-zinc-50 px-3 py-2.5 font-medium dark:border-zinc-800 dark:bg-zinc-900">
+                  文件夹
+                </th>
+                <th className="sticky top-0 z-10 border-b border-zinc-200 bg-zinc-50 px-3 py-2.5 font-medium dark:border-zinc-800 dark:bg-zinc-900">
+                  标签
+                </th>
+                <th className="sticky top-0 z-10 whitespace-nowrap border-b border-zinc-200 bg-zinc-50 px-3 py-2.5 text-right font-medium dark:border-zinc-800 dark:bg-zinc-900">
                   {isTrash ? "操作" : "时间"}
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
+            <tbody className="[&>tr>td]:border-b [&>tr>td]:border-zinc-100 [&>tr:last-child>td]:border-b-0 dark:[&>tr>td]:border-zinc-800/80">
               {items.map((item) => {
                 const active = item.id === selectedItemId;
                 const menuOpen = item.id === contextMenuItemId;
