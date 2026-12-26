@@ -192,7 +192,7 @@ function FolderNodeRow({
         onDragLeave={(e) => onFolderDragLeave(node, e)}
         onDrop={(e) => onFolderDrop(node, e)}
         onContextMenu={(e) => onContextMenu(node, e)}
-        className={`group relative flex items-center justify-between gap-1 rounded-lg py-1.5 pr-3 pl-1.5 text-xs transition ${
+        className={`group relative flex h-7 items-center justify-between gap-1 rounded-lg pr-3 pl-1.5 text-xs transition ${
           isBeingDragged ? "opacity-50" : ""
         } ${rowToneClass}`}
       >
@@ -210,7 +210,7 @@ function FolderNodeRow({
             className="pointer-events-none absolute -bottom-0.5 right-1 left-1 z-10 h-0.5 rounded-full bg-sky-500 dark:bg-sky-400"
           />
         )}
-        <div className="flex min-w-0 flex-1 items-center gap-1">
+        <div className="flex h-full min-w-0 flex-1 items-center gap-1">
           {hasChildren ? (
             <button
               type="button"
@@ -230,7 +230,7 @@ function FolderNodeRow({
           <button
             type="button"
             onClick={() => onSelect(node.id)}
-            className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+            className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left"
           >
             {hasChildren && !isCollapsed ? (
               <FolderOpen className="h-3.5 w-3.5 shrink-0 text-zinc-500 dark:text-zinc-400" />
@@ -248,7 +248,7 @@ function FolderNodeRow({
           </button>
         </div>
 
-        <div className="flex shrink-0 items-center">
+        <div data-row-trailing className="flex h-5 shrink-0 items-center">
           <button
             type="button"
             data-context-menu-trigger={`folder:${node.id}`}
@@ -260,7 +260,7 @@ function FolderNodeRow({
               e.stopPropagation();
               onOpenButtonMenu(node, e.currentTarget);
             }}
-            className={`-mr-1 items-center justify-center rounded p-0.5 text-zinc-400 transition hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-100 ${
+            className={`-mr-1 h-5 w-5 items-center justify-center rounded text-zinc-400 transition hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-100 ${
               isMenuOpen
                 ? "inline-flex bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100"
                 : "hidden group-hover:inline-flex group-focus-within:inline-flex"
@@ -269,8 +269,9 @@ function FolderNodeRow({
             <MoreHorizontal className="h-3.5 w-3.5" />
           </button>
           <span
-            className={`shrink-0 font-mono text-[11px] tabular-nums text-zinc-400 ${
-              isMenuOpen ? "hidden" : "group-hover:hidden group-focus-within:hidden"
+            data-row-count
+            className={`h-5 shrink-0 items-center font-mono text-[11px] leading-none tabular-nums text-zinc-400 ${
+              isMenuOpen ? "hidden" : "inline-flex group-hover:hidden group-focus-within:hidden"
             }`}
           >
             {node.subtree_item_count}
@@ -342,8 +343,9 @@ function SmartListNodeRow({
   return (
     <li>
       <div
+        data-smartlist-id={node.id}
         onContextMenu={(e) => onContextMenu(node, e)}
-        className={`group flex items-center justify-between gap-1 rounded-lg py-1.5 pr-3 pl-1.5 text-xs transition ${
+        className={`group flex h-7 items-center justify-between gap-1 rounded-lg pr-3 pl-1.5 text-xs transition ${
           isActive
             ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
             : isMenuOpen
@@ -351,7 +353,7 @@ function SmartListNodeRow({
               : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
         }`}
       >
-        <div className="flex min-w-0 flex-1 items-center gap-1">
+        <div className="flex h-full min-w-0 flex-1 items-center gap-1">
           {hasChildren ? (
             <button
               type="button"
@@ -371,7 +373,7 @@ function SmartListNodeRow({
             type="button"
             title={node.effective_text || node.name}
             onClick={() => onSelect(node.id)}
-            className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+            className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left"
           >
             <ModeIcon className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
             <span className="truncate">{node.name}</span>
@@ -383,7 +385,7 @@ function SmartListNodeRow({
           </button>
         </div>
 
-        <div className="flex shrink-0 items-center">
+        <div data-row-trailing className="flex h-5 shrink-0 items-center">
           <button
             type="button"
             data-context-menu-trigger={`smartlist:${node.id}`}
@@ -395,7 +397,7 @@ function SmartListNodeRow({
               e.stopPropagation();
               onOpenButtonMenu(node, e.currentTarget);
             }}
-            className={`-mr-1 items-center justify-center rounded p-0.5 text-zinc-400 transition hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-100 ${
+            className={`-mr-1 h-5 w-5 items-center justify-center rounded text-zinc-400 transition hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-700 dark:hover:text-zinc-100 ${
               isMenuOpen
                 ? "inline-flex bg-zinc-200 text-zinc-800 dark:bg-zinc-700 dark:text-zinc-100"
                 : "hidden group-hover:inline-flex group-focus-within:inline-flex"
@@ -404,8 +406,9 @@ function SmartListNodeRow({
             <MoreHorizontal className="h-3.5 w-3.5" />
           </button>
           <span
-            className={`shrink-0 font-mono text-[11px] tabular-nums text-zinc-400 ${
-              isMenuOpen ? "hidden" : "group-hover:hidden group-focus-within:hidden"
+            data-row-count
+            className={`h-5 shrink-0 items-center font-mono text-[11px] leading-none tabular-nums text-zinc-400 ${
+              isMenuOpen ? "hidden" : "inline-flex group-hover:hidden group-focus-within:hidden"
             }`}
           >
             {node.item_count}
@@ -879,7 +882,7 @@ export function Sidebar({
 
   return (
     <aside className="flex h-full w-64 shrink-0 flex-col border-r border-zinc-200 bg-zinc-50/70 dark:border-zinc-800 dark:bg-zinc-950">
-      <div className="flex h-13 items-center justify-between border-b border-zinc-200 px-3.5 dark:border-zinc-800">
+      <div className="flex h-13 shrink-0 items-center justify-between border-b border-zinc-200 px-3.5 dark:border-zinc-800">
         <button
           type="button"
           onClick={() => selectWorkbench({ type: "all" })}
@@ -901,8 +904,8 @@ export function Sidebar({
         </button>
       </div>
 
-      <nav className="flex-1 space-y-5 overflow-y-auto px-2.5 py-3">
-        {dndError && (
+      {dndError && (
+        <div className="shrink-0 px-2.5 pt-2.5">
           <div
             role="alert"
             className="flex items-start justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-[11px] text-red-700 dark:border-red-900/80 dark:bg-red-950/50 dark:text-red-300"
@@ -919,9 +922,18 @@ export function Sidebar({
               </button>
             )}
           </div>
-        )}
+        </div>
+      )}
 
-        <div className="space-y-0.5">
+      <nav
+        aria-label="侧边栏导航"
+        data-sidebar-nav
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto sidebar-pin:overflow-hidden"
+      >
+        <div
+          data-sidebar-section="primary"
+          className="shrink-0 space-y-0.5 border-b border-zinc-200/80 px-2.5 py-2.5 sidebar-pin:py-2 dark:border-zinc-800/80"
+        >
           <button
             type="button"
             onClick={() => selectWorkbench({ type: "all" })}
@@ -992,199 +1004,222 @@ export function Sidebar({
           </button>
         </div>
 
-        <div>
-          <div
-            data-folder-root-dropzone="header"
-            data-drop-active={
-              dropTarget?.kind === "folder-root" && dropTarget.zone === "header"
-                ? "true"
-                : undefined
-            }
-            onDragOver={(e) => handleRootDropZoneDragOver("header", e)}
-            onDragLeave={(e) => handleRootDropZoneDragLeave("header", e)}
-            onDrop={handleRootDropZoneDrop}
-            className={`mb-1 flex items-center justify-between rounded-md px-2.5 py-0.5 transition ${
-              dropTarget?.kind === "folder-root" && dropTarget.zone === "header"
-                ? "bg-sky-50 text-sky-900 ring-1 ring-sky-500/70 dark:bg-sky-950/50 dark:text-sky-100 dark:ring-sky-400/70"
-                : ""
-            }`}
-          >
-            <span className="flex items-center gap-1.5 text-[11px] font-medium text-zinc-400 dark:text-zinc-500">
-              <span>文件夹</span>
-              {dropTarget?.kind === "folder-root" && dropTarget.zone === "header" && (
-                <span className="rounded bg-sky-100 px-1 py-0 text-[10px] font-medium text-sky-700 dark:bg-sky-900/70 dark:text-sky-200">
-                  移至顶层
-                </span>
-              )}
-            </span>
-            <button
-              type="button"
-              onClick={() => onCreateFolder(undefined)}
-              title="新建根文件夹"
-              aria-label="新建根文件夹"
-              className="rounded p-0.5 text-zinc-400 transition hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-            >
-              <Plus className="h-3 w-3" />
-            </button>
-          </div>
-          {folderTree.length === 0 ? (
-            <p className="px-2.5 py-1.5 text-[11px] text-zinc-400">暂无文件夹</p>
-          ) : (
-            <ul className="space-y-0.5">
-              {folderTree.map((node) => (
-                <FolderNodeRow
-                  key={node.id}
-                  node={node}
-                  activeFolderId={activeFolderId}
-                  menuFolderId={sidebarMenu?.kind === "folder" ? sidebarMenu.folder.id : undefined}
-                  collapsed={collapsedFolders}
-                  toggleCollapse={toggleCollapse}
-                  onSelect={(id) => selectWorkbench({ type: "folder", folderId: id })}
-                  onContextMenu={handleFolderContextMenu}
-                  onOpenButtonMenu={handleFolderButtonMenu}
-                  activeDrag={activeDrag}
-                  dropTarget={dropTarget}
-                  onFolderDragStart={handleFolderDragStart}
-                  onFolderDragEnd={handleFolderDragEnd}
-                  onFolderDragOver={handleFolderDragOver}
-                  onFolderDragLeave={handleFolderDragLeave}
-                  onFolderDrop={handleFolderDrop}
-                />
-              ))}
-            </ul>
-          )}
-          {isDraggingNestedFolder && (
+        <div
+          data-sidebar-section="middle"
+          className="grow shrink-0 space-y-3 px-2.5 py-3 sidebar-pin:min-h-0 sidebar-pin:flex-1 sidebar-pin:overflow-y-auto"
+        >
+          <div data-sidebar-group="folders">
             <div
-              data-folder-root-dropzone="footer"
+              data-folder-root-dropzone="header"
               data-drop-active={
-                dropTarget?.kind === "folder-root" && dropTarget.zone === "footer"
+                dropTarget?.kind === "folder-root" && dropTarget.zone === "header"
                   ? "true"
                   : undefined
               }
-              onDragOver={(e) => handleRootDropZoneDragOver("footer", e)}
-              onDragLeave={(e) => handleRootDropZoneDragLeave("footer", e)}
+              onDragOver={(e) => handleRootDropZoneDragOver("header", e)}
+              onDragLeave={(e) => handleRootDropZoneDragLeave("header", e)}
               onDrop={handleRootDropZoneDrop}
-              className={`mt-1.5 rounded-lg border border-dashed px-2.5 py-1.5 text-center text-[11px] transition ${
-                dropTarget?.kind === "folder-root" && dropTarget.zone === "footer"
-                  ? "border-sky-500 bg-sky-50 font-medium text-sky-800 dark:border-sky-400 dark:bg-sky-950/50 dark:text-sky-200"
-                  : "border-zinc-300 text-zinc-500 dark:border-zinc-700 dark:text-zinc-400"
+              className={`mb-1 flex min-h-5 items-center justify-between rounded-md px-2.5 py-0.5 transition ${
+                dropTarget?.kind === "folder-root" && dropTarget.zone === "header"
+                  ? "bg-sky-50 text-sky-900 ring-1 ring-sky-500/70 dark:bg-sky-950/50 dark:text-sky-100 dark:ring-sky-400/70"
+                  : ""
               }`}
             >
-              拖至此处移至顶层
+              <span
+                data-section-header="folders"
+                className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-zinc-600 dark:text-zinc-300"
+              >
+                <span>文件夹</span>
+                {dropTarget?.kind === "folder-root" && dropTarget.zone === "header" && (
+                  <span className="rounded bg-sky-100 px-1 py-0 text-[10px] font-medium text-sky-700 dark:bg-sky-900/70 dark:text-sky-200">
+                    移至顶层
+                  </span>
+                )}
+              </span>
+              <button
+                type="button"
+                onClick={() => onCreateFolder(undefined)}
+                title="新建根文件夹"
+                aria-label="新建根文件夹"
+                className="rounded p-0.5 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
             </div>
-          )}
-        </div>
-
-        <div>
-          <div className="mb-1 flex items-center justify-between px-2.5">
-            <span className="text-[11px] font-medium text-zinc-400 dark:text-zinc-500">视图 (SmartList)</span>
-            <button
-              type="button"
-              onClick={() => onCreateSmartList(undefined)}
-              title="新建 SmartList 纯查询视图"
-              aria-label="新建 SmartList 视图"
-              className="rounded p-0.5 text-zinc-400 transition hover:bg-zinc-200 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-            >
-              <Plus className="h-3 w-3" />
-            </button>
+            {folderTree.length === 0 ? (
+              <p className="px-2.5 py-1.5 text-[11px] text-zinc-400 dark:text-zinc-500">暂无文件夹</p>
+            ) : (
+              <ul className="space-y-0.5">
+                {folderTree.map((node) => (
+                  <FolderNodeRow
+                    key={node.id}
+                    node={node}
+                    activeFolderId={activeFolderId}
+                    menuFolderId={sidebarMenu?.kind === "folder" ? sidebarMenu.folder.id : undefined}
+                    collapsed={collapsedFolders}
+                    toggleCollapse={toggleCollapse}
+                    onSelect={(id) => selectWorkbench({ type: "folder", folderId: id })}
+                    onContextMenu={handleFolderContextMenu}
+                    onOpenButtonMenu={handleFolderButtonMenu}
+                    activeDrag={activeDrag}
+                    dropTarget={dropTarget}
+                    onFolderDragStart={handleFolderDragStart}
+                    onFolderDragEnd={handleFolderDragEnd}
+                    onFolderDragOver={handleFolderDragOver}
+                    onFolderDragLeave={handleFolderDragLeave}
+                    onFolderDrop={handleFolderDrop}
+                  />
+                ))}
+              </ul>
+            )}
+            {isDraggingNestedFolder && (
+              <div
+                data-folder-root-dropzone="footer"
+                data-drop-active={
+                  dropTarget?.kind === "folder-root" && dropTarget.zone === "footer"
+                    ? "true"
+                    : undefined
+                }
+                onDragOver={(e) => handleRootDropZoneDragOver("footer", e)}
+                onDragLeave={(e) => handleRootDropZoneDragLeave("footer", e)}
+                onDrop={handleRootDropZoneDrop}
+                className={`mt-1.5 rounded-lg border border-dashed px-2.5 py-1.5 text-center text-[11px] transition ${
+                  dropTarget?.kind === "folder-root" && dropTarget.zone === "footer"
+                    ? "border-sky-500 bg-sky-50 font-medium text-sky-800 dark:border-sky-400 dark:bg-sky-950/50 dark:text-sky-200"
+                    : "border-zinc-300 text-zinc-500 dark:border-zinc-700 dark:text-zinc-400"
+                }`}
+              >
+                拖至此处移至顶层
+              </div>
+            )}
           </div>
-          {smartListTree.length === 0 ? (
-            <p className="px-2.5 py-1.5 text-[11px] text-zinc-400">暂无纯查询视图</p>
-          ) : (
-            <ul className="space-y-0.5">
-              {smartListTree.map((node) => (
-                <SmartListNodeRow
-                  key={node.id}
-                  node={node}
-                  activeSmartListId={activeSmartListId}
-                  menuSmartListId={
-                    sidebarMenu?.kind === "smartlist" ? sidebarMenu.smartList.id : undefined
-                  }
-                  collapsed={collapsedSmartLists}
-                  toggleCollapse={toggleSmartListCollapse}
-                  onSelect={(id) => selectWorkbench({ type: "smartlist", smartListId: id })}
-                  onContextMenu={handleSmartListContextMenu}
-                  onOpenButtonMenu={handleSmartListButtonMenu}
-                />
-              ))}
-            </ul>
-          )}
-        </div>
 
-        <div>
-          <div className="mb-1 flex items-center justify-between gap-1 pr-2.5 pl-2.5">
-            <button
-              type="button"
-              onClick={() => setTagsExpanded((v) => !v)}
-              className="flex items-center gap-1 text-[11px] font-medium text-zinc-400 hover:text-zinc-600 dark:text-zinc-500 dark:hover:text-zinc-300"
-            >
-              {tagsExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-              <span>正式标签</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => selectWorkbench({ type: "tags", initialTab: "all" })}
-              className={`rounded px-1.5 py-0.5 text-[11px] transition ${
-                isWorkbench && scope.type === "tags"
-                  ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
-                  : "text-zinc-400 hover:bg-zinc-200/70 hover:text-zinc-800 dark:text-zinc-500 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
-              }`}
-            >
-              标签管理
-            </button>
+          <div
+            data-sidebar-group="smartlists"
+            className="border-t border-zinc-200/70 pt-3 dark:border-zinc-800/70"
+          >
+            <div className="mb-1 flex min-h-5 items-center justify-between px-2.5 py-0.5">
+              <span
+                data-section-header="smartlists"
+                className="text-[11px] font-semibold tracking-wide text-zinc-600 dark:text-zinc-300"
+              >
+                视图 (SmartList)
+              </span>
+              <button
+                type="button"
+                onClick={() => onCreateSmartList(undefined)}
+                title="新建 SmartList 纯查询视图"
+                aria-label="新建 SmartList 视图"
+                className="rounded p-0.5 text-zinc-500 transition hover:bg-zinc-200 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+              >
+                <Plus className="h-3 w-3" />
+              </button>
+            </div>
+            {smartListTree.length === 0 ? (
+              <p className="px-2.5 py-1.5 text-[11px] text-zinc-400 dark:text-zinc-500">暂无纯查询视图</p>
+            ) : (
+              <ul className="space-y-0.5">
+                {smartListTree.map((node) => (
+                  <SmartListNodeRow
+                    key={node.id}
+                    node={node}
+                    activeSmartListId={activeSmartListId}
+                    menuSmartListId={
+                      sidebarMenu?.kind === "smartlist" ? sidebarMenu.smartList.id : undefined
+                    }
+                    collapsed={collapsedSmartLists}
+                    toggleCollapse={toggleSmartListCollapse}
+                    onSelect={(id) => selectWorkbench({ type: "smartlist", smartListId: id })}
+                    onContextMenu={handleSmartListContextMenu}
+                    onOpenButtonMenu={handleSmartListButtonMenu}
+                  />
+                ))}
+              </ul>
+            )}
           </div>
-          {tagsExpanded && (
-            <>
-              {formalTags.length === 0 ? (
-                <p className="px-2.5 py-1.5 text-[11px] text-zinc-400">暂无正式标签</p>
-              ) : (
-                <ul className="space-y-0.5">
-                  {formalTags.map((tag) => {
-                    const isActive = activeTagId === tag.id;
-                    return (
-                      <li key={tag.id}>
-                        <button
-                          type="button"
-                          title={
-                            tag.aliases && tag.aliases.length > 0
-                              ? `${tag.name} · 别名: ${tag.aliases.join(", ")}`
-                              : tag.name
-                          }
-                          onClick={() => selectWorkbench({ type: "tag", tagId: tag.id })}
-                          className={`flex w-full items-center justify-between gap-2 rounded-lg py-1 pr-3 pl-2.5 text-xs transition ${
-                            isActive
-                              ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
-                              : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-900"
-                          }`}
-                        >
-                          <span className="truncate font-mono text-[11px]">#{tag.name}</span>
-                          <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400">
-                            {tag.total_item_count ?? tag.item_count ?? 0}
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-              {allFormalTags.length > 24 && (
-                <button
-                  type="button"
-                  onClick={() => selectWorkbench({ type: "tags", initialTab: "formal" })}
-                  className="mt-1 flex w-full items-center justify-between rounded-lg py-1 pr-3 pl-2.5 text-[11px] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
-                >
-                  <span>查看全部 {allFormalTags.length} 个正式标签…</span>
-                </button>
-              )}
-            </>
-          )}
+
+          <div
+            data-sidebar-group="tags"
+            className="border-t border-zinc-200/70 pt-3 dark:border-zinc-800/70"
+          >
+            <div className="mb-1 flex min-h-5 items-center justify-between gap-1 px-2.5 py-0.5">
+              <button
+                type="button"
+                data-section-header="tags"
+                onClick={() => setTagsExpanded((v) => !v)}
+                className="flex items-center gap-1 text-[11px] font-semibold tracking-wide text-zinc-600 transition hover:text-zinc-900 dark:text-zinc-300 dark:hover:text-zinc-100"
+              >
+                {tagsExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                <span>正式标签</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => selectWorkbench({ type: "tags", initialTab: "all" })}
+                className={`rounded px-1.5 py-0.5 text-[11px] transition ${
+                  isWorkbench && scope.type === "tags"
+                    ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
+                    : "text-zinc-500 hover:bg-zinc-200/70 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
+                }`}
+              >
+                标签管理
+              </button>
+            </div>
+            {tagsExpanded && (
+              <>
+                {formalTags.length === 0 ? (
+                  <p className="px-2.5 py-1.5 text-[11px] text-zinc-400 dark:text-zinc-500">暂无正式标签</p>
+                ) : (
+                  <ul className="space-y-0.5">
+                    {formalTags.map((tag) => {
+                      const isActive = activeTagId === tag.id;
+                      return (
+                        <li key={tag.id}>
+                          <button
+                            type="button"
+                            title={
+                              tag.aliases && tag.aliases.length > 0
+                                ? `${tag.name} · 别名: ${tag.aliases.join(", ")}`
+                                : tag.name
+                            }
+                            onClick={() => selectWorkbench({ type: "tag", tagId: tag.id })}
+                            className={`flex w-full items-center justify-between gap-2 rounded-lg py-1 pr-3 pl-2.5 text-xs transition ${
+                              isActive
+                                ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
+                                : "text-zinc-600 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-900"
+                            }`}
+                          >
+                            <span className="truncate font-mono text-[11px]">#{tag.name}</span>
+                            <span className="shrink-0 font-mono text-[11px] tabular-nums text-zinc-400">
+                              {tag.total_item_count ?? tag.item_count ?? 0}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+                {allFormalTags.length > 24 && (
+                  <button
+                    type="button"
+                    onClick={() => selectWorkbench({ type: "tags", initialTab: "formal" })}
+                    className="mt-1 flex w-full items-center justify-between rounded-lg py-1 pr-3 pl-2.5 text-[11px] text-zinc-500 transition hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-900 dark:hover:text-zinc-100"
+                  >
+                    <span>查看全部 {allFormalTags.length} 个正式标签…</span>
+                  </button>
+                )}
+              </>
+            )}
+          </div>
         </div>
 
-        <div className="space-y-0.5 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+        <div
+          data-sidebar-section="system"
+          className="shrink-0 space-y-0.5 border-t border-zinc-200 px-2.5 py-2.5 sidebar-pin:py-2 dark:border-zinc-800"
+        >
           <button
             type="button"
             onClick={() => onNavigate("/start")}
-            className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
+            className={`flex w-full items-center justify-between rounded-lg py-1.5 sidebar-pin:py-1 pr-3 pl-2.5 text-xs transition ${
               activePage === "start"
                 ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
                 : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
@@ -1207,7 +1242,7 @@ export function Sidebar({
                   ? "当前待审变更计划已过期，点击查看或一键放弃"
                   : undefined
             }
-            className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
+            className={`flex w-full items-center justify-between rounded-lg py-1.5 sidebar-pin:py-1 pr-3 pl-2.5 text-xs transition ${
               activePage === "plans" || activePage === "plan_detail"
                 ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
                 : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
@@ -1235,7 +1270,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={() => onNavigate("/snapshots")}
-            className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
+            className={`flex w-full items-center justify-between rounded-lg py-1.5 sidebar-pin:py-1 pr-3 pl-2.5 text-xs transition ${
               activePage === "snapshots"
                 ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
                 : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
@@ -1255,7 +1290,7 @@ export function Sidebar({
             onDragOver={handleTrashDragOver}
             onDragLeave={handleTrashDragLeave}
             onDrop={handleTrashDrop}
-            className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
+            className={`flex w-full items-center justify-between rounded-lg py-1.5 sidebar-pin:py-1 pr-3 pl-2.5 text-xs transition ${
               dropTarget?.kind === "trash"
                 ? "bg-red-50 font-medium text-red-900 ring-1 ring-red-400/80 dark:bg-red-950/50 dark:text-red-200 dark:ring-red-500/70"
                 : isWorkbench && scope.type === "trash"
@@ -1277,7 +1312,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={() => onNavigate("/imports")}
-            className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
+            className={`flex w-full items-center justify-between rounded-lg py-1.5 sidebar-pin:py-1 pr-3 pl-2.5 text-xs transition ${
               activePage === "imports"
                 ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
                 : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
@@ -1292,7 +1327,7 @@ export function Sidebar({
           <button
             type="button"
             onClick={() => onNavigate("/settings")}
-            className={`flex w-full items-center justify-between rounded-lg py-1.5 pr-3 pl-2.5 text-xs transition ${
+            className={`flex w-full items-center justify-between rounded-lg py-1.5 sidebar-pin:py-1 pr-3 pl-2.5 text-xs transition ${
               activePage === "settings"
                 ? "bg-zinc-200/80 font-medium text-zinc-950 dark:bg-zinc-800 dark:text-zinc-50"
                 : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-900"
@@ -1306,7 +1341,7 @@ export function Sidebar({
         </div>
       </nav>
 
-      <div className="flex items-center justify-between border-t border-zinc-200 px-3 py-2.5 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
+      <div className="flex shrink-0 items-center justify-between border-t border-zinc-200 px-3 py-2.5 text-xs text-zinc-500 dark:border-zinc-800 dark:text-zinc-400">
         <span className="truncate font-mono text-[11px]">{me.actor}</span>
         <div className="flex items-center gap-1">
           <button
