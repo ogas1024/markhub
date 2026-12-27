@@ -598,6 +598,7 @@ function AuthenticatedShell({
                   onSelectItem={setSelectedItem}
                   folders={folders}
                   folderTree={folderTree}
+                  inboxCount={foldersQuery.data?.inbox_count ?? 0}
                   smartLists={smartLists}
                   tags={tags}
                   draftStats={tagsQuery.data?.stats}

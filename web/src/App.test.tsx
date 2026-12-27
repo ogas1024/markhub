@@ -2973,11 +2973,11 @@ describe("MarkHub Web UI (S5b)", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("已加入缩略图刷新队列");
 
     fireEvent.contextMenu(listItemHeading, { clientX: 140, clientY: 160 });
-    fireEvent.mouseEnter(screen.getByRole("menuitem", { name: "移动到文件夹…" }));
-    const moveSubmenu = await screen.findByRole("menu", { name: "移动到文件夹…" });
-    expect(within(moveSubmenu).getByRole("menuitem", { name: "收件箱 (Inbox)" })).toBeInTheDocument();
-    expect(within(moveSubmenu).getByRole("menuitem", { name: "技术 / 家庭网络" })).toBeInTheDocument();
-    fireEvent.click(within(moveSubmenu).getByRole("menuitem", { name: "收件箱 (Inbox)" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "移动到文件夹…" }));
+    const moveDialog = await screen.findByRole("dialog", { name: "移动到文件夹" });
+    expect(within(moveDialog).getByRole("option", { name: /收件箱 \(Inbox\)/ })).toBeInTheDocument();
+    expect(within(moveDialog).getByRole("option", { name: /家庭网络/ })).toBeInTheDocument();
+    fireEvent.click(within(moveDialog).getByRole("option", { name: /收件箱 \(Inbox\)/ }));
     await waitFor(() => {
       expect(
         calls.some(
@@ -3027,11 +3027,11 @@ describe("MarkHub Web UI (S5b)", () => {
       within(batchMenu).getByRole("menuitem", { name: "将已选 2 项移入回收站" }),
     ).toBeInTheDocument();
 
-    fireEvent.mouseEnter(
+    fireEvent.click(
       within(batchMenu).getByRole("menuitem", { name: "移动已选 2 项到文件夹…" }),
     );
-    const batchMoveSubmenu = await screen.findByRole("menu", { name: "移动已选 2 项到文件夹…" });
-    fireEvent.click(within(batchMoveSubmenu).getByRole("menuitem", { name: "技术 / 家庭网络" }));
+    const batchMoveDialog = await screen.findByRole("dialog", { name: "移动已选 2 项到文件夹" });
+    fireEvent.click(within(batchMoveDialog).getByRole("option", { name: /家庭网络/ }));
     await waitFor(() => {
       expect(
         calls.some(
@@ -3039,6 +3039,25 @@ describe("MarkHub Web UI (S5b)", () => {
             c.method === "POST" &&
             c.url === "/api/v1/items/batch" &&
             (c.body as { folder_id?: string; item_ids?: string[] })?.folder_id === "fld_01JNET" &&
+            (c.body as { item_ids?: string[] })?.item_ids?.length === 2,
+        ),
+      ).toBe(true);
+    });
+
+    // Re-select both items and test batch move from floating batch action bar
+    fireEvent.click(screen.getByLabelText("选择条目 家庭软路由 OpenWrt 实操教程"));
+    fireEvent.click(screen.getByLabelText("选择条目 example/openwrt-tool"));
+    const batchBar = screen.getByRole("region", { name: "批量操作栏" });
+    fireEvent.click(within(batchBar).getByRole("button", { name: "移动到文件夹…" }));
+    const barMoveDialog = await screen.findByRole("dialog", { name: "移动已选 2 项到文件夹" });
+    fireEvent.click(within(barMoveDialog).getByRole("option", { name: /收件箱 \(Inbox\)/ }));
+    await waitFor(() => {
+      expect(
+        calls.some(
+          (c) =>
+            c.method === "POST" &&
+            c.url === "/api/v1/items/batch" &&
+            (c.body as { folder_id?: string | null; item_ids?: string[] })?.folder_id === null &&
             (c.body as { item_ids?: string[] })?.item_ids?.length === 2,
         ),
       ).toBe(true);
