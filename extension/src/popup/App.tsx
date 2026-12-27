@@ -210,6 +210,7 @@ export function PopupApp({ ext = getWebExt(), initialTabMeta, sendMessageOverrid
           />
         ) : activeTab === "bilibili" ? (
           <BilibiliSyncPanel
+            ext={ext}
             settings={bootstrap.settings}
             folders={bootstrap.folders}
             initialState={bootstrap.biliSyncState ?? IDLE_BILIBILI_SYNC_STATE}
@@ -230,6 +231,7 @@ export function PopupApp({ ext = getWebExt(), initialTabMeta, sendMessageOverrid
           />
         ) : (
           <SettingsPanel
+            ext={ext}
             initialSettings={bootstrap.settings ?? DEFAULT_SETTINGS}
             cacheMeta={{
               syncedAt: bootstrap.cacheMeta.syncedAt,

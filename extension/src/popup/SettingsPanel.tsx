@@ -1,10 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { CheckCircle2, Database, RefreshCw, ShieldAlert } from "lucide-react";
+import { CheckCircle2, Database, ExternalLink, RefreshCw, ShieldAlert } from "lucide-react";
 import {
-  ensureOriginPermission,
+  getWebExt,
   hasOriginPermissions,
+  openExtensionOptionsPage,
   originMatchPattern,
   requestOriginPermissions,
+  type WebExtAPI,
 } from "../shared/browser";
 import { formatSyncTimestamp } from "../shared/format";
 import type {
@@ -16,6 +18,8 @@ import type {
 import type { ExtensionSettings, PlatformIndicatorMode } from "../shared/types";
 
 export interface SettingsPanelProps {
+  ext?: WebExtAPI;
+  isOptionsPage?: boolean;
   initialSettings: ExtensionSettings;
   cacheMeta: {
     syncedAt: string | null;
@@ -28,6 +32,8 @@ export interface SettingsPanelProps {
 }
 
 export function SettingsPanel({
+  ext = getWebExt(),
+  isOptionsPage = false,
   initialSettings,
   cacheMeta,
   sendMessage,
@@ -52,16 +58,17 @@ export function SettingsPanel({
   const [feedback, setFeedback] = useState("");
   const [warning, setWarning] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
+  const [permissionFailed, setPermissionFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
-    void hasOriginPermissions(["https://*/*", "http://*/*"]).then((granted) => {
+    void hasOriginPermissions(["https://*/*", "http://*/*"], ext).then((granted) => {
       if (active) setHasAutoCaptureHostPerm(granted);
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [ext]);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -69,6 +76,7 @@ export function SettingsPanel({
     setFeedback("");
     setWarning("");
     setErrorMsg("");
+    setPermissionFailed(false);
 
     try {
       const trimmedUrl = serverUrl.trim();
@@ -80,9 +88,14 @@ export function SettingsPanel({
           setErrorMsg("请输入有效的 http:// 或 https:// 服务器地址");
           return;
         }
-        const granted = await ensureOriginPermission(originPattern);
+        const granted = await requestOriginPermissions([originPattern], ext);
         if (!granted) {
-          setErrorMsg(`需要授予访问 ${originPattern} 的权限以连接 MarkHub`);
+          setPermissionFailed(true);
+          setErrorMsg(
+            isOptionsPage
+              ? `未授予访问 ${originPattern} 的主机权限，请允许权限弹窗或在浏览器扩展管理页开启站点权限后重试`
+              : `未授予访问 ${originPattern} 的主机权限。Firefox / Zen 弹窗内授权可能被拦截，可点击右侧按钮在独立设置页中重新授权。`,
+          );
           return;
         }
       }
@@ -138,10 +151,20 @@ export function SettingsPanel({
     setSyncing(true);
     setErrorMsg("");
     setFeedback("");
+    setPermissionFailed(false);
     try {
       const originPattern = originMatchPattern(serverUrl || initialSettings.serverUrl);
       if (originPattern) {
-        await ensureOriginPermission(originPattern);
+        const granted = await requestOriginPermissions([originPattern], ext);
+        if (!granted) {
+          setPermissionFailed(true);
+          setErrorMsg(
+            isOptionsPage
+              ? `未授予访问 ${originPattern} 的主机权限，请允许权限弹窗后重试`
+              : `未授予访问 ${originPattern} 的主机权限。可点击右侧按钮在独立设置页中重新授权。`,
+          );
+          return;
+        }
       }
       const res = (await sendMessage({ type: "SYNC_CACHE" })) as SyncCacheResponse | undefined;
       if (!res?.ok) {
@@ -161,7 +184,17 @@ export function SettingsPanel({
     <form className="mh-stack" onSubmit={handleSave}>
       {errorMsg && (
         <div role="alert" className="mh-banner is-error">
-          {errorMsg}
+          <div style={{ flex: 1, minWidth: 0 }}>{errorMsg}</div>
+          {permissionFailed && !isOptionsPage && (
+            <button
+              type="button"
+              className="mh-btn mh-btn-sm"
+              onClick={() => void openExtensionOptionsPage(ext)}
+            >
+              <ExternalLink size={11} />
+              打开独立设置页
+            </button>
+          )}
         </div>
       )}
       {warning && (
@@ -274,8 +307,16 @@ export function SettingsPanel({
                 type="button"
                 className="mh-btn mh-btn-sm"
                 onClick={() =>
-                  void requestOriginPermissions(["https://*/*", "http://*/*"]).then((granted) => {
+                  void requestOriginPermissions(["https://*/*", "http://*/*"], ext).then((granted) => {
                     setHasAutoCaptureHostPerm(granted);
+                    if (!granted) {
+                      setPermissionFailed(true);
+                      setErrorMsg(
+                        isOptionsPage
+                          ? "未授予自动截屏所需的页面访问权限，请在权限弹窗中允许后重试"
+                          : "未授予自动截屏所需的页面访问权限，可点击上方按钮在独立设置页中授权。",
+                      );
+                    }
                   })
                 }
               >

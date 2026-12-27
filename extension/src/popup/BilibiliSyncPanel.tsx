@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
-import { CheckCircle2, Download, ShieldCheck, Square, Tv } from "lucide-react";
-import { ensureOriginPermission, originMatchPattern } from "../shared/browser";
+import { CheckCircle2, Download, ExternalLink, ShieldCheck, Square, Tv } from "lucide-react";
+import {
+  getWebExt,
+  openExtensionOptionsPage,
+  originMatchPattern,
+  requestOriginPermissions,
+  type WebExtAPI,
+} from "../shared/browser";
 import type { BilibiliSyncActionResponse, ExtMessage } from "../shared/messages";
 import type {
   BilibiliSyncOptions,
@@ -10,6 +16,8 @@ import type {
 } from "../shared/types";
 
 export interface BilibiliSyncPanelProps {
+  ext?: WebExtAPI;
+  isOptionsPage?: boolean;
   settings: ExtensionSettings;
   folders: CachedFolder[];
   initialState: BilibiliSyncState;
@@ -20,6 +28,8 @@ export interface BilibiliSyncPanelProps {
 }
 
 export function BilibiliSyncPanel({
+  ext = getWebExt(),
+  isOptionsPage = false,
   settings,
   folders,
   initialState,
@@ -31,6 +41,7 @@ export function BilibiliSyncPanel({
   const [options, setOptions] = useState<BilibiliSyncOptions>(initialOptions);
   const [syncState, setSyncState] = useState<BilibiliSyncState>(initialState);
   const [errorMsg, setErrorMsg] = useState("");
+  const [permissionFailed, setPermissionFailed] = useState(false);
 
   const isConfigured = Boolean(settings.serverUrl.trim() && settings.apiToken.trim());
   const isActive =
@@ -55,20 +66,28 @@ export function BilibiliSyncPanel({
 
   const handleStart = async () => {
     setErrorMsg("");
+    setPermissionFailed(false);
     if (!options.includeCreatedFolders && !options.includeCollectedFolders && !options.includeFollowings) {
       setErrorMsg("请至少勾选一项要采集的 B 站内容");
       return;
     }
 
-    // Request Firefox/Zen MV3 host permissions from this explicit user gesture.
-    const biliGranted = await ensureOriginPermission("https://api.bilibili.com/*");
-    if (!biliGranted) {
-      setErrorMsg("需要授予访问 api.bilibili.com 的权限才能在浏览器本地采集收藏");
-      return;
-    }
+    // Request all required Firefox/Zen MV3 host permissions in a single batched call
+    // synchronously from this explicit user gesture (no preceding await).
+    const requiredOrigins = ["https://api.bilibili.com/*"];
     const serverOrigin = originMatchPattern(settings.serverUrl);
     if (serverOrigin) {
-      await ensureOriginPermission(serverOrigin);
+      requiredOrigins.push(serverOrigin);
+    }
+    const granted = await requestOriginPermissions(requiredOrigins, ext);
+    if (!granted) {
+      setPermissionFailed(true);
+      setErrorMsg(
+        isOptionsPage
+          ? `未授予访问 ${requiredOrigins.join("、")} 的主机权限，请允许权限弹窗后重试`
+          : `未授予访问 ${requiredOrigins.join("、")} 的主机权限。Firefox / Zen 弹窗内授权可能被拦截，可点击右侧按钮在独立设置页中重新授权。`,
+      );
+      return;
     }
 
     const res = (await sendMessage({
@@ -132,7 +151,17 @@ export function BilibiliSyncPanel({
 
       {errorMsg && (
         <div role="alert" className="mh-banner is-error">
-          {errorMsg}
+          <div style={{ flex: 1, minWidth: 0 }}>{errorMsg}</div>
+          {permissionFailed && !isOptionsPage && (
+            <button
+              type="button"
+              className="mh-btn mh-btn-sm"
+              onClick={() => void openExtensionOptionsPage(ext)}
+            >
+              <ExternalLink size={11} />
+              打开独立设置页
+            </button>
+          )}
         </div>
       )}
 

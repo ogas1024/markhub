@@ -57,6 +57,7 @@ export interface WebExtAPI {
   runtime?: {
     sendMessage(message: unknown): Promise<unknown>;
     openOptionsPage?: () => Promise<void>;
+    getURL?: (path: string) => string;
     onMessage?: {
       addListener(
         cb: (
@@ -146,33 +147,47 @@ export async function requestOriginPermissions(
   origins: string[],
   ext: WebExtAPI = getWebExt(),
 ): Promise<boolean> {
-  if (!ext.permissions?.request) {
+  const unique = Array.from(new Set(origins.map((o) => o.trim()).filter(Boolean)));
+  if (unique.length === 0 || !ext.permissions?.request) {
     return true;
   }
   try {
-    return await ext.permissions.request({ origins });
+    // Must be called synchronously inside a user-gesture handler (no preceding await such as
+    // permissions.contains) so Firefox / Zen MV3 preserves the user-input context.
+    return Boolean(await ext.permissions.request({ origins: unique }));
   } catch {
     return false;
   }
 }
 
 /**
- * Ensures Firefox/Zen MV3 host permission for a target origin (must be called from a user gesture
- * such as clicking "Save Settings" or "One-Click Sync"). Returns true when granted or unsupported.
+ * Requests Firefox/Zen MV3 host permission for a single origin directly inside a user gesture.
+ * Does not call `permissions.contains()` first (which breaks Firefox/Zen user-gesture propagation)
+ * and never swallows denial/throw as `true`.
  */
-export async function ensureOriginPermission(
+export function ensureOriginPermission(
   originPattern: string,
   ext: WebExtAPI = getWebExt(),
 ): Promise<boolean> {
-  if (!ext.permissions?.contains || !ext.permissions?.request) {
-    return true;
+  return requestOriginPermissions([originPattern], ext);
+}
+
+export async function openExtensionOptionsPage(ext: WebExtAPI = getWebExt()): Promise<boolean> {
+  if (ext.runtime?.openOptionsPage) {
+    try {
+      await ext.runtime.openOptionsPage();
+      return true;
+    } catch {
+      // fall through to tabs.create
+    }
   }
-  try {
-    const already = await ext.permissions.contains({ origins: [originPattern] });
-    if (already) return true;
-    return await ext.permissions.request({ origins: [originPattern] });
-  } catch {
-    // Some environments or manifests disallow dynamic request; let the subsequent fetch report any real issue.
-    return true;
+  if (ext.runtime?.getURL && ext.tabs?.create) {
+    try {
+      await ext.tabs.create({ url: ext.runtime.getURL("options.html") });
+      return true;
+    } catch {
+      return false;
+    }
   }
+  return false;
 }

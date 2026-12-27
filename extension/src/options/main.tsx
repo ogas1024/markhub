@@ -59,6 +59,8 @@ function OptionsPage() {
       ) : (
         <div className="mh-stack" style={{ gap: 18 }}>
           <SettingsPanel
+            ext={ext}
+            isOptionsPage
             initialSettings={bootstrap.settings ?? DEFAULT_SETTINGS}
             cacheMeta={{
               syncedAt: bootstrap.cacheMeta.syncedAt,
@@ -73,6 +75,8 @@ function OptionsPage() {
           <section className="mh-stack" style={{ gap: 8 }}>
             <h2 style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>B 站一键采集同步</h2>
             <BilibiliSyncPanel
+              ext={ext}
+              isOptionsPage
               settings={bootstrap.settings}
               folders={bootstrap.folders}
               initialState={bootstrap.biliSyncState ?? IDLE_BILIBILI_SYNC_STATE}
