@@ -22,6 +22,7 @@ import type {
   AITagSuggestionDTO,
   CheckURLOutput,
   ItemDTO,
+  ProbeTitleOutput,
   TagDTO,
 } from "../lib/types";
 import { TagInput, type SelectedTagChip } from "./TagInput";
@@ -63,6 +64,11 @@ export function QuickSaveModal({
   const [feedback, setFeedback] = useState("");
   const lastRecommendedKeyRef = useRef("");
   const recommendSeqRef = useRef(0);
+  const probeSeqRef = useRef(0);
+  const lastProbedUrlRef = useRef("");
+  const titleRef = useRef(initialTitle ?? "");
+  const folderIdRef = useRef(defaultFolderId ?? "");
+  const userEditedTitleRef = useRef(Boolean((initialTitle ?? "").trim()));
   const initCheckedRef = useRef(false);
 
   const selectedFolderOption = useMemo(
@@ -93,6 +99,26 @@ export function QuickSaveModal({
     },
     onError: () => {
       setCheckResult(null);
+    },
+  });
+
+  const probeTitleMutation = useMutation({
+    mutationFn: async (params: { seq: number; url: string }) => {
+      const { data, error } = await api.POST("/api/v1/items/probe-title", {
+        body: { url: params.url },
+      });
+      if (error || !data) {
+        return { seq: params.seq, url: params.url, data: null as ProbeTitleOutput | null };
+      }
+      return { seq: params.seq, url: params.url, data };
+    },
+    onSuccess: ({ seq, url: probedUrl, data }) => {
+      if (seq !== probeSeqRef.current) return;
+      if (!data?.available || !data.title) return;
+      if (userEditedTitleRef.current || titleRef.current.trim() !== "") return;
+      titleRef.current = data.title;
+      setTitle(data.title);
+      requestAIRecommendation(probedUrl, data.title, folderIdRef.current);
     },
   });
 
@@ -206,6 +232,18 @@ export function QuickSaveModal({
     });
   };
 
+  const triggerTitleProbe = (cleanUrl: string) => {
+    if (userEditedTitleRef.current || titleRef.current.trim() !== "") {
+      return;
+    }
+    if (lastProbedUrlRef.current === cleanUrl) {
+      return;
+    }
+    lastProbedUrlRef.current = cleanUrl;
+    const seq = ++probeSeqRef.current;
+    probeTitleMutation.mutate({ seq, url: cleanUrl });
+  };
+
   const triggerCheck = () => {
     const clean = url.trim();
     if (!clean || (!clean.startsWith("http://") && !clean.startsWith("https://"))) {
@@ -214,7 +252,8 @@ export function QuickSaveModal({
       return;
     }
     checkMutation.mutate(clean);
-    requestAIRecommendation(clean, title, folderId);
+    triggerTitleProbe(clean);
+    requestAIRecommendation(clean, titleRef.current, folderIdRef.current);
   };
 
   useEffect(() => {
@@ -223,10 +262,15 @@ export function QuickSaveModal({
     const clean = (initialUrl ?? "").trim();
     if (clean && (clean.startsWith("http://") || clean.startsWith("https://"))) {
       checkMutation.mutate(clean);
+      const cleanTitle = (initialTitle ?? "").trim();
+      if (!cleanTitle) {
+        lastProbedUrlRef.current = clean;
+        const probeSeq = ++probeSeqRef.current;
+        probeTitleMutation.mutate({ seq: probeSeq, url: clean });
+      }
       if (aiRecommendEnabled) {
         const targetFolder = folderOptions.find((f) => f.id === (defaultFolderId ?? ""));
         if (!targetFolder?.isPrivate) {
-          const cleanTitle = (initialTitle ?? "").trim();
           lastRecommendedKeyRef.current = `${clean}|${cleanTitle}`;
           const seq = ++recommendSeqRef.current;
           recommendMutation.mutate({
@@ -338,7 +382,13 @@ export function QuickSaveModal({
               required
               placeholder="https://www.bilibili.com/video/BV..."
               value={url}
-              onChange={(e) => setUrl(e.target.value)}
+              onChange={(e) => {
+                const nextUrl = e.target.value;
+                setUrl(nextUrl);
+                if (nextUrl.trim() !== lastProbedUrlRef.current && titleRef.current.trim() === "") {
+                  userEditedTitleRef.current = false;
+                }
+              }}
               onBlur={triggerCheck}
               className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-2 font-mono text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
             />
@@ -507,18 +557,31 @@ export function QuickSaveModal({
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
-              <label htmlFor="quick-save-title" className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
-                标题（可选）
-              </label>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <label htmlFor="quick-save-title" className="block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                  标题（可选）
+                </label>
+                {probeTitleMutation.isPending && (
+                  <span className="inline-flex items-center gap-1 text-[10px] text-zinc-400">
+                    <RefreshCw className="h-2.5 w-2.5 animate-spin" />
+                    正在获取标题…
+                  </span>
+                )}
+              </div>
               <input
                 id="quick-save-title"
                 type="text"
-                placeholder="留空自动使用规范化地址"
+                placeholder="留空自动获取网页标题"
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  titleRef.current = next;
+                  userEditedTitleRef.current = true;
+                  setTitle(next);
+                }}
                 onBlur={() => {
-                  if (url.trim() && title.trim()) {
-                    requestAIRecommendation(url, title, folderId);
+                  if (url.trim() && titleRef.current.trim()) {
+                    requestAIRecommendation(url, titleRef.current, folderIdRef.current);
                   }
                 }}
                 className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800"
@@ -534,6 +597,7 @@ export function QuickSaveModal({
                 value={folderId}
                 onChange={(e) => {
                   const nextId = e.target.value;
+                  folderIdRef.current = nextId;
                   setFolderId(nextId);
                   const nextOpt = folderOptions.find((f) => f.id === nextId);
                   if (nextOpt?.isPrivate) {

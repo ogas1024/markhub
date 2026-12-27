@@ -654,6 +654,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/items/probe-title": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Probe a webpage's bounded HTML <head> to extract its title without mutating the database */
+        post: operations["probeURLTitle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/items/{id}": {
         parameters: {
             query?: never;
@@ -2607,6 +2624,29 @@ export interface components {
             query_text: string;
             /** Format: int64 */
             total: number;
+        };
+        ProbeTitleInputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ProbeTitleInputBody.json
+             */
+            readonly $schema?: string;
+            url: string;
+        };
+        ProbeTitleOutputBody: {
+            /**
+             * Format: uri
+             * @description A URL to the JSON Schema for this object.
+             * @example https://example.com/ProbeTitleOutputBody.json
+             */
+            readonly $schema?: string;
+            available: boolean;
+            normalized_url: string;
+            reason?: string;
+            /** @enum {string} */
+            source?: "og:title" | "twitter:title" | "title";
+            title?: string;
         };
         ProxyConfigDTO: {
             /** @description Fallback outbound proxy URL (http/https/socks5/socks5h or direct). */
@@ -4729,6 +4769,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CheckURLOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ErrorModel"];
+                };
+            };
+        };
+    };
+    probeURLTitle: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProbeTitleInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProbeTitleOutputBody"];
                 };
             };
             /** @description Error */

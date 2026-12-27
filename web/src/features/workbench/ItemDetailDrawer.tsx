@@ -43,6 +43,23 @@ class UrlFieldError extends Error {
   }
 }
 
+function formatTitleProbeFailure(reason?: string): string {
+  switch (reason) {
+    case "timeout":
+      return "获取网页标题超时，目标站点响应过慢";
+    case "http_error":
+      return "目标站点拒绝访问或返回错误，未能获取标题";
+    case "blocked":
+      return "目标地址受安全策略限制，无法抓取标题";
+    case "no_title":
+      return "网页未包含可用标题";
+    case "unsupported_content_type":
+      return "该链接不是网页文档，无法提取标题";
+    default:
+      return "未能获取网页标题，请手动输入";
+  }
+}
+
 export function ItemDetailDrawer({
   item,
   folderOptions,
@@ -80,6 +97,8 @@ export function ItemDetailDrawer({
   const [feedback, setFeedback] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
   const [urlError, setUrlError] = useState("");
+  const [titleProbeNotice, setTitleProbeNotice] = useState("");
+  const [titleProbeError, setTitleProbeError] = useState("");
   const pollTimersRef = useRef<number[]>([]);
 
   useEffect(() => {
@@ -116,6 +135,31 @@ export function ItemDetailDrawer({
     void qc.invalidateQueries({ queryKey: ["tombstones"] });
     void qc.invalidateQueries({ queryKey: ["ai-status"] });
   };
+
+  const refreshTitleMutation = useMutation({
+    mutationFn: async () => {
+      const targetUrl = url.trim() || item.url;
+      const { data, error } = await api.POST("/api/v1/items/probe-title", {
+        body: { url: targetUrl },
+      });
+      if (error || !data) throw error ?? new Error("获取网页标题失败");
+      return data;
+    },
+    onSuccess: (res) => {
+      if (res.available && res.title) {
+        setTitle(res.title);
+        setTitleProbeError("");
+        setTitleProbeNotice("已获取网页标题，请确认后点击「保存更改」");
+      } else {
+        setTitleProbeNotice("");
+        setTitleProbeError(formatTitleProbeFailure(res.reason));
+      }
+    },
+    onError: (err) => {
+      setTitleProbeNotice("");
+      setTitleProbeError(extractErrorDetail(err, "获取网页标题失败"));
+    },
+  });
 
   const refreshThumbnailMutation = useMutation({
     mutationFn: async () => {
@@ -241,6 +285,8 @@ export function ItemDetailDrawer({
     onSuccess: (updated) => {
       setErrorMsg("");
       setUrlError("");
+      setTitleProbeNotice("");
+      setTitleProbeError("");
       setUrl(updated.url);
       setFeedback("已保存更改");
       setTimeout(() => setFeedback(""), 2200);
@@ -440,20 +486,49 @@ export function ItemDetailDrawer({
         )}
 
         <div>
-          <label
-            htmlFor="detail-title"
-            className="mb-1 block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
-          >
-            自定义标题
-          </label>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label
+              htmlFor="detail-title"
+              className="block text-[11px] font-medium text-zinc-500 dark:text-zinc-400"
+            >
+              自定义标题
+            </label>
+            {!isTrashed && (
+              <button
+                type="button"
+                disabled={refreshTitleMutation.isPending || !(url.trim() || item.url)}
+                onClick={() => refreshTitleMutation.mutate()}
+                className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+              >
+                <RefreshCw
+                  className={`h-3 w-3 ${refreshTitleMutation.isPending ? "animate-spin" : ""}`}
+                />
+                {refreshTitleMutation.isPending ? "获取中…" : "刷新标题"}
+              </button>
+            )}
+          </div>
           <input
             id="detail-title"
             type="text"
             disabled={isTrashed}
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => {
+              setTitle(e.target.value);
+              if (titleProbeNotice) setTitleProbeNotice("");
+              if (titleProbeError) setTitleProbeError("");
+            }}
             className="w-full rounded-lg border border-zinc-200 bg-transparent px-3 py-1.5 text-sm font-medium text-zinc-900 outline-none focus:border-zinc-500 disabled:opacity-60 dark:border-zinc-800 dark:text-zinc-100"
           />
+          {titleProbeNotice && (
+            <p className="mt-1 text-[11px] text-emerald-600 dark:text-emerald-400">
+              {titleProbeNotice}
+            </p>
+          )}
+          {titleProbeError && (
+            <p role="alert" className="mt-1 text-[11px] text-amber-600 dark:text-amber-400">
+              {titleProbeError}
+            </p>
+          )}
           {item.original_title && item.original_title !== title && (
             <p className="mt-1 truncate text-[11px] text-zinc-400" title={item.original_title}>
               原标题：{item.original_title}

@@ -24,6 +24,8 @@ func (s JobStatus) Valid() bool {
 const (
 	// JobKindFetchThumbnail fetches a remote cover image, transcodes it to local WebP, and updates items.thumbnail_path.
 	JobKindFetchThumbnail = "fetch_thumbnail"
+	// JobKindFetchTitle probes a remote page's bounded HTML <head> and backfills an untouched fallback title.
+	JobKindFetchTitle = "fetch_title"
 	// JobKindImportRaindrop executes an idempotent Raindrop API or export-file import.
 	JobKindImportRaindrop = "import_raindrop"
 	// JobKindImportGitHub executes an idempotent GitHub Stars GraphQL import.
@@ -75,6 +77,19 @@ type FetchThumbnailPayload struct {
 	PageURL   string `json:"page_url,omitempty"`
 	Platform  string `json:"platform,omitempty"`
 	Force     bool   `json:"force,omitempty"`
+}
+
+// FetchTitlePayload is the JSON payload for JobKindFetchTitle jobs.
+type FetchTitlePayload struct {
+	ItemID        string `json:"item_id"`
+	PageURL       string `json:"page_url,omitempty"`
+	ExpectedTitle string `json:"expected_title"`
+}
+
+// ProbedTitle holds the webpage title extracted from bounded HTML <head> metadata.
+type ProbedTitle struct {
+	Title  string
+	Source string // "og:title", "twitter:title", or "title"
 }
 
 // AIEnrichPayload is the JSON payload for JobKindAIEnrich jobs.

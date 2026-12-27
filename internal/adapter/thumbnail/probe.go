@@ -12,14 +12,16 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ogas1024/markhub/internal/adapter/proxyhttp"
 	"github.com/ogas1024/markhub/internal/domain"
 )
 
 const (
-	maxProbeHTMLBytes  int64 = 128 << 10 // 128 KiB bounded <head> probe read
-	maxProbeCandidates       = 8
+	maxProbeHTMLBytes   int64 = 128 << 10 // 128 KiB bounded <head> probe read
+	maxProbeCandidates        = 8
+	maxProbedTitleRunes       = 512
 )
 
 type probeCandidate struct {
@@ -576,6 +578,301 @@ func iconFormatRank(mimeType, urlPath string) int {
 	default:
 		return 2
 	}
+}
+
+// ProbeTitle performs a lightweight, SSRF-safe & proxy-aware HTML <head> probe (<= 128 KiB)
+// of pageURL and extracts the webpage title in priority order: og:title -> twitter:title -> <title>.
+func (s *Service) ProbeTitle(ctx context.Context, pageURL string) (domain.ProbedTitle, error) {
+	parsed, err := url.Parse(strings.TrimSpace(pageURL))
+	if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Host == "" {
+		return domain.ProbedTitle{}, fmt.Errorf("%w: invalid page URL %q", domain.ErrPermanent, pageURL)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, parsed.String(), nil)
+	if err != nil {
+		return domain.ProbedTitle{}, fmt.Errorf("%w: build title probe request: %w", domain.ErrPermanent, err)
+	}
+	req.Header.Set("User-Agent", defaultUA)
+	req.Header.Set("Accept", "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1")
+	req.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+
+	preferProxy := !isBilibiliImageHost(parsed.Hostname())
+	resp, err := s.httpClient.DoWithFallback(ctx, domain.ScopeThumbnail, req, preferProxy)
+	if err != nil {
+		if errors.Is(err, proxyhttp.ErrSSRFBlocked) || errors.Is(err, proxyhttp.ErrTooManyRedirects) {
+			return domain.ProbedTitle{}, fmt.Errorf("%w: %w", domain.ErrPermanent, err)
+		}
+		return domain.ProbedTitle{}, fmt.Errorf("probe title %s: %w", parsed.Host, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	baseURL := parsed
+	if resp.Request != nil && resp.Request.URL != nil {
+		baseURL = resp.Request.URL
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if isPermanentHTTPStatus(resp.StatusCode) {
+			return domain.ProbedTitle{}, fmt.Errorf("%w: probe title %s returned HTTP %d", domain.ErrPermanent, baseURL.Host, resp.StatusCode)
+		}
+		return domain.ProbedTitle{}, fmt.Errorf("probe title %s returned HTTP %d", baseURL.Host, resp.StatusCode)
+	}
+
+	contentType := resp.Header.Get("Content-Type")
+	mediaType := parseMediaType(contentType)
+	if mediaType != "" && mediaType != "text/html" && mediaType != "application/xhtml+xml" {
+		return domain.ProbedTitle{}, fmt.Errorf("%w: unsupported content type %q for title probe", domain.ErrPermanent, mediaType)
+	}
+
+	headBytes, readErr := io.ReadAll(io.LimitReader(resp.Body, maxProbeHTMLBytes))
+	if readErr != nil && len(headBytes) == 0 {
+		return domain.ProbedTitle{}, fmt.Errorf("read probe head %s: %w", baseURL.Host, readErr)
+	}
+
+	doc := decodeHTMLHead(headBytes, contentType)
+	title, source := extractHeadTitle(doc)
+	if title == "" {
+		return domain.ProbedTitle{}, fmt.Errorf("%w: no title found in page head for %s", domain.ErrPermanent, baseURL.Host)
+	}
+	return domain.ProbedTitle{
+		Title:  title,
+		Source: source,
+	}, nil
+}
+
+// decodeHTMLHead normalizes bounded HTML <head> bytes into valid UTF-8 text.
+// It strips UTF-8 BOMs, respects UTF-8 directly, decodes single-byte Latin-1/Windows-1252
+// when declared on non-UTF-8 bytes, and strips invalid trailing/corrupt byte sequences.
+func decodeHTMLHead(raw []byte, contentType string) string {
+	// Strip UTF-8 BOM if present.
+	if len(raw) >= 3 && raw[0] == 0xEF && raw[1] == 0xBB && raw[2] == 0xBF {
+		raw = raw[3:]
+	}
+	if len(raw) == 0 {
+		return ""
+	}
+	if utf8.Valid(raw) {
+		return string(raw)
+	}
+
+	charset := parseCharsetFromHeader(contentType)
+	if charset == "" {
+		charset = sniffCharsetFromMeta(raw)
+	}
+	switch charset {
+	case "iso-8859-1", "latin1", "latin-1", "iso8859-1", "iso88591", "windows-1252", "cp1252":
+		return decodeLatin1(raw)
+	default:
+		// Trim any trailing incomplete UTF-8 sequence caused by the 128 KiB limit,
+		// and strip any other invalid byte sequences safely.
+		return strings.ToValidUTF8(string(raw), "")
+	}
+}
+
+func parseCharsetFromHeader(contentType string) string {
+	lower := strings.ToLower(contentType)
+	_, rest, ok := strings.Cut(lower, "charset=")
+	if !ok {
+		return ""
+	}
+	rest = strings.TrimSpace(rest)
+	if semi := strings.IndexByte(rest, ';'); semi >= 0 {
+		rest = rest[:semi]
+	}
+	return strings.Trim(strings.TrimSpace(rest), `"'`)
+}
+
+func sniffCharsetFromMeta(raw []byte) string {
+	limit := min(len(raw), 4096)
+	head := strings.ToLower(string(raw[:limit]))
+	idx := strings.Index(head, "charset=")
+	if idx < 0 {
+		return ""
+	}
+	rest := strings.TrimSpace(head[idx+len("charset="):])
+	if len(rest) == 0 {
+		return ""
+	}
+	if rest[0] == '"' || rest[0] == '\'' {
+		quote := rest[0]
+		rest = rest[1:]
+		if end := strings.IndexByte(rest, quote); end >= 0 {
+			rest = rest[:end]
+		}
+	} else {
+		end := strings.IndexAny(rest, " \t\r\n;/>\"'")
+		if end >= 0 {
+			rest = rest[:end]
+		}
+	}
+	return strings.TrimSpace(rest)
+}
+
+func decodeLatin1(raw []byte) string {
+	var b strings.Builder
+	b.Grow(len(raw) * 2)
+	for _, ch := range raw {
+		b.WriteRune(rune(ch))
+	}
+	return b.String()
+}
+
+// extractHeadTitle scans the HTML <head> section and returns the highest-priority
+// non-empty title among: 1) og:title, 2) twitter:title, 3) <title>.
+func extractHeadTitle(doc string) (string, string) {
+	n := len(doc)
+	i := 0
+
+	var (
+		ogTitle      string
+		twitterTitle string
+		pageTitle    string
+	)
+
+	for i < n {
+		lt := strings.IndexByte(doc[i:], '<')
+		if lt < 0 {
+			break
+		}
+		i += lt
+		if i+1 >= n {
+			break
+		}
+
+		// HTML comment: <!-- ... -->
+		if strings.HasPrefix(doc[i:], "<!--") {
+			end := strings.Index(doc[i+4:], "-->")
+			if end < 0 {
+				break
+			}
+			i += 4 + end + 3
+			continue
+		}
+
+		// Doctype / declaration / CDATA / processing instruction
+		next := doc[i+1]
+		if next == '!' || next == '?' {
+			gt := strings.IndexByte(doc[i+2:], '>')
+			if gt < 0 {
+				break
+			}
+			i += 2 + gt + 1
+			continue
+		}
+
+		// Closing tag
+		if next == '/' {
+			tagStart := i + 2
+			gt := strings.IndexByte(doc[tagStart:], '>')
+			if gt < 0 {
+				break
+			}
+			closeName := strings.ToLower(strings.TrimSpace(doc[tagStart : tagStart+gt]))
+			i = tagStart + gt + 1
+			if closeName == "head" {
+				break
+			}
+			continue
+		}
+
+		// Opening tag: read ASCII tag name
+		nameStart := i + 1
+		p := nameStart
+		for p < n && isTagNameByte(doc[p]) {
+			p++
+		}
+		if p == nameStart {
+			i++
+			continue
+		}
+		tagName := strings.ToLower(doc[nameStart:p])
+
+		attrs, tagEnd, closed := parseTagAttributes(doc, p)
+		i = tagEnd
+		if !closed {
+			break
+		}
+
+		switch tagName {
+		case "body":
+			i = n
+		case "script", "style", "noscript", "template":
+			i = skipRawElement(doc, i, tagName)
+		case "title":
+			rawText, nextPos := readRawElementText(doc, i, "title")
+			i = nextPos
+			if pageTitle == "" {
+				pageTitle = normalizeTitleText(html.UnescapeString(rawText))
+			}
+		case "meta":
+			content := normalizeTitleText(attrs["content"])
+			if content == "" {
+				continue
+			}
+			prop := strings.ToLower(strings.TrimSpace(attrs["property"]))
+			name := strings.ToLower(strings.TrimSpace(attrs["name"]))
+			switch {
+			case ogTitle == "" && (prop == "og:title" || name == "og:title"):
+				ogTitle = content
+			case twitterTitle == "" && (name == "twitter:title" || prop == "twitter:title"):
+				twitterTitle = content
+			}
+		}
+	}
+
+	switch {
+	case ogTitle != "":
+		return ogTitle, "og:title"
+	case twitterTitle != "":
+		return twitterTitle, "twitter:title"
+	case pageTitle != "":
+		return pageTitle, "title"
+	default:
+		return "", ""
+	}
+}
+
+func readRawElementText(doc string, start int, tagName string) (string, int) {
+	needle := "</" + tagName
+	lowerDoc := strings.ToLower(doc[start:])
+	pos := 0
+	for {
+		idx := strings.Index(lowerDoc[pos:], needle)
+		if idx < 0 {
+			return doc[start:], len(doc)
+		}
+		abs := start + pos + idx
+		after := abs + len(needle)
+		if after < len(doc) && (doc[after] == '>' || isHTMLSpace(doc[after])) {
+			gt := strings.IndexByte(doc[after:], '>')
+			if gt < 0 {
+				return doc[start:abs], len(doc)
+			}
+			return doc[start:abs], after + gt + 1
+		}
+		pos += idx + len(needle)
+	}
+}
+
+func normalizeTitleText(raw string) string {
+	cleaned := strings.Join(strings.Fields(raw), " ")
+	if cleaned == "" {
+		return ""
+	}
+	if utf8.RuneCountInString(cleaned) <= maxProbedTitleRunes {
+		return cleaned
+	}
+	var b strings.Builder
+	b.Grow(maxProbedTitleRunes)
+	count := 0
+	for _, r := range cleaned {
+		if count >= maxProbedTitleRunes {
+			break
+		}
+		b.WriteRune(r)
+		count++
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func parseMediaType(header string) string {

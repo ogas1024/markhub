@@ -10,6 +10,34 @@ import (
 	"database/sql"
 )
 
+const backfillItemTitleIfUnchanged = `-- name: BackfillItemTitleIfUnchanged :execrows
+UPDATE items
+SET title = ?, original_title = ?, updated_at = ?
+WHERE id = ? AND deleted_at IS NULL AND title = ?
+`
+
+type BackfillItemTitleIfUnchangedParams struct {
+	Title         string
+	OriginalTitle string
+	UpdatedAt     string
+	ID            string
+	Title_2       string
+}
+
+func (q *Queries) BackfillItemTitleIfUnchanged(ctx context.Context, arg BackfillItemTitleIfUnchangedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, backfillItemTitleIfUnchanged,
+		arg.Title,
+		arg.OriginalTitle,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.Title_2,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteItemTag = `-- name: DeleteItemTag :exec
 DELETE FROM item_tags WHERE item_id = ? AND tag_id = ?
 `

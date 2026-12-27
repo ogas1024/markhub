@@ -15,11 +15,13 @@ import (
 )
 
 const (
-	defaultDraftCountAlert   int64         = 10
-	defaultDraftOverdueAfter time.Duration = 14 * 24 * time.Hour
-	defaultPageLimit                       = 50
-	maxPageLimit                           = 200
-	maxThumbnailUploadBytes  int64         = 10 << 20 // 10 MiB cap for manual/extension thumbnail uploads
+	defaultDraftCountAlert    int64         = 10
+	defaultDraftOverdueAfter  time.Duration = 14 * 24 * time.Hour
+	defaultPageLimit                        = 50
+	maxPageLimit                            = 200
+	maxThumbnailUploadBytes   int64         = 10 << 20 // 10 MiB cap for manual/extension thumbnail uploads
+	defaultTitleProbeTimeout  time.Duration = 4 * time.Second
+	backgroundTitleProbeLimit time.Duration = 8 * time.Second
 )
 
 // LibraryStore is the persistence seam required by Library.
@@ -57,6 +59,7 @@ type LibraryStore interface {
 	CreateItem(ctx context.Context, item domain.Item, tagIDs []string, clearMatchingTombstone bool) error
 	UpdateItem(ctx context.Context, item domain.Item, tagIDs []string, replaceTags bool) error
 	UpdateItemThumbnail(ctx context.Context, itemID string, stored domain.StoredThumbnail, updatedAt time.Time) error
+	BackfillItemTitleIfUnchanged(ctx context.Context, itemID, expectedTitle, newTitle string, updatedAt time.Time) (bool, error)
 	SoftDeleteItem(ctx context.Context, id string, deletedAt time.Time) error
 	RestoreItem(ctx context.Context, id string, restoredAt time.Time) error
 	PurgeItemAndCreateTombstone(ctx context.Context, itemID string, tomb domain.Tombstone) (domain.Tombstone, error)
@@ -88,9 +91,15 @@ type ThumbnailService interface {
 	Delete(ctx context.Context, relPath string) error
 }
 
+// TitleProber extracts a webpage title from bounded HTML <head> metadata.
+type TitleProber interface {
+	ProbeTitle(ctx context.Context, pageURL string) (domain.ProbedTitle, error)
+}
+
 // JobEnqueuer submits asynchronous background jobs from Library write paths.
 type JobEnqueuer interface {
 	EnqueueThumbnail(ctx context.Context, payload domain.FetchThumbnailPayload) (string, error)
+	EnqueueTitle(ctx context.Context, payload domain.FetchTitlePayload) (string, error)
 }
 
 // LibraryOptions configures Library dependencies and thresholds.
@@ -99,6 +108,8 @@ type LibraryOptions struct {
 	Normalizer        *urlnorm.Normalizer
 	RedirectResolver  urlnorm.RedirectResolver
 	Thumbnails        ThumbnailService
+	TitleProber       TitleProber
+	TitleProbeTimeout time.Duration
 	Jobs              JobEnqueuer
 	AIEnrich          AIEnrichScheduler
 	DraftCountAlert   int64
@@ -113,6 +124,8 @@ type Library struct {
 	norm              *urlnorm.Normalizer
 	resolver          urlnorm.RedirectResolver
 	thumbs            ThumbnailService
+	titleProber       TitleProber
+	titleProbeTimeout time.Duration
 	jobs              JobEnqueuer
 	aiEnrich          AIEnrichScheduler
 	now               func() time.Time
@@ -137,11 +150,17 @@ func NewLibrary(store LibraryStore, opts LibraryOptions) *Library {
 	if draftOverdue <= 0 {
 		draftOverdue = defaultDraftOverdueAfter
 	}
+	titleTimeout := opts.TitleProbeTimeout
+	if titleTimeout <= 0 {
+		titleTimeout = defaultTitleProbeTimeout
+	}
 	return &Library{
 		store:             store,
 		norm:              norm,
 		resolver:          opts.RedirectResolver,
 		thumbs:            opts.Thumbnails,
+		titleProber:       opts.TitleProber,
+		titleProbeTimeout: titleTimeout,
 		jobs:              opts.Jobs,
 		aiEnrich:          opts.AIEnrich,
 		now:               nowFn,
@@ -1088,6 +1107,70 @@ type UpdateItemInput struct {
 	RemoveTagIDs       []string
 }
 
+type ProbeTitleResult struct {
+	NormalizedURL string
+	Available     bool
+	Title         string
+	Source        string
+	Reason        string
+}
+
+// ProbeURLTitle performs a lightweight, non-mutating HTML <head> title probe for rawURL
+// with a short interactive timeout and graceful degradation when sites block probing.
+func (l *Library) ProbeURLTitle(ctx context.Context, principal domain.Principal, rawURL string) (ProbeTitleResult, error) {
+	if !principal.CanRead() {
+		return ProbeTitleResult{}, domain.ErrForbidden
+	}
+	res, err := l.resolveAndNormalize(ctx, rawURL)
+	if err != nil {
+		return ProbeTitleResult{}, err
+	}
+	if l.titleProber == nil {
+		return ProbeTitleResult{
+			NormalizedURL: res.NormalizedURL,
+			Available:     false,
+			Reason:        "not_configured",
+		}, nil
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, l.titleProbeTimeout)
+	defer cancel()
+
+	probed, probeErr := l.titleProber.ProbeTitle(probeCtx, res.NormalizedURL)
+	if probeErr != nil {
+		return ProbeTitleResult{
+			NormalizedURL: res.NormalizedURL,
+			Available:     false,
+			Reason:        classifyTitleProbeError(probeErr),
+		}, nil
+	}
+	return ProbeTitleResult{
+		NormalizedURL: res.NormalizedURL,
+		Available:     true,
+		Title:         probed.Title,
+		Source:        probed.Source,
+	}, nil
+}
+
+func classifyTitleProbeError(err error) string {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "SSRF"):
+		return "blocked"
+	case strings.Contains(msg, "no title found"):
+		return "no_title"
+	case strings.Contains(msg, "unsupported content type"):
+		return "unsupported_content_type"
+	case strings.Contains(msg, "returned HTTP"):
+		return "http_error"
+	default:
+		return "unreachable"
+	}
+}
+
 func (l *Library) CheckURL(ctx context.Context, principal domain.Principal, rawURL string, externalID string) (CheckURLResult, error) {
 	if !principal.CanRead() {
 		return CheckURLResult{}, domain.ErrForbidden
@@ -1210,8 +1293,10 @@ func (l *Library) CreateItem(ctx context.Context, principal domain.Principal, in
 		return CreateItemResult{}, err
 	}
 
-	title := strings.TrimSpace(in.Title)
-	if title == "" {
+	rawTitle := strings.TrimSpace(in.Title)
+	titleWasOmitted := rawTitle == ""
+	title := rawTitle
+	if titleWasOmitted {
 		title = fallbackTitleFromURL(res.NormalizedURL)
 	}
 	origTitle := strings.TrimSpace(in.OriginalTitle)
@@ -1265,6 +1350,13 @@ func (l *Library) CreateItem(ctx context.Context, principal domain.Principal, in
 			ItemID:    hydrated.ID,
 			SourceURL: hydrated.ThumbnailSourceURL,
 			Platform:  hydrated.Platform,
+		})
+	}
+	if titleWasOmitted && l.jobs != nil {
+		_, _ = l.jobs.EnqueueTitle(ctx, domain.FetchTitlePayload{
+			ItemID:        hydrated.ID,
+			PageURL:       hydrated.URL,
+			ExpectedTitle: title,
 		})
 	}
 	if l.aiEnrich != nil {
@@ -1500,6 +1592,70 @@ func (l *Library) ProcessThumbnailJob(ctx context.Context, payload domain.FetchT
 		"thumbnail_source": stored.Source,
 		"width":            stored.Width,
 		"height":           stored.Height,
+	})
+	if err != nil {
+		return "", err
+	}
+	return string(resBytes), nil
+}
+
+// ProcessTitleJob probes an Item's page <head> and asynchronously backfills title/original_title
+// only if the Item still holds its untouched fallback title (never overwriting user edits).
+func (l *Library) ProcessTitleJob(ctx context.Context, payload domain.FetchTitlePayload) (string, error) {
+	if l.titleProber == nil {
+		return "", fmt.Errorf("%w: title prober is not configured", domain.ErrPermanent)
+	}
+	itemID := strings.TrimSpace(payload.ItemID)
+	expectedTitle := strings.TrimSpace(payload.ExpectedTitle)
+	if itemID == "" || expectedTitle == "" {
+		return "", fmt.Errorf("%w: item_id and expected_title are required", domain.ErrPermanent)
+	}
+
+	item, err := l.store.GetItemByID(ctx, itemID)
+	if err != nil {
+		if errors.Is(err, domain.ErrNotFound) {
+			return `{"skipped":"item_not_found"}`, nil
+		}
+		return "", err
+	}
+	if item.DeletedAt != nil {
+		return `{"skipped":"item_deleted"}`, nil
+	}
+	if item.Title != expectedTitle {
+		return `{"skipped":"title_already_edited"}`, nil
+	}
+
+	pageURL := strings.TrimSpace(payload.PageURL)
+	if pageURL == "" {
+		pageURL = strings.TrimSpace(item.URL)
+	}
+	if pageURL == "" {
+		return `{"skipped":"empty_url"}`, nil
+	}
+
+	probeCtx, cancel := context.WithTimeout(ctx, backgroundTitleProbeLimit)
+	defer cancel()
+
+	probed, err := l.titleProber.ProbeTitle(probeCtx, pageURL)
+	if err != nil {
+		return "", err
+	}
+
+	updated, err := l.store.BackfillItemTitleIfUnchanged(ctx, item.ID, expectedTitle, probed.Title, l.now())
+	if err != nil {
+		return "", err
+	}
+	if updated && l.aiEnrich != nil {
+		if refreshed, getErr := l.store.GetItemByID(ctx, item.ID); getErr == nil {
+			_, _ = l.aiEnrich.ScheduleItemEnrich(ctx, refreshed)
+		}
+	}
+
+	resBytes, err := json.Marshal(map[string]any{
+		"item_id": item.ID,
+		"title":   probed.Title,
+		"source":  probed.Source,
+		"updated": updated,
 	})
 	if err != nil {
 		return "", err

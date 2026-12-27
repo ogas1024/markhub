@@ -162,6 +162,7 @@ func runServe(args []string) error {
 		Normalizer:       norm,
 		RedirectResolver: shortLinkResolver,
 		Thumbnails:       thumbSvc,
+		TitleProber:      thumbSvc,
 		Jobs:             jobWorker,
 		AIEnrich:         aiSvc,
 	})
@@ -204,6 +205,13 @@ func runServe(args []string) error {
 			return "", worker.Permanent(fmt.Errorf("decode fetch_thumbnail payload: %w", err))
 		}
 		return lib.ProcessThumbnailJob(jobCtx, payload)
+	})
+	jobWorker.Register(domain.JobKindFetchTitle, func(jobCtx context.Context, job domain.Job) (string, error) {
+		var payload domain.FetchTitlePayload
+		if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
+			return "", worker.Permanent(fmt.Errorf("decode fetch_title payload: %w", err))
+		}
+		return lib.ProcessTitleJob(jobCtx, payload)
 	})
 	for _, importKind := range []string{
 		domain.JobKindImportRaindrop,

@@ -157,5 +157,90 @@ describe("ItemDetailDrawer URL editing (#60)", () => {
     renderDrawer(makeItem({ deleted_at: "2026-12-24T12:00:00Z" }));
     const urlInput = screen.getByLabelText("链接 URL") as HTMLInputElement;
     expect(urlInput.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "刷新标题" })).toBeNull();
+  });
+});
+
+describe("ItemDetailDrawer manual title refresh (#87)", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("populates title input on 刷新标题 without auto-saving, and persists only after clicking 保存更改", async () => {
+    const requests: Array<{ url: string; method: string; body?: Record<string, unknown> }> = [];
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const urlStr = typeof input === "string" ? input : input instanceof Request ? input.url : input.toString();
+      const method = (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
+      const rawBody =
+        init?.body ?? (input instanceof Request ? await input.clone().text() : undefined);
+      const parsedBody =
+        typeof rawBody === "string" && rawBody.trim()
+          ? (JSON.parse(rawBody) as Record<string, unknown>)
+          : undefined;
+      requests.push({ url: urlStr, method, body: parsedBody });
+
+      if (urlStr.includes("/api/v1/items/probe-title")) {
+        return jsonResponse({
+          normalized_url: "https://github.com/ogas1024/markhub",
+          available: true,
+          title: "GitHub - ogas1024/markhub: Self-hosted bookmark hub",
+          source: "og:title",
+        });
+      }
+      if (method === "PATCH") {
+        return jsonResponse({
+          ...makeItem(),
+          title: String(parsedBody?.title ?? ""),
+          updated_at: "2026-12-27T09:00:00Z",
+        });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const onUpdated = vi.fn();
+    renderDrawer(makeItem(), onUpdated);
+
+    const titleInput = screen.getByLabelText("自定义标题") as HTMLInputElement;
+    expect(titleInput.value).toBe("MarkHub 仓库");
+
+    fireEvent.click(screen.getByRole("button", { name: "刷新标题" }));
+
+    await waitFor(() =>
+      expect(titleInput.value).toBe("GitHub - ogas1024/markhub: Self-hosted bookmark hub"),
+    );
+
+    // Must NOT auto-commit to DB or trigger thumbnail refresh.
+    expect(onUpdated).not.toHaveBeenCalled();
+    expect(requests.some((r) => r.method === "PATCH")).toBe(false);
+    expect(requests.some((r) => r.url.includes("/thumbnail/refresh"))).toBe(false);
+    expect(screen.getByText("已获取网页标题，请确认后点击「保存更改」")).toBeTruthy();
+
+    // Clicking 保存更改 persists the reviewed title.
+    fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
+    await waitFor(() => expect(onUpdated).toHaveBeenCalledTimes(1));
+    const patchReq = requests.find((r) => r.method === "PATCH");
+    expect(patchReq?.body?.title).toBe("GitHub - ogas1024/markhub: Self-hosted bookmark hub");
+  });
+
+  it("shows graceful failure feedback and preserves current title when site blocks probing", async () => {
+    const fetchMock = vi.fn(async () =>
+      jsonResponse({
+        normalized_url: "https://github.com/ogas1024/markhub",
+        available: false,
+        reason: "http_error",
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderDrawer(makeItem());
+
+    const titleInput = screen.getByLabelText("自定义标题") as HTMLInputElement;
+    fireEvent.click(screen.getByRole("button", { name: "刷新标题" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("拒绝访问");
+    expect(titleInput.value).toBe("MarkHub 仓库");
   });
 });

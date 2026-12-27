@@ -16,7 +16,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/deepteams/webp"
 	"github.com/ogas1024/markhub/internal/adapter/proxyhttp"
@@ -573,5 +575,182 @@ func TestThumbnailProbeHeadPriorityFallbackSSRFAndBounds(t *testing.T) {
 	// 8. SSRF-blocked page URL fails immediately with ErrPermanent.
 	if _, err := svc.ProbeAndStore(ctx, "itm_01JPROBESSRF", "http://127.0.0.1/admin", "web"); !errors.Is(err, domain.ErrPermanent) {
 		t.Fatalf("expected permanent error for SSRF page URL, got %v", err)
+	}
+}
+
+func TestProbeTitleExtractionProxySSRFAndDegradation(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/og-priority":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			// UTF-8 BOM + comment + script fake title + og:title + twitter:title + <title> + >128KiB body.
+			body := "\xEF\xBB\xBF<!doctype html><html><head>" +
+				"<!-- <meta property=\"og:title\" content=\"Comment Title\"> -->" +
+				"<script>var t = '<title>Script Title</title>';</script>" +
+				"<title>Fallback &amp; Plain Title</title>" +
+				"<meta name=\"twitter:title\" content=\"Twitter Title\">" +
+				"<meta property=\"og:title\" content=\"  MarkHub &amp; Go\n\t  书签管理  \">" +
+				"</head><body>" + strings.Repeat("x", 180*1024) + "</body></html>"
+			_, _ = w.Write([]byte(body))
+
+		case "/twitter-fallback":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(`<html><head>
+				<meta name="twitter:title" content="Twitter&#39;s &quot;Clean&quot; Title">
+				<title>Plain Title</title>
+			</head></html>`))
+
+		case "/title-only":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(`<html><head>
+				<title>
+					Line 1 &amp;   Line 2
+				</title>
+			</head><body><title>Body Title Ignored</title></body></html>`))
+
+		case "/latin1":
+			w.Header().Set("Content-Type", "text/html; charset=iso-8859-1")
+			// "Caf\xe9 & Resum\xe9" in ISO-8859-1.
+			raw := append([]byte("<html><head><title>Caf"), 0xe9)
+			raw = append(raw, []byte(" &amp; Resum")...)
+			raw = append(raw, 0xe9)
+			raw = append(raw, []byte("</title></head></html>")...)
+			_, _ = w.Write(raw)
+
+		case "/cloudflare-403":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`<html><head><title>Just a moment...</title></head></html>`))
+
+		case "/server-500":
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte("internal error"))
+
+		case "/pdf":
+			w.Header().Set("Content-Type", "application/pdf")
+			_, _ = w.Write([]byte("%PDF-1.4"))
+
+		case "/no-title":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(`<html><head><meta charset="utf-8"></head><body>hello</body></html>`))
+
+		case "/slow":
+			select {
+			case <-time.After(2 * time.Second):
+				w.Header().Set("Content-Type", "text/html")
+				_, _ = w.Write([]byte(`<html><head><title>Slow</title></head></html>`))
+			case <-r.Context().Done():
+			}
+
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	svc, err := thumbnail.New(thumbnail.Options{
+		Dir:  t.TempDir(),
+		HTTP: newTestThumbClient(t, srv),
+	})
+	if err != nil {
+		t.Fatalf("thumbnail.New: %v", err)
+	}
+
+	// 1. og:title wins over twitter:title and <title>; strips BOM, unescapes entities, normalizes whitespace, bounds body.
+	got1, err := svc.ProbeTitle(ctx, "http://example.com/og-priority")
+	if err != nil {
+		t.Fatalf("ProbeTitle og-priority: %v", err)
+	}
+	if got1.Title != "MarkHub & Go 书签管理" || got1.Source != "og:title" {
+		t.Fatalf("unexpected og-priority result: %+v", got1)
+	}
+
+	// 2. twitter:title wins over <title>.
+	got2, err := svc.ProbeTitle(ctx, "http://example.com/twitter-fallback")
+	if err != nil {
+		t.Fatalf("ProbeTitle twitter-fallback: %v", err)
+	}
+	if got2.Title != `Twitter's "Clean" Title` || got2.Source != "twitter:title" {
+		t.Fatalf("unexpected twitter-fallback result: %+v", got2)
+	}
+
+	// 3. <title> fallback with whitespace normalization.
+	got3, err := svc.ProbeTitle(ctx, "http://example.com/title-only")
+	if err != nil {
+		t.Fatalf("ProbeTitle title-only: %v", err)
+	}
+	if got3.Title != "Line 1 & Line 2" || got3.Source != "title" {
+		t.Fatalf("unexpected title-only result: %+v", got3)
+	}
+
+	// 4. ISO-8859-1 charset decoding produces valid UTF-8.
+	got4, err := svc.ProbeTitle(ctx, "http://example.com/latin1")
+	if err != nil {
+		t.Fatalf("ProbeTitle latin1: %v", err)
+	}
+	if got4.Title != "Café & Resumé" || got4.Source != "title" {
+		t.Fatalf("unexpected latin1 result: %+v", got4)
+	}
+
+	// 5. Cloudflare 403 / 404 / PDF / no-title fail permanently (graceful degradation).
+	for _, path := range []string{"/cloudflare-403", "/missing-404", "/pdf", "/no-title"} {
+		if _, err := svc.ProbeTitle(ctx, "http://example.com"+path); !errors.Is(err, domain.ErrPermanent) {
+			t.Fatalf("ProbeTitle %s: got %v, want ErrPermanent", path, err)
+		}
+	}
+
+	// 6. 500 error is retryable (not ErrPermanent).
+	if _, err := svc.ProbeTitle(ctx, "http://example.com/server-500"); err == nil || errors.Is(err, domain.ErrPermanent) {
+		t.Fatalf("ProbeTitle /server-500: got %v, want retryable error", err)
+	}
+
+	// 7. Short context timeout cancels cleanly.
+	shortCtx, cancel := context.WithTimeout(ctx, 80*time.Millisecond)
+	defer cancel()
+	if _, err := svc.ProbeTitle(shortCtx, "http://example.com/slow"); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("ProbeTitle /slow: got %v, want DeadlineExceeded", err)
+	}
+
+	// 8. SSRF / private IP is blocked permanently.
+	if _, err := svc.ProbeTitle(ctx, "http://127.0.0.1/secret"); !errors.Is(err, domain.ErrPermanent) {
+		t.Fatalf("ProbeTitle SSRF: got %v, want ErrPermanent", err)
+	}
+
+	// 9. Outbound proxy routing works when configured for thumbnail scope.
+	var proxyHits atomic.Int32
+	proxySrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		proxyHits.Add(1)
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<html><head><title>Via Outbound Proxy</title></head></html>`))
+	}))
+	defer proxySrv.Close()
+
+	proxyClient := proxyhttp.New(proxyhttp.Options{
+		StaticConfig: &domain.ProxyConfig{
+			DefaultURL: proxySrv.URL,
+		},
+		LookupIP: func(_ context.Context, _ string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("93.184.216.34")}, nil
+		},
+	})
+	t.Cleanup(proxyClient.CloseIdleConnections)
+
+	proxySvc, err := thumbnail.New(thumbnail.Options{
+		Dir:  t.TempDir(),
+		HTTP: proxyClient,
+	})
+	if err != nil {
+		t.Fatalf("thumbnail.New (proxy): %v", err)
+	}
+	gotProxy, err := proxySvc.ProbeTitle(ctx, "http://example.com/proxied")
+	if err != nil {
+		t.Fatalf("ProbeTitle via proxy: %v", err)
+	}
+	if gotProxy.Title != "Via Outbound Proxy" || proxyHits.Load() == 0 {
+		t.Fatalf("expected proxied title, got %+v (proxyHits=%d)", gotProxy, proxyHits.Load())
 	}
 }

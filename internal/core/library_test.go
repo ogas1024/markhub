@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -720,12 +721,18 @@ func (f *fakeThumbService) Delete(_ context.Context, relPath string) error {
 }
 
 type fakeThumbEnqueuer struct {
-	payloads []domain.FetchThumbnailPayload
+	payloads      []domain.FetchThumbnailPayload
+	titlePayloads []domain.FetchTitlePayload
 }
 
 func (f *fakeThumbEnqueuer) EnqueueThumbnail(_ context.Context, payload domain.FetchThumbnailPayload) (string, error) {
 	f.payloads = append(f.payloads, payload)
 	return "job_fake_" + payload.ItemID, nil
+}
+
+func (f *fakeThumbEnqueuer) EnqueueTitle(_ context.Context, payload domain.FetchTitlePayload) (string, error) {
+	f.titlePayloads = append(f.titlePayloads, payload)
+	return "job_fake_title_" + payload.ItemID, nil
 }
 
 func TestThumbnailRefreshProbeFallbackAndUploadPreservesMeta(t *testing.T) {
@@ -1227,5 +1234,146 @@ func TestReorderFoldersAtomicMoveOrderCyclesAndConflicts(t *testing.T) {
 	}
 	if pulled.Tree[0].ParentID != nil {
 		t.Fatalf("expected grandchild parent_id=nil, got %v", *pulled.Tree[0].ParentID)
+	}
+}
+
+type fakeTitleProber struct {
+	probeFn func(ctx context.Context, pageURL string) (domain.ProbedTitle, error)
+}
+
+func (f *fakeTitleProber) ProbeTitle(ctx context.Context, pageURL string) (domain.ProbedTitle, error) {
+	if f.probeFn != nil {
+		return f.probeFn(ctx, pageURL)
+	}
+	return domain.ProbedTitle{}, domain.ErrPermanent
+}
+
+func TestProbeURLTitleAndAsyncTitleBackfill(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	now := time.Date(2026, 12, 27, 8, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	prober := &fakeTitleProber{
+		probeFn: func(_ context.Context, pageURL string) (domain.ProbedTitle, error) {
+			switch pageURL {
+			case "https://example.com/article":
+				return domain.ProbedTitle{Title: "Real Article Title", Source: "og:title"}, nil
+			case "https://example.com/edited":
+				return domain.ProbedTitle{Title: "Fetched Too Late", Source: "title"}, nil
+			case "https://example.com/timeout":
+				return domain.ProbedTitle{}, context.DeadlineExceeded
+			case "https://example.com/blocked":
+				return domain.ProbedTitle{}, fmt.Errorf("%w: probe title returned HTTP 403", domain.ErrPermanent)
+			default:
+				return domain.ProbedTitle{}, fmt.Errorf("%w: no title found in page head", domain.ErrPermanent)
+			}
+		},
+	}
+	jobs := &fakeThumbEnqueuer{}
+	lib, _ := newTestLibrary(t, core.LibraryOptions{
+		Now:         clock,
+		TitleProber: prober,
+		Jobs:        jobs,
+	})
+
+	rw := rwTokenPrincipal()
+	ro := roTokenPrincipal()
+
+	// 1. ProbeURLTitle succeeds for RO principal without mutating DB.
+	probed, err := lib.ProbeURLTitle(ctx, ro, "https://example.com/article?utm_source=test")
+	if err != nil {
+		t.Fatalf("ProbeURLTitle: %v", err)
+	}
+	if !probed.Available || probed.Title != "Real Article Title" || probed.Source != "og:title" || probed.NormalizedURL != "https://example.com/article" {
+		t.Fatalf("unexpected ProbeURLTitle result: %+v", probed)
+	}
+
+	// 2. Graceful degradation on timeout & HTTP 403.
+	timedOut, err := lib.ProbeURLTitle(ctx, ro, "https://example.com/timeout")
+	if err != nil || timedOut.Available || timedOut.Reason != "timeout" {
+		t.Fatalf("expected graceful timeout degradation, got res=%+v err=%v", timedOut, err)
+	}
+	blocked, err := lib.ProbeURLTitle(ctx, ro, "https://example.com/blocked")
+	if err != nil || blocked.Available || blocked.Reason != "http_error" {
+		t.Fatalf("expected graceful http_error degradation, got res=%+v err=%v", blocked, err)
+	}
+
+	// 3. CreateItem with explicit title does NOT enqueue fetch_title.
+	explicitRes, err := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL:   "https://example.com/explicit",
+		Title: "User Provided Title",
+	})
+	if err != nil {
+		t.Fatalf("CreateItem explicit: %v", err)
+	}
+	if explicitRes.Item.Title != "User Provided Title" || len(jobs.titlePayloads) != 0 {
+		t.Fatalf("expected no title backfill job when title provided, got payloads=%+v", jobs.titlePayloads)
+	}
+
+	// 4. CreateItem with empty title returns promptly with fallback title and enqueues async backfill.
+	headlessRes, err := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL:            "https://example.com/article",
+		CaptureChannel: domain.ChannelTGBot,
+	})
+	if err != nil {
+		t.Fatalf("CreateItem headless: %v", err)
+	}
+	if headlessRes.Item.Title != "example.com/article" {
+		t.Fatalf("expected fallback title, got %q", headlessRes.Item.Title)
+	}
+	if len(jobs.titlePayloads) != 1 || jobs.titlePayloads[0].ItemID != headlessRes.Item.ID || jobs.titlePayloads[0].ExpectedTitle != "example.com/article" {
+		t.Fatalf("expected 1 FetchTitlePayload, got %+v", jobs.titlePayloads)
+	}
+
+	// ProcessTitleJob backfills untouched fallback title and updates FTS5 search index.
+	now = now.Add(time.Minute)
+	if _, err := lib.ProcessTitleJob(ctx, jobs.titlePayloads[0]); err != nil {
+		t.Fatalf("ProcessTitleJob: %v", err)
+	}
+	afterBackfill, err := lib.GetItem(ctx, ro, headlessRes.Item.ID)
+	if err != nil {
+		t.Fatalf("GetItem after backfill: %v", err)
+	}
+	if afterBackfill.Title != "Real Article Title" || afterBackfill.OriginalTitle != "Real Article Title" {
+		t.Fatalf("expected backfilled title & original_title, got title=%q orig=%q", afterBackfill.Title, afterBackfill.OriginalTitle)
+	}
+	found, err := lib.ListItems(ctx, ro, domain.ItemFilter{Query: "Real Article"})
+	if err != nil {
+		t.Fatalf("ListItems search after backfill: %v", err)
+	}
+	if found.Total != 1 || found.Items[0].ID != headlessRes.Item.ID {
+		t.Fatalf("expected FTS5 search to find backfilled title, got total=%d", found.Total)
+	}
+
+	// 5. ProcessTitleJob NEVER overwrites a title manually edited by the user before the job runs.
+	jobs.titlePayloads = nil
+	editedRes, err := lib.CreateItem(ctx, rw, core.CreateItemInput{
+		URL: "https://example.com/edited",
+	})
+	if err != nil {
+		t.Fatalf("CreateItem edited: %v", err)
+	}
+	if len(jobs.titlePayloads) != 1 {
+		t.Fatalf("expected queued title job, got %+v", jobs.titlePayloads)
+	}
+	customTitle := "My Manual Title"
+	if _, err := lib.UpdateItem(ctx, rw, editedRes.Item.ID, core.UpdateItemInput{Title: &customTitle}); err != nil {
+		t.Fatalf("UpdateItem manual title: %v", err)
+	}
+	jobOut, err := lib.ProcessTitleJob(ctx, jobs.titlePayloads[0])
+	if err != nil {
+		t.Fatalf("ProcessTitleJob on edited item: %v", err)
+	}
+	if !strings.Contains(jobOut, "title_already_edited") {
+		t.Fatalf("expected skipped title_already_edited, got %s", jobOut)
+	}
+	afterSkip, err := lib.GetItem(ctx, ro, editedRes.Item.ID)
+	if err != nil {
+		t.Fatalf("GetItem after skip: %v", err)
+	}
+	if afterSkip.Title != "My Manual Title" {
+		t.Fatalf("manual title was overwritten: got %q", afterSkip.Title)
 	}
 }

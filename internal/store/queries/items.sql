@@ -68,6 +68,11 @@ UPDATE items
 SET ai_summary = ?, keywords = ?, content_hash = ?, updated_at = ?
 WHERE id = ?;
 
+-- name: BackfillItemTitleIfUnchanged :execrows
+UPDATE items
+SET title = ?, original_title = ?, updated_at = ?
+WHERE id = ? AND deleted_at IS NULL AND title = ?;
+
 -- name: ListActiveItemsFull :many
 SELECT id, url, canonical_key, platform, kind, external_id,
        title, original_title, note, folder_id,

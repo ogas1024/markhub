@@ -623,3 +623,174 @@ func TestThumbnailRefreshProbeAndUploadHTTPEndpoints(t *testing.T) {
 		t.Fatalf("expected has_thumbnail=true after upload, got %s", keysAfterRec.Body.String())
 	}
 }
+
+func TestProbeTitleEndpointAndAsyncBackfill(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	tmpDir := t.TempDir()
+	st, err := store.Open(ctx, filepath.Join(tmpDir, "probe_title_http.db"))
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	webSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/post":
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte(`<html><head><meta property="og:title" content="MarkHub 网页标题测试"></head><body>ok</body></html>`))
+		case "/blocked":
+			w.WriteHeader(http.StatusForbidden)
+			_, _ = w.Write([]byte(`<html><head><title>Just a moment...</title></head></html>`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer webSrv.Close()
+
+	outboundHTTP := proxyhttp.New(proxyhttp.Options{
+		LookupIP: func(_ context.Context, _ string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("93.184.216.34")}, nil
+		},
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+			return d.DialContext(ctx, network, webSrv.Listener.Addr().String())
+		},
+	})
+	defer outboundHTTP.CloseIdleConnections()
+
+	thumbSvc, err := thumbnail.New(thumbnail.Options{
+		Dir:  filepath.Join(tmpDir, "thumbnails"),
+		HTTP: outboundHTTP,
+	})
+	if err != nil {
+		t.Fatalf("thumbnail.New: %v", err)
+	}
+
+	jobWorker := worker.New(st, worker.Options{
+		Concurrency:  1,
+		PollInterval: 20 * time.Millisecond,
+	})
+
+	keyHex, _ := crypto.GenerateKeyHex()
+	key, _ := crypto.ParseKey(keyHex)
+	box, _ := crypto.NewSecretBox(key)
+	auth := core.NewAuth(st, box, core.AuthOptions{})
+	if _, err := auth.EnsureInitialAdmin(ctx, "ogas", "super-secret-password"); err != nil {
+		t.Fatalf("EnsureInitialAdmin: %v", err)
+	}
+	lib := core.NewLibrary(st, core.LibraryOptions{
+		Thumbnails:  thumbSvc,
+		TitleProber: thumbSvc,
+		Jobs:        jobWorker,
+	})
+	jobWorker.Register(domain.JobKindFetchTitle, func(jobCtx context.Context, job domain.Job) (string, error) {
+		var payload domain.FetchTitlePayload
+		if err := json.Unmarshal([]byte(job.PayloadJSON), &payload); err != nil {
+			return "", worker.Permanent(err)
+		}
+		return lib.ProcessTitleJob(jobCtx, payload)
+	})
+	if err := jobWorker.Start(ctx); err != nil {
+		t.Fatalf("jobWorker.Start: %v", err)
+	}
+	t.Cleanup(func() {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_ = jobWorker.Stop(shutCtx)
+	})
+
+	srv := httpapi.NewServer(auth, lib, httpapi.Config{SecureCookie: true})
+	h := srv.Handler()
+
+	// Unauthenticated probe is rejected.
+	unauthRec := doJSON(t, h, http.MethodPost, "/api/v1/items/probe-title", map[string]string{
+		"url": "http://example.com/post",
+	}, nil, nil)
+	if unauthRec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 unauth, got %d", unauthRec.Code)
+	}
+
+	loginRec := doJSON(t, h, http.MethodPost, "/api/v1/auth/login", map[string]string{
+		"username": "ogas",
+		"password": "super-secret-password",
+	}, nil, nil)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login failed: %d", loginRec.Code)
+	}
+	cookies := loginRec.Result().Cookies()
+
+	// 1. Authenticated probe extracts title cleanly without mutating DB.
+	probeRec := doJSON(t, h, http.MethodPost, "/api/v1/items/probe-title", map[string]string{
+		"url": "http://example.com/post?utm_medium=social",
+	}, nil, cookies)
+	if probeRec.Code != http.StatusOK {
+		t.Fatalf("POST /probe-title: got %d body=%s", probeRec.Code, probeRec.Body.String())
+	}
+	var probeOut struct {
+		NormalizedURL string `json:"normalized_url"`
+		Available     bool   `json:"available"`
+		Title         string `json:"title"`
+		Source        string `json:"source"`
+		Reason        string `json:"reason"`
+	}
+	if err := json.Unmarshal(probeRec.Body.Bytes(), &probeOut); err != nil {
+		t.Fatalf("unmarshal probeOut: %v", err)
+	}
+	if !probeOut.Available || probeOut.Title != "MarkHub 网页标题测试" || probeOut.Source != "og:title" || probeOut.NormalizedURL != "http://example.com/post" {
+		t.Fatalf("unexpected probeOut: %+v", probeOut)
+	}
+
+	// 2. Cloudflare 403 degrades gracefully with available=false.
+	blockedRec := doJSON(t, h, http.MethodPost, "/api/v1/items/probe-title", map[string]string{
+		"url": "http://example.com/blocked",
+	}, nil, cookies)
+	if blockedRec.Code != http.StatusOK {
+		t.Fatalf("POST /probe-title blocked: got %d body=%s", blockedRec.Code, blockedRec.Body.String())
+	}
+	var blockedOut struct {
+		Available bool   `json:"available"`
+		Reason    string `json:"reason"`
+	}
+	_ = json.Unmarshal(blockedRec.Body.Bytes(), &blockedOut)
+	if blockedOut.Available || blockedOut.Reason != "http_error" {
+		t.Fatalf("expected graceful http_error degradation, got %+v", blockedOut)
+	}
+
+	// 3. Creating an item without title returns promptly and worker asynchronously backfills the real title.
+	createRec := doJSON(t, h, http.MethodPost, "/api/v1/items", map[string]any{
+		"url": "http://example.com/post",
+	}, nil, cookies)
+	if createRec.Code != http.StatusCreated {
+		t.Fatalf("POST /items: got %d body=%s", createRec.Code, createRec.Body.String())
+	}
+	var created struct {
+		Item struct {
+			ID    string `json:"id"`
+			Title string `json:"title"`
+		} `json:"item"`
+	}
+	_ = json.Unmarshal(createRec.Body.Bytes(), &created)
+	if created.Item.Title != "example.com/post" {
+		t.Fatalf("expected immediate fallback title, got %q", created.Item.Title)
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	var latestTitle string
+	for time.Now().Before(deadline) {
+		getRec := doJSON(t, h, http.MethodGet, "/api/v1/items/"+created.Item.ID, nil, nil, cookies)
+		var fetched struct {
+			Title string `json:"title"`
+		}
+		_ = json.Unmarshal(getRec.Body.Bytes(), &fetched)
+		latestTitle = fetched.Title
+		if latestTitle == "MarkHub 网页标题测试" {
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if latestTitle != "MarkHub 网页标题测试" {
+		t.Fatalf("expected async title backfill to update item title, got %q", latestTitle)
+	}
+}
