@@ -19,7 +19,7 @@ COPY . .
 COPY --from=web-builder /src/web/dist/ ./internal/transport/httpapi/webdist/
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /out/markhub ./cmd/markhub
 
-FROM alpine:3.21
+FROM alpine:3.25
 RUN apk add --no-cache ca-certificates tzdata \
     && adduser -D -u 10001 markhub \
     && mkdir -p /data \
