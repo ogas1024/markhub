@@ -161,6 +161,22 @@ type CheckURLInput struct {
 	}
 }
 
+type ProbeTitleInput struct {
+	Body struct {
+		URL string `json:"url" minLength:"1" maxLength:"4096"`
+	}
+}
+
+type ProbeTitleOutput struct {
+	Body struct {
+		NormalizedURL string `json:"normalized_url"`
+		Available     bool   `json:"available"`
+		Title         string `json:"title,omitempty"`
+		Source        string `json:"source,omitempty" enum:"og:title,twitter:title,title"`
+		Reason        string `json:"reason,omitempty"`
+	}
+}
+
 type CheckURLOutput struct {
 	Body struct {
 		NormalizedURL       string            `json:"normalized_url"`
@@ -366,6 +382,28 @@ func (s *Server) registerItemRoutes() {
 			dto := toTombstoneDTO(*res.Tombstone)
 			out.Body.Tombstone = &dto
 		}
+		return out, nil
+	})
+
+	huma.Register(s.api, huma.Operation{
+		OperationID: "probeURLTitle",
+		Method:      http.MethodPost,
+		Path:        "/api/v1/items/probe-title",
+		Summary:     "Probe a webpage's bounded HTML <head> to extract its title without mutating the database",
+		Tags:        []string{"Items"},
+		Security:    anyAuth,
+		Middlewares: huma.Middlewares{s.requireAuthMiddleware},
+	}, func(ctx context.Context, in *ProbeTitleInput) (*ProbeTitleOutput, error) {
+		res, err := s.lib.ProbeURLTitle(ctx, principalFromCtx(ctx), in.Body.URL)
+		if err != nil {
+			return nil, mapError(err)
+		}
+		out := &ProbeTitleOutput{}
+		out.Body.NormalizedURL = res.NormalizedURL
+		out.Body.Available = res.Available
+		out.Body.Title = res.Title
+		out.Body.Source = res.Source
+		out.Body.Reason = res.Reason
 		return out, nil
 	})
 

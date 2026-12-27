@@ -245,6 +245,30 @@ func mergeThumbnailMetaJSON(existingMetaJSON string, stored domain.StoredThumbna
 	return string(out), nil
 }
 
+// BackfillItemTitleIfUnchanged atomically updates title and original_title only when
+// the active item still holds expectedTitle, and refreshes the FTS5 search index.
+func (s *Store) BackfillItemTitleIfUnchanged(ctx context.Context, itemID, expectedTitle, newTitle string, updatedAt time.Time) (bool, error) {
+	var updated bool
+	err := s.withWriteTxExec(ctx, func(tx *sql.Tx, q *sqlcgen.Queries) error {
+		n, err := q.BackfillItemTitleIfUnchanged(ctx, sqlcgen.BackfillItemTitleIfUnchangedParams{
+			Title:         newTitle,
+			OriginalTitle: newTitle,
+			UpdatedAt:     formatTime(updatedAt),
+			ID:            itemID,
+			Title_2:       expectedTitle,
+		})
+		if err != nil {
+			return fmt.Errorf("backfill item title: %w", err)
+		}
+		if n == 0 {
+			return nil
+		}
+		updated = true
+		return syncItemSearchTx(ctx, tx, q, itemID)
+	})
+	return updated, err
+}
+
 // UpdateItemAIEnrichment atomically updates ai_summary, keywords, and content_hash on an Item
 // and refreshes its items_search and FTS5 trigram entries without touching personal fields.
 func (s *Store) UpdateItemAIEnrichment(ctx context.Context, itemID, aiSummary, keywords, contentHash string, updatedAt time.Time) error {

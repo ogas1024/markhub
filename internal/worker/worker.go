@@ -265,6 +265,12 @@ func (r *Runner) EnqueueThumbnail(ctx context.Context, payload domain.FetchThumb
 	return id, err
 }
 
+// EnqueueTitle satisfies core.JobEnqueuer by deduplicating pending title backfill jobs per payload.
+func (r *Runner) EnqueueTitle(ctx context.Context, payload domain.FetchTitlePayload) (string, error) {
+	id, _, err := r.EnqueueUnique(ctx, domain.JobKindFetchTitle, payload, defaultMaxAttempts)
+	return id, err
+}
+
 // Notify signals an idle worker goroutine to poll immediately instead of waiting for PollInterval.
 func (r *Runner) Notify() {
 	select {

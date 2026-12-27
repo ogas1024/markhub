@@ -13,6 +13,7 @@ export type ListItemsOutput = components["schemas"]["ListItemsOutputBody"];
 export type SearchMatchDTO = components["schemas"]["SearchMatchDTO"];
 export type TextRangeDTO = components["schemas"]["TextRangeDTO"];
 export type CheckURLOutput = components["schemas"]["CheckURLOutputBody"];
+export type ProbeTitleOutput = components["schemas"]["ProbeTitleOutputBody"];
 export type TombstoneDTO = components["schemas"]["TombstoneDTO"];
 export type PendingPlanSummaryDTO = components["schemas"]["PendingPlanSummaryDTO"];
 export type PendingPlanDTO = components["schemas"]["PendingPlanDTO"];
