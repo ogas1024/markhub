@@ -617,4 +617,119 @@ describe("Popup UI flows (F-EXT-1, F-EXT-2, F-EXT-4, A10, A11)", () => {
       );
     });
   });
+
+  it("#101: SettingsPanel blocks TEST_CONNECTION on host permission denial/throw and offers options page", async () => {
+    const contains = vi.fn(async () => true);
+    const request = vi.fn(async () => {
+      throw new Error("permissions.request may only be called from a user input handler");
+    });
+    const openOptionsPage = vi.fn(async () => {});
+    const sendMessage = vi.fn(async (msg: ExtMessage) => {
+      if (msg.type === "GET_POPUP_BOOTSTRAP") {
+        return buildBootstrap({
+          settings: { ...DEFAULT_SETTINGS },
+          lookup: { supported: true, configured: false, saved: false },
+          cacheMeta: { syncedAt: null, total: 0 },
+        });
+      }
+      return { ok: true };
+    });
+
+    render(
+      <PopupApp
+        ext={{
+          permissions: { contains, request },
+          runtime: { sendMessage, openOptionsPage },
+        }}
+        initialTabMeta={{
+          tabId: 71,
+          pageMeta: {
+            url: "https://example.com",
+            title: "Example",
+            description: "",
+            thumbnailUrl: "",
+          },
+        }}
+        sendMessageOverride={sendMessage}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("服务器地址")).toBeInTheDocument();
+    });
+    contains.mockClear();
+
+    fireEvent.change(screen.getByLabelText("服务器地址"), {
+      target: { value: "https://markhub.example.com" },
+    });
+    fireEvent.change(screen.getByLabelText(/API Token/), {
+      target: { value: "mh_rw_token" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "保存并测试连接" }));
+
+    // permissions.request must be invoked directly without calling permissions.contains first
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith({ origins: ["https://markhub.example.com/*"] });
+    expect(contains).not.toHaveBeenCalled();
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/未授予访问 https:\/\/markhub\.example\.com\/\* 的主机权限/);
+    });
+    expect(sendMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "TEST_CONNECTION" }));
+    expect(sendMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "SAVE_SETTINGS" }));
+
+    fireEvent.click(screen.getByRole("button", { name: /打开独立设置页/ }));
+    expect(openOptionsPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("#101: BilibiliSyncPanel batches Bilibili + MarkHub origins into a single permissions.request call", async () => {
+    const contains = vi.fn(async () => false);
+    const request = vi.fn(async () => false);
+    const openOptionsPage = vi.fn(async () => {});
+    const sendMessage = vi.fn(async (msg: ExtMessage) => {
+      if (msg.type === "GET_POPUP_BOOTSTRAP") {
+        return buildBootstrap();
+      }
+      return { ok: true };
+    });
+
+    render(
+      <PopupApp
+        ext={{
+          permissions: { contains, request },
+          runtime: { sendMessage, openOptionsPage },
+        }}
+        initialTabMeta={{
+          tabId: 72,
+          pageMeta: {
+            url: "https://www.bilibili.com/video/BV17x411w7KC",
+            title: "Test",
+            description: "",
+            thumbnailUrl: "",
+          },
+        }}
+        sendMessageOverride={sendMessage}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /B 站同步/ })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /B 站同步/ }));
+    fireEvent.click(screen.getByRole("button", { name: /一键同步 B 站到 MarkHub/ }));
+
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(request).toHaveBeenCalledWith({
+      origins: ["https://api.bilibili.com/*", "https://markhub.example.com/*"],
+    });
+    expect(contains).not.toHaveBeenCalled();
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(/未授予访问/);
+    });
+    expect(sendMessage).not.toHaveBeenCalledWith(expect.objectContaining({ type: "START_BILIBILI_SYNC" }));
+
+    fireEvent.click(screen.getByRole("button", { name: /打开独立设置页/ }));
+    expect(openOptionsPage).toHaveBeenCalledTimes(1);
+  });
 });

@@ -122,13 +122,18 @@ export class MarkHubApiClient {
     }
 
     // Security invariant (A11): ALWAYS omit browser cookies when communicating with MarkHub.
-    const resp = await this.fetchImpl(`${this.baseUrl}${path}`, {
-      method: init.method ?? "GET",
-      headers,
-      body: serializedBody,
-      credentials: "omit",
-      signal: init.signal,
-    });
+    let resp: Response;
+    try {
+      resp = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        method: init.method ?? "GET",
+        headers,
+        body: serializedBody,
+        credentials: "omit",
+        signal: init.signal,
+      });
+    } catch (err) {
+      throw formatFetchNetworkError(err, this.baseUrl);
+    }
 
     if (!resp.ok) {
       const detail = await extractResponseError(resp);
@@ -190,20 +195,25 @@ export class MarkHubApiClient {
   ): Promise<ItemDTO> {
     const payload = new Uint8Array(bytes.byteLength);
     payload.set(bytes);
-    const resp = await this.fetchImpl(
-      `${this.baseUrl}/api/v1/items/${encodeURIComponent(itemId)}/thumbnail`,
-      {
-        method: "PUT",
-        headers: {
-          Authorization: `Bearer ${this.token}`,
-          Accept: "application/json",
-          "Content-Type": contentType || "application/octet-stream",
+    let resp: Response;
+    try {
+      resp = await this.fetchImpl(
+        `${this.baseUrl}/api/v1/items/${encodeURIComponent(itemId)}/thumbnail`,
+        {
+          method: "PUT",
+          headers: {
+            Authorization: `Bearer ${this.token}`,
+            Accept: "application/json",
+            "Content-Type": contentType || "application/octet-stream",
+          },
+          body: payload,
+          credentials: "omit",
+          signal,
         },
-        body: payload,
-        credentials: "omit",
-        signal,
-      },
-    );
+      );
+    } catch (err) {
+      throw formatFetchNetworkError(err, this.baseUrl);
+    }
     if (!resp.ok) {
       const detail = await extractResponseError(resp);
       throw new MarkHubApiError(resp.status, detail);
@@ -303,4 +313,27 @@ async function extractResponseError(resp: Response): Promise<string> {
   if (resp.status === 401) return "认证失败（401），请检查 API Token";
   if (resp.status === 403) return "权限不足（403），需要 read_write API Token";
   return `请求失败（HTTP ${resp.status}）`;
+}
+
+const NETWORK_ERROR_RE = /networkerror|failed to fetch|load failed|fetch failed/i;
+
+export function formatFetchNetworkError(err: unknown, baseUrl: string): unknown {
+  if (
+    typeof err === "object" &&
+    err !== null &&
+    "name" in err &&
+    (err as { name?: unknown }).name === "AbortError"
+  ) {
+    return err;
+  }
+  const isNetworkError =
+    err instanceof TypeError ||
+    (err instanceof Error && NETWORK_ERROR_RE.test(err.message));
+  if (!isNetworkError) {
+    return err instanceof Error ? err : new Error(String(err));
+  }
+  const raw = err instanceof Error && err.message ? err.message : "NetworkError";
+  return new Error(
+    `无法连接到 MarkHub（${baseUrl}）：${raw}。请检查：1) 扩展设置中是否已授予该站点的主机访问权限（Firefox / Zen 建议在独立设置页重新授权）；2) 服务器地址与端口是否正确；3) HTTPS 证书是否受浏览器信任；4) 代理、VPN 或反向代理配置是否拦截了请求。`,
+  );
 }

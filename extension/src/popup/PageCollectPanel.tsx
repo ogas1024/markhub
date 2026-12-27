@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import { CheckCircle2, Download, Layers, RefreshCw, ShieldCheck } from "lucide-react";
-import { ensureOriginPermission, getWebExt, originMatchPattern, type WebExtAPI } from "../shared/browser";
+import { CheckCircle2, Download, ExternalLink, Layers, RefreshCw, ShieldCheck } from "lucide-react";
+import {
+  getWebExt,
+  openExtensionOptionsPage,
+  originMatchPattern,
+  requestOriginPermissions,
+  type WebExtAPI,
+} from "../shared/browser";
 import type { ExtMessage, PushCollectedBatchResponse } from "../shared/messages";
 import type {
   CachedFolder,
@@ -36,6 +42,7 @@ export function PageCollectPanel({
   const [targetFolderId, setTargetFolderId] = useState("");
   const [job, setJob] = useState<ImportJobDTO | null>(null);
   const [errorMsg, setErrorMsg] = useState("");
+  const [permissionFailed, setPermissionFailed] = useState(false);
 
   const isConfigured = Boolean(settings.serverUrl.trim() && settings.apiToken.trim());
 
@@ -92,11 +99,19 @@ export function PageCollectPanel({
   const handlePush = async () => {
     if (!batch || !batch.supported || batch.count === 0) return;
     setErrorMsg("");
+    setPermissionFailed(false);
     setPushing(true);
     try {
       const serverOrigin = originMatchPattern(settings.serverUrl);
       if (serverOrigin) {
-        await ensureOriginPermission(serverOrigin);
+        const granted = await requestOriginPermissions([serverOrigin], ext);
+        if (!granted) {
+          setPermissionFailed(true);
+          setErrorMsg(
+            `未授予访问 ${serverOrigin} 的主机权限。Firefox / Zen 弹窗内授权可能被拦截，可点击右侧按钮在独立设置页中重新授权。`,
+          );
+          return;
+        }
       }
       const res = (await sendMessage({
         type: "PUSH_COLLECTED_BATCH",
@@ -146,7 +161,17 @@ export function PageCollectPanel({
 
       {errorMsg && (
         <div role="alert" className="mh-banner is-error">
-          {errorMsg}
+          <div style={{ flex: 1, minWidth: 0 }}>{errorMsg}</div>
+          {permissionFailed && (
+            <button
+              type="button"
+              className="mh-btn mh-btn-sm"
+              onClick={() => void openExtensionOptionsPage(ext)}
+            >
+              <ExternalLink size={11} />
+              打开独立设置页
+            </button>
+          )}
         </div>
       )}
 
