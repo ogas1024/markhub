@@ -17,15 +17,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-qemu-action@v4
+      - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - id: meta
-        uses: docker/metadata-action@v5
+        uses: docker/metadata-action@v6
         with:
           images: ghcr.io/${{ github.repository }}
           flavor: |
@@ -45,11 +45,13 @@ jobs:
             VERSION=${{ github.ref_name }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-name: ghcr.io/${{ github.repository }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
+          # Storage records are only supported for organization-owned repositories.
+          create-storage-record: false
 
   binaries:
     name: Build & Publish Release Binaries
@@ -62,7 +64,7 @@ jobs:
           pnpm --dir web install --frozen-lockfile
           pnpm --dir web run build
           rm -rf internal/transport/httpapi/webdist/*
-          cp -r web/dist/* internal/transport/httpapi/webdist/
+          cp -R web/dist/* internal/transport/httpapi/webdist/
       - name: Cross-compile static binaries
         run: |
           mkdir -p dist
@@ -116,15 +118,15 @@ jobs:
           (
             cd dist
             if [ -f updates.json ]; then
-              sha256sum *.tar.gz *.xpi updates.json > checksums.txt
+              sha256sum -- *.tar.gz *.xpi updates.json > checksums.txt
             else
-              sha256sum *.tar.gz *.xpi > checksums.txt
+              sha256sum -- *.tar.gz *.xpi > checksums.txt
             fi
           )
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/*.tar.gz
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/*.xpi
       - name: Create GitHub Release
