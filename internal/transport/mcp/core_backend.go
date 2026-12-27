@@ -186,6 +186,28 @@ func (b *coreBackend) GetItemDetail(ctx context.Context, itemID string) (ItemDet
 	return ItemDetailOutput{Item: toCLIItem(it)}, nil
 }
 
+func (b *coreBackend) UpdateItemTitle(ctx context.Context, itemID, title string) (ItemDetailOutput, error) {
+	p, err := b.requireWrite(ctx, "update_item_title")
+	if err != nil {
+		return ItemDetailOutput{}, err
+	}
+	trimmedID := strings.TrimSpace(itemID)
+	if trimmedID == "" {
+		return ItemDetailOutput{}, errors.New("item_id is required")
+	}
+	trimmedTitle := strings.TrimSpace(title)
+	if trimmedTitle == "" {
+		return ItemDetailOutput{}, errors.New("title cannot be empty")
+	}
+	it, err := b.lib.UpdateItem(ctx, p, trimmedID, core.UpdateItemInput{
+		Title: &trimmedTitle,
+	})
+	if err != nil {
+		return ItemDetailOutput{}, err
+	}
+	return ItemDetailOutput{Item: toCLIItem(it)}, nil
+}
+
 func (b *coreBackend) ListDraftTags(ctx context.Context, in ListDraftTagsInput) (ListDraftTagsOutput, error) {
 	p, err := b.requireRead(ctx)
 	if err != nil {

@@ -378,6 +378,18 @@ func FormatItemDetail(it Item) string {
 	return b.String()
 }
 
+// FormatItemMutation renders confirmation output after safely updating an Item (e.g. title update).
+func FormatItemMutation(verb string, it Item) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s Item: %s\n", verb, it.ID)
+	fmt.Fprintf(&b, "Title:   %s\n", it.Title)
+	if it.OriginalTitle != "" && it.OriginalTitle != it.Title {
+		fmt.Fprintf(&b, "Original: %s\n", it.OriginalTitle)
+	}
+	fmt.Fprintf(&b, "URL:     %s\n", it.URL)
+	return b.String()
+}
+
 func highlightSnippet(m SearchMatch) string {
 	if len(m.Ranges) == 0 {
 		return m.Snippet

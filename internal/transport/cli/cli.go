@@ -150,6 +150,7 @@ func (r *Runner) PrintUsage() {
   markhub tags delete <id-or-name> [--json]
   markhub search <query> [--folder ID] [--inbox] [--tag ID] [--platform P] [--kind K] [--json]
   markhub item get <item_id> [--json]
+  markhub item update <item_id> --title TITLE [--json]
   markhub whoami [--json]`)
 }
 
@@ -1019,31 +1020,65 @@ func (r *Runner) runSearch(ctx context.Context, defaults connFlags, args []strin
 }
 
 func (r *Runner) runItem(ctx context.Context, defaults connFlags, args []string) error {
-	if len(args) == 0 || args[0] != "get" {
-		return errors.New("usage: markhub item get <item_id> [--json]")
+	if len(args) == 0 {
+		return errors.New("usage: markhub item <get|update> [args]")
 	}
-	fs := r.newFlagSet("item get")
-	cf := r.bindConnFlags(fs, defaults)
-	asJSON := fs.Bool("json", false, "Output raw JSON")
-	if err := parseFlexibleFlags(fs, args[1:]); err != nil {
+	switch args[0] {
+	case "get":
+		fs := r.newFlagSet("item get")
+		cf := r.bindConnFlags(fs, defaults)
+		asJSON := fs.Bool("json", false, "Output raw JSON")
+		if err := parseFlexibleFlags(fs, args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 {
+			return errors.New("usage: markhub item get <item_id> [--json]")
+		}
+		client, err := r.newClient(cf)
+		if err != nil {
+			return err
+		}
+		item, err := client.GetItem(ctx, fs.Arg(0))
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return r.writeJSON(item)
+		}
+		_, err = io.WriteString(r.Out, FormatItemDetail(item))
 		return err
-	}
-	if fs.NArg() < 1 {
-		return errors.New("usage: markhub item get <item_id>")
-	}
-	client, err := r.newClient(cf)
-	if err != nil {
+
+	case "update":
+		fs := r.newFlagSet("item update")
+		cf := r.bindConnFlags(fs, defaults)
+		title := fs.String("title", "", "New item title (required)")
+		asJSON := fs.Bool("json", false, "Output raw JSON")
+		if err := parseFlexibleFlags(fs, args[1:]); err != nil {
+			return err
+		}
+		if fs.NArg() < 1 || !flagWasSet(fs, "title") {
+			return errors.New("usage: markhub item update <item_id> --title TITLE [--json]")
+		}
+		if strings.TrimSpace(*title) == "" {
+			return errors.New("--title cannot be empty")
+		}
+		client, err := r.newClient(cf)
+		if err != nil {
+			return err
+		}
+		item, err := client.UpdateItemTitle(ctx, fs.Arg(0), *title)
+		if err != nil {
+			return err
+		}
+		if *asJSON {
+			return r.writeJSON(item)
+		}
+		_, err = io.WriteString(r.Out, FormatItemMutation("Updated", item))
 		return err
+
+	default:
+		return fmt.Errorf("unknown item subcommand %q (expected: get, update)", args[0])
 	}
-	item, err := client.GetItem(ctx, fs.Arg(0))
-	if err != nil {
-		return err
-	}
-	if *asJSON {
-		return r.writeJSON(item)
-	}
-	_, err = io.WriteString(r.Out, FormatItemDetail(item))
-	return err
 }
 
 func (r *Runner) runWhoami(ctx context.Context, defaults connFlags, args []string) error {

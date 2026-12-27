@@ -680,3 +680,55 @@ func TestCLITagsCRUDAndAliasWorkflow(t *testing.T) {
 		t.Fatal("expected error deleting nonexistent tag")
 	}
 }
+
+func TestCLIItemUpdateTitleAndPermissions(t *testing.T) {
+	t.Parallel()
+	env := setupCLITestEnv(t)
+
+	// 1. Missing --title or empty --title fails cleanly before hitting server.
+	if _, _, err := runCLI(t, env.server.URL, env.rwToken, "", "item", "update", env.item.ID); err == nil {
+		t.Fatal("expected error when --title is omitted")
+	}
+	if _, _, err := runCLI(t, env.server.URL, env.rwToken, "", "item", "update", env.item.ID, "--title", "   "); err == nil {
+		t.Fatal("expected error when --title is blank")
+	}
+
+	// 2. read_only token is strictly rejected with HTTP 403.
+	if _, _, err := runCLI(t, env.server.URL, env.roToken, "", "item", "update", env.item.ID, "--title", "Should Fail"); !cli.IsStatus(err, http.StatusForbidden) {
+		t.Fatalf("RO item update: got %v, want HTTP 403", err)
+	}
+
+	// 3. read_write token updates title cleanly (text output) while preserving Note, OriginalTitle, Folder, and Tags.
+	out, _, err := runCLI(t, env.server.URL, env.rwToken, "", "item", "update", env.item.ID, "--title", "OpenWrt — Linux OS for Routers")
+	if err != nil {
+		t.Fatalf("RW item update: %v", err)
+	}
+	if !strings.Contains(out, "Updated Item: "+env.item.ID) || !strings.Contains(out, "OpenWrt — Linux OS for Routers") {
+		t.Fatalf("unexpected item update output:\n%s", out)
+	}
+
+	// 4. --json output returns updated Item and verifies Note / OriginalTitle / Folder / Tags are untouched.
+	jsonOut, _, err := runCLI(t, env.server.URL, env.rwToken, "", "item", "update", env.item.ID, "--title", "OpenWrt Official Project", "--json")
+	if err != nil {
+		t.Fatalf("RW item update --json: %v", err)
+	}
+	var updated cli.Item
+	if err := json.Unmarshal([]byte(jsonOut), &updated); err != nil {
+		t.Fatalf("decode item update JSON: %v (raw=%s)", err, jsonOut)
+	}
+	if updated.Title != "OpenWrt Official Project" {
+		t.Fatalf("expected updated title, got %q", updated.Title)
+	}
+	if updated.OriginalTitle != env.item.OriginalTitle {
+		t.Fatalf("expected OriginalTitle preserved (%q), got %q", env.item.OriginalTitle, updated.OriginalTitle)
+	}
+	if updated.Note != env.item.Note {
+		t.Fatalf("SAFETY REDLINE: Note was altered! got=%q want=%q", updated.Note, env.item.Note)
+	}
+	if updated.FolderID == nil || *updated.FolderID != env.folder.ID {
+		t.Fatalf("expected FolderID preserved (%s), got %v", env.folder.ID, updated.FolderID)
+	}
+	if len(updated.Tags) != 1 || updated.Tags[0].ID != env.tagID {
+		t.Fatalf("expected Tags preserved, got %+v", updated.Tags)
+	}
+}

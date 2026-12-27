@@ -107,6 +107,13 @@ type GetItemDetailInput struct {
 	ItemID string `json:"item_id" jsonschema:"Item ID (e.g. itm_01J...)"`
 }
 
+// UpdateItemTitleInput is the MCP tool input schema for update_item_title.
+// It intentionally contains ONLY item_id and title (Agent safety redline: never overwrites Note or deletes Items).
+type UpdateItemTitleInput struct {
+	ItemID string `json:"item_id" jsonschema:"Item ID (e.g. itm_01J...)"`
+	Title  string `json:"title" jsonschema:"New non-empty Item title"`
+}
+
 type ItemDetailOutput struct {
 	Item cli.Item `json:"item"`
 }
