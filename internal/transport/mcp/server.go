@@ -137,7 +137,7 @@ func NewServer(lib *core.Library, structure *core.Structure, opts ServerOptions)
 		return nil, out, nil
 	})
 
-	// 5. get_item_detail (RO)
+	// 5a. get_item_detail (RO)
 	sdkmcp.AddTool(srv, &sdkmcp.Tool{
 		Name:        "get_item_detail",
 		Title:       "Get Item Detail",
@@ -148,6 +148,23 @@ func NewServer(lib *core.Library, structure *core.Structure, opts ServerOptions)
 			return nil, ItemDetailOutput{}, errors.New("item_id is required")
 		}
 		out, err := backend.GetItemDetail(ctx, in.ItemID)
+		if err != nil {
+			return nil, ItemDetailOutput{}, err
+		}
+		return nil, out, nil
+	})
+
+	// 5b. update_item_title (RW)
+	sdkmcp.AddTool(srv, &sdkmcp.Tool{
+		Name:        "update_item_title",
+		Title:       "Update Item Title",
+		Description: "Safely update only an Item's title (e.g. replacing a placeholder or hostname-only title discovered during local inspection). Structurally forbids modifying personal Notes, Folder, Tags, URL, or deleting Items. Requires a read_write API token.",
+		Annotations: rwAnnot("Update Item Title", true),
+	}, func(ctx context.Context, req *sdkmcp.CallToolRequest, in UpdateItemTitleInput) (*sdkmcp.CallToolResult, ItemDetailOutput, error) {
+		if err := validateUpdateItemTitleArgs(req, in); err != nil {
+			return nil, ItemDetailOutput{}, err
+		}
+		out, err := backend.UpdateItemTitle(ctx, in.ItemID, in.Title)
 		if err != nil {
 			return nil, ItemDetailOutput{}, err
 		}
@@ -259,6 +276,33 @@ func NewServer(lib *core.Library, structure *core.Structure, opts ServerOptions)
 	})
 
 	return srv
+}
+
+var allowedUpdateTitleArgKeys = map[string]struct{}{
+	"item_id": {},
+	"title":   {},
+}
+
+func validateUpdateItemTitleArgs(req *sdkmcp.CallToolRequest, in UpdateItemTitleInput) error {
+	// Defense-in-depth guardrail: explicitly reject any unknown/forbidden fields such as note or delete.
+	if req != nil && req.Params != nil && len(req.Params.Arguments) > 0 {
+		rawArgs := map[string]json.RawMessage{}
+		if err := json.Unmarshal(req.Params.Arguments, &rawArgs); err != nil {
+			return fmt.Errorf("invalid arguments: %w", err)
+		}
+		for k := range rawArgs {
+			if _, ok := allowedUpdateTitleArgKeys[k]; !ok {
+				return fmt.Errorf("forbidden or unknown field %q: update_item_title only permits item_id and title (never Note overwrites or Item deletion)", k)
+			}
+		}
+	}
+	if strings.TrimSpace(in.ItemID) == "" {
+		return errors.New("item_id is required")
+	}
+	if strings.TrimSpace(in.Title) == "" {
+		return errors.New("title cannot be empty")
+	}
+	return nil
 }
 
 var allowedBatchArgKeys = map[string]struct{}{

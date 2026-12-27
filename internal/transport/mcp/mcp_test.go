@@ -307,8 +307,8 @@ func TestStreamableHTTPMCPAuthAndReverseProxyHost(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools via reverse-proxy Host: %v", err)
 	}
-	if len(toolsRes.Tools) != 12 {
-		t.Fatalf("expected 12 MCP tools (10 §6.3 entries), got %d", len(toolsRes.Tools))
+	if len(toolsRes.Tools) != 13 {
+		t.Fatalf("expected 13 MCP tools (10 §6.3 entries), got %d", len(toolsRes.Tools))
 	}
 
 	// 5. Revoking the token takes effect IMMEDIATELY on stateless /mcp!
@@ -469,6 +469,7 @@ func TestMCPEndToEndBothTransports(t *testing.T) {
 		"export_structure_yaml",
 		"search_items",
 		"get_item_detail",
+		"update_item_title",
 		"list_draft_tags",
 		"propose_structure_plan",
 		"apply_plan",
@@ -530,7 +531,7 @@ func TestMCPEndToEndBothTransports(t *testing.T) {
 					t.Fatalf("expected ReadOnlyHint=true on %s", roTool)
 				}
 			}
-			for _, rwTool := range []string{"update_guide", "propose_structure_plan", "apply_plan", "restore_snapshot", "batch_update_items"} {
+			for _, rwTool := range []string{"update_guide", "update_item_title", "propose_structure_plan", "apply_plan", "restore_snapshot", "batch_update_items"} {
 				if readOnlyByName[rwTool] {
 					t.Fatalf("expected ReadOnlyHint=false on %s", rwTool)
 				}
@@ -618,12 +619,13 @@ func TestMCPEndToEndBothTransports(t *testing.T) {
 			}
 			_ = decodeStructured[mcptransport.ListSnapshotsOutput](t, res)
 
-			// 3. RO token is STRICTLY REJECTED on ALL 5 write tools!
+			// 3. RO token is STRICTLY REJECTED on ALL 6 write tools!
 			roWriteAttempts := []struct {
 				name string
 				args map[string]any
 			}{
 				{"update_guide", map[string]any{"markdown": "# forbidden"}},
+				{"update_item_title", map[string]any{"item_id": env.item1.ID, "title": "Forbidden Title"}},
 				{"propose_structure_plan", map[string]any{"yaml": expOut.YAML}},
 				{"apply_plan", map[string]any{"plan_id": "pln_nonexistent"}},
 				{"restore_snapshot", map[string]any{"snapshot_id": "snp_nonexistent"}},
@@ -853,6 +855,42 @@ items:
 			finalDetail := decodeStructured[mcptransport.ItemDetailOutput](t, finalDetailRes)
 			if finalDetail.Item.FolderID != nil || finalDetail.Item.Note != newNote {
 				t.Fatalf("expected item1 in Inbox with preserved Note, got folder=%v note=%q", finalDetail.Item.FolderID, finalDetail.Item.Note)
+			}
+
+			// 8. Safe update_item_title: rejects forbidden fields (note/delete) and blank titles, succeeds for RW while preserving Note & OriginalTitle.
+			for _, badTitleArgs := range []map[string]any{
+				{"item_id": env.item1.ID, "title": "Good Title", "note": "overwrite attempt"},
+				{"item_id": env.item1.ID, "title": "Good Title", "delete": true},
+				{"item_id": env.item1.ID, "title": "   "},
+			} {
+				badRes, callErr := rwSess.CallTool(ctx, &sdkmcp.CallToolParams{
+					Name:      "update_item_title",
+					Arguments: badTitleArgs,
+				})
+				if callErr == nil && !badRes.IsError {
+					t.Fatalf("update_item_title MUST reject invalid/forbidden args %v", badTitleArgs)
+				}
+			}
+
+			titleRes, err := rwSess.CallTool(ctx, &sdkmcp.CallToolParams{
+				Name: "update_item_title",
+				Arguments: map[string]any{
+					"item_id": env.item1.ID,
+					"title":   "OpenWrt — Embedded Linux Router OS",
+				},
+			})
+			if err != nil {
+				t.Fatalf("RW update_item_title: %v", err)
+			}
+			titleOut := decodeStructured[mcptransport.ItemDetailOutput](t, titleRes)
+			if titleOut.Item.Title != "OpenWrt — Embedded Linux Router OS" {
+				t.Fatalf("expected updated title, got %q", titleOut.Item.Title)
+			}
+			if titleOut.Item.OriginalTitle != env.item1.OriginalTitle {
+				t.Fatalf("expected OriginalTitle preserved (%q), got %q", env.item1.OriginalTitle, titleOut.Item.OriginalTitle)
+			}
+			if titleOut.Item.Note != newNote {
+				t.Fatalf("SAFETY REDLINE (%s): update_item_title altered Note! got=%q want=%q", mode.name, titleOut.Item.Note, newNote)
 			}
 		})
 	}

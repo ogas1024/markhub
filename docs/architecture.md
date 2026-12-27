@@ -70,6 +70,7 @@ markhub/
 ├── AGENTS.md                       # 仓库级 AI Agent 协作指南
 ├── mise.toml                       # 开发与 CI 统一工具链版本锁定（go/node/pnpm/sqlc/golangci-lint）与任务
 ├── docs/                           # requirements.md / architecture.md / research.md
+├── skills/                         # 跨宿主可分发的用户级 Agent Skill（如 markhub-inbox）
 ├── shared/
 │   └── url-rules.json              # Go 后端与 TS 扩展共享的声明式 URL 识别/去重规则
 ├── openapi/
@@ -587,7 +588,7 @@ REST 路由由 **Chi + Huma v2** 自动生成 `openapi/openapi.json`（OpenAPI 3
 | | `GET /tokens`、`POST /tokens`、`DELETE /tokens/{id}` | 签发（仅返回一次明文）与吊销 API Token |
 | **条目与检索** | `GET /items` | 组合筛选（`folder_id` / `inbox` / `trash` / `tag_id` / `platform` / `kind` / `q`）+ 分页 + 命中字段高亮 |
 | | `POST /items`、`POST /ingest` | 新增条目（命中精确去重返回 `200` + `duplicate: true` 与已有条目）；`POST /ingest` 为未来 Stash 契约 |
-| | `GET / PATCH / DELETE /items/{id}` | 详情、编辑（URL［重规范化、重推导 `platform`/`kind`、清理陈旧 `external_id` 与活跃条目判重 `409`］/标题/`note`/文件夹/标签）、软删进回收站 |
+| | `GET / PATCH / DELETE /items/{id}` | 详情、编辑（URL［重规范化、重推导 `platform`/`kind`、清理陈旧 `external_id` 与活跃条目判重 `409`］/标题/`note`/文件夹/标签；CLI 提供 `markhub item get` 与仅限标题的 `markhub item update <id> --title ...`）、软删进回收站 |
 | | `POST /items/{id}/restore`、`DELETE /items/{id}/purge` | 从回收站还原；彻底清除并写入 Tombstone（仅 Web Session） |
 | | `POST /items/check-url`、`POST /items/probe-title`、`GET /items/canonical-keys` | URL 规范化与判重预检；轻量 SSRF-safe & 代理感知的网页 `<head>`（≤128 KiB）标题探测（`og:title`→`twitter:title`→`<title>`，短超时、不写库，供快速保存自动填充与详情抽屉「刷新标题」使用；无标题创建条目时异步入队 `fetch_title` 仅在标题仍为未修改兜底值时回填）；M2 扩展本地哈希同步（含轻量 `has_thumbnail` 布尔标记以支持本地零上报缺图判断） |
 | | `GET /thumbnails/{item_id}`、`POST /items/{id}/thumbnail/refresh`、`PUT /items/{id}/thumbnail` | 鉴权返回本地 WebP 封面（带 `ETag`，前端带 `?v=updated_at` 破缓存）；按需异步拉取/轻量探测网页 `<head>`（`og:image`→`twitter:image`→`apple-touch-icon`→高分 `<link rel="icon">`→`/favicon.ico`，默认 `force=false` 已有封面不覆盖以守护 D21）；直传原始图片字节转码替换（Web Session 与读写 Token 均可用，区分 `meta.thumbnail_kind=cover\|icon`） |
@@ -612,7 +613,7 @@ REST 路由由 **Chi + Huma v2** 自动生成 `openapi/openapi.json`（OpenAPI 3
 | `export_library_digest` | RO | 按条件导出全库紧凑摘要（支持按文件夹、Inbox、平台、标签分片） |
 | `export_structure_yaml` | RO | 导出当前 `structure.yaml` 与 `structure_version` |
 | `search_items` | RO | 元数据检索（返回命中字段高亮与片段） |
-| `get_item_detail` | RO | 读取单条完整 `note`、`meta` 与截断 README |
+| `get_item_detail` / `update_item_title` | RO / RW | 读取单条完整 `note`、`meta` 与截断 README；或安全修正单条 `title`（结构上禁止修改 `note` 或删除条目） |
 | `list_draft_tags` | RO | 列出全部待整理 `draft` 标签、使用次数及样例条目 |
 | `propose_structure_plan` | RW | 提交修改后的 YAML 做 Dry-run 校验，返回终端摘要 + Web 预览链接 `/plans/:id` |
 | `apply_plan` | RW | 确认应用指定 `PendingPlan`（自动打结构快照） |

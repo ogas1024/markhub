@@ -594,6 +594,24 @@ func (c *Client) GetItem(ctx context.Context, id string) (Item, error) {
 	return out, err
 }
 
+// UpdateItemTitle updates only an Item's title via PATCH /api/v1/items/{id}.
+// It intentionally sends only the "title" field so personal Note, Folder, Tags, and URL are never modified.
+func (c *Client) UpdateItemTitle(ctx context.Context, id, title string) (Item, error) {
+	trimmedID := strings.TrimSpace(id)
+	if trimmedID == "" {
+		return Item{}, errors.New("item id is required")
+	}
+	trimmedTitle := strings.TrimSpace(title)
+	if trimmedTitle == "" {
+		return Item{}, errors.New("title cannot be empty")
+	}
+	var out Item
+	err := c.doJSON(ctx, http.MethodPatch, "/api/v1/items/"+url.PathEscape(trimmedID), nil, map[string]string{
+		"title": trimmedTitle,
+	}, &out)
+	return out, err
+}
+
 func (c *Client) ListTags(ctx context.Context, query, status string) (ListTagsResponse, error) {
 	params := url.Values{}
 	if strings.TrimSpace(query) != "" {

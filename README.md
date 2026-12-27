@@ -53,10 +53,11 @@ markhub tags create --name tech/soft-router --alias 软路由 --alias openwrt --
 markhub tags update tech/soft-router --promote-alias 软路由
 markhub tags merge raw-router --into 软路由 --add-as-alias=true
 
-# 2. 导出紧凑 NDJSON 摘要或当前结构 YAML，或带高亮检索条目
+# 2. 导出紧凑 NDJSON 摘要或当前结构 YAML，检索条目或安全修正占位标题
 markhub digest --inbox > inbox.ndjson
 markhub export-structure > structure.yaml
 markhub search "软路由" --platform bilibili
+markhub item update itm_01J... --title "修正后的清晰标题"
 
 # 3. 编辑 structure.yaml 后提交 Dry-run 变更计划（终端打印 Diff 摘要 + Web /plans/:id 预览链接）
 markhub plan apply structure.yaml
@@ -109,7 +110,25 @@ markhub start-page set start.json
 }
 ```
 
-MCP 暴露的 10 组高杠杆深度工具：`get_guide` / `update_guide`、`export_library_digest`、`export_structure_yaml`、`search_items`、`get_item_detail`、`list_draft_tags`、`propose_structure_plan`、`apply_plan`、`list_snapshots` / `restore_snapshot`、`batch_update_items`。
+MCP 暴露的 10 组高杠杆深度工具：`get_guide` / `update_guide`、`export_library_digest`、`export_structure_yaml`、`search_items`、`get_item_detail` / `update_item_title`、`list_draft_tags`、`propose_structure_plan`、`apply_plan`、`list_snapshots` / `restore_snapshot`、`batch_update_items`。
+
+### 配套用户 Skill：Inbox 智能整理（`skills/markhub-inbox`）
+
+仓库附带跨宿主可用的用户级 Agent Skill [skills/markhub-inbox/SKILL.md](./skills/markhub-inbox/SKILL.md)（优先使用 MCP、无 MCP 时自动回退 `markhub` CLI；按「零网络 → 轻量抓取 → 本机浏览器」三层策略在本机核验模糊/占位标题，遵循 `Guide` 与正式标签并走 `PendingPlan` Dry-run 人工确认闭环）。
+
+将其安装到本机全局 Skill 目录后，在任意工作区直接说「帮我整理 MarkHub Inbox」即可触发：
+
+```bash
+# Antigravity / Codex / OpenCode（通用 ~/.agents/skills）
+mkdir -p ~/.agents/skills
+cp -R skills/markhub-inbox ~/.agents/skills/markhub-inbox
+# 若已克隆仓库并希望随 git pull 自动更新，也可改用软链：
+# ln -s "$(pwd)/skills/markhub-inbox" ~/.agents/skills/markhub-inbox
+
+# Claude Code（~/.claude/skills）
+mkdir -p ~/.claude/skills
+cp -R skills/markhub-inbox ~/.claude/skills/markhub-inbox
+```
 
 ## Zen / Firefox 浏览器扩展（`extension/`）
 
