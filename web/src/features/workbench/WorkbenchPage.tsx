@@ -4,12 +4,9 @@ import {
   AlertTriangle,
   Copy,
   ExternalLink,
-  Folder,
   FolderInput,
-  Inbox,
   LayoutGrid,
   List,
-  Lock,
   Pencil,
   Plus,
   RefreshCw,
@@ -25,6 +22,7 @@ import {
   ContextMenu,
   type ContextMenuEntry,
 } from "../../components/ContextMenu";
+import { FolderPickerDialog } from "../../components/FolderPickerDialog";
 import {
   shouldBypassContextMenu,
   type ContextMenuAnchor,
@@ -114,6 +112,7 @@ export function WorkbenchPage({
   onSelectItem,
   folders,
   folderTree,
+  inboxCount,
   smartLists,
   tags,
   draftStats,
@@ -136,6 +135,7 @@ export function WorkbenchPage({
   onSelectItem: (item: ItemDTO | null) => void;
   folders: FolderDTO[];
   folderTree: FolderTreeNodeDTO[];
+  inboxCount?: number;
   smartLists: SmartListDTO[];
   tags: TagDTO[];
   draftStats?: DraftTagStatsDTO;
@@ -190,7 +190,6 @@ export function WorkbenchPage({
     key: scopeKey,
     ids: new Set(),
   });
-  const [batchFolderId, setBatchFolderId] = useState<string>("__unchanged__");
   const [batchAddTag, setBatchAddTag] = useState("");
   const [actionError, setActionError] = useState("");
   const [toastMessage, setToastMessage] = useState("");
@@ -199,6 +198,11 @@ export function WorkbenchPage({
     item: ItemDTO;
     anchor: ContextMenuAnchor;
   } | null>(null);
+  const [folderPicker, setFolderPicker] = useState<
+    | { mode: "single"; item: ItemDTO }
+    | { mode: "batch"; ids: string[] }
+    | null
+  >(null);
 
   const showToast = useCallback((message: string) => {
     setToastMessage(message);
@@ -532,33 +536,26 @@ export function WorkbenchPage({
   const batchMutation = useMutation({
     mutationFn: async () => {
       const ids = Array.from(selectedIds);
-      if (ids.length === 0) return;
-      const body: {
-        item_ids: string[];
-        folder_id?: string | null;
-        add_tags?: string[];
-        create_draft_tags?: boolean;
-      } = { item_ids: ids };
-      if (batchFolderId !== "__unchanged__") {
-        body.folder_id = batchFolderId === "__inbox__" ? null : batchFolderId;
-      }
-      if (batchAddTag.trim()) {
-        body.add_tags = [batchAddTag.trim()];
-        body.create_draft_tags = true;
-      }
-      const { error } = await api.POST("/api/v1/items/batch", { body });
+      const tagName = batchAddTag.trim();
+      if (ids.length === 0 || !tagName) return null;
+      const { error } = await api.POST("/api/v1/items/batch", {
+        body: {
+          item_ids: ids,
+          add_tags: [tagName],
+          create_draft_tags: true,
+        },
+      });
       if (error) throw error;
+      return { count: ids.length, tagName };
     },
-    onSuccess: () => {
+    onSuccess: (res) => {
       setSelectedIds(new Set());
-      setBatchFolderId("__unchanged__");
       setBatchAddTag("");
       setActionError("");
-      void qc.invalidateQueries({ queryKey: ["items"] });
-      void qc.invalidateQueries({ queryKey: ["folders"] });
-      void qc.invalidateQueries({ queryKey: ["tags"] });
-      void qc.invalidateQueries({ queryKey: ["smartlists"] });
-      void qc.invalidateQueries({ queryKey: ["smartlist-items"] });
+      invalidateLibrary();
+      if (res) {
+        showToast(`已为 ${res.count} 项追加标签 #${res.tagName}`);
+      }
     },
     onError: (err) => setActionError(extractErrorDetail(err)),
   });
@@ -696,37 +693,6 @@ export function WorkbenchPage({
     }
 
     const isMultiSelected = selectedIds.size > 1 && selectedIds.has(item.id);
-    const buildMoveSubmenu = (
-      currentFolderId: string | null | undefined,
-      onPick: (targetFolderId: string | null, label: string) => void,
-    ): ContextMenuEntry[] => {
-      const submenu: ContextMenuEntry[] = [
-        {
-          id: "move-inbox",
-          label: "收件箱 (Inbox)",
-          icon: <Inbox className="h-3.5 w-3.5" />,
-          active: currentFolderId === null,
-          onSelect: () => onPick(null, "收件箱"),
-        },
-      ];
-      if (folderOptions.length > 0) {
-        submenu.push({ type: "separator", id: "sep-folders" });
-        for (const f of folderOptions) {
-          submenu.push({
-            id: `move-folder-${f.id}`,
-            label: f.path,
-            icon: f.isPrivate ? (
-              <Lock className="h-3.5 w-3.5" />
-            ) : (
-              <Folder className="h-3.5 w-3.5" />
-            ),
-            active: currentFolderId === f.id,
-            onSelect: () => onPick(f.id, f.path),
-          });
-        }
-      }
-      return submenu;
-    };
 
     if (isMultiSelected) {
       const batchIds = Array.from(selectedIds);
@@ -737,9 +703,7 @@ export function WorkbenchPage({
           id: "batch-move",
           label: `移动已选 ${count} 项到文件夹…`,
           icon: <FolderInput className="h-3.5 w-3.5" />,
-          children: buildMoveSubmenu(undefined, (folderId, folderLabel) => {
-            moveBatchItemsMutation.mutate({ ids: batchIds, folderId, folderLabel });
-          }),
+          onSelect: () => setFolderPicker({ mode: "batch", ids: batchIds }),
         },
         { type: "separator", id: "sep-batch-trash" },
         {
@@ -794,9 +758,7 @@ export function WorkbenchPage({
         id: "move-folder",
         label: "移动到文件夹…",
         icon: <FolderInput className="h-3.5 w-3.5" />,
-        children: buildMoveSubmenu(item.folder_id ?? null, (folderId, folderLabel) => {
-          moveSingleItemMutation.mutate({ itemId: item.id, folderId, folderLabel });
-        }),
+        onSelect: () => setFolderPicker({ mode: "single", item }),
       },
       {
         id: "refresh-thumbnail",
@@ -829,37 +791,35 @@ export function WorkbenchPage({
       <span className="font-mono font-medium tabular-nums text-zinc-800 dark:text-zinc-200">
         已选 {selectedIds.size} 项
       </span>
-      <select
-        aria-label="批量移动到文件夹"
-        value={batchFolderId}
-        onChange={(e) => setBatchFolderId(e.target.value)}
-        className="rounded-md border border-zinc-200 bg-white px-2 py-1 text-xs outline-none dark:border-zinc-700 dark:bg-zinc-950"
+      <button
+        type="button"
+        disabled={moveBatchItemsMutation.isPending}
+        onClick={() => setFolderPicker({ mode: "batch", ids: Array.from(selectedIds) })}
+        className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800"
       >
-        <option value="__unchanged__">保持原文件夹</option>
-        <option value="__inbox__">移至收件箱 (Inbox)</option>
-        {folderOptions.map((f) => (
-          <option key={f.id} value={f.id}>
-            移至 {f.path}
-          </option>
-        ))}
-      </select>
+        <FolderInput className="h-3.5 w-3.5 text-zinc-400" />
+        {moveBatchItemsMutation.isPending ? "移动中…" : "移动到文件夹…"}
+      </button>
       <input
         type="text"
         value={batchAddTag}
         onChange={(e) => setBatchAddTag(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && batchAddTag.trim() && !batchMutation.isPending) {
+            e.preventDefault();
+            batchMutation.mutate();
+          }
+        }}
         placeholder="批量追加标签名（可选）"
         className="w-full rounded-md border border-zinc-200 bg-white px-2.5 py-1 text-xs outline-none sm:w-44 dark:border-zinc-700 dark:bg-zinc-950"
       />
       <button
         type="button"
-        disabled={
-          batchMutation.isPending ||
-          (batchFolderId === "__unchanged__" && !batchAddTag.trim())
-        }
+        disabled={batchMutation.isPending || !batchAddTag.trim()}
         onClick={() => batchMutation.mutate()}
         className="rounded-md bg-zinc-900 px-2.5 py-1 text-xs font-medium text-white disabled:opacity-40 dark:bg-zinc-100 dark:text-zinc-900"
       >
-        {batchMutation.isPending ? "执行中…" : "应用批量调整"}
+        {batchMutation.isPending ? "执行中…" : "追加标签"}
       </button>
       <button
         type="button"
@@ -1199,6 +1159,42 @@ export function WorkbenchPage({
         entries={itemContextMenuEntries}
         onClose={() => setItemContextMenu(null)}
         ariaLabel="条目操作菜单"
+      />
+
+      <FolderPickerDialog
+        open={folderPicker !== null}
+        title={
+          folderPicker?.mode === "batch"
+            ? `移动已选 ${folderPicker.ids.length} 项到文件夹`
+            : "移动到文件夹"
+        }
+        subtitle={
+          folderPicker?.mode === "single" ? folderPicker.item.title : undefined
+        }
+        folderTree={folderTree}
+        currentFolderId={
+          folderPicker?.mode === "single"
+            ? (folderPicker.item.folder_id ?? null)
+            : undefined
+        }
+        inboxCount={inboxCount}
+        onClose={() => setFolderPicker(null)}
+        onSelect={(folderId, folderLabel) => {
+          if (!folderPicker) return;
+          if (folderPicker.mode === "single") {
+            moveSingleItemMutation.mutate({
+              itemId: folderPicker.item.id,
+              folderId,
+              folderLabel,
+            });
+          } else {
+            moveBatchItemsMutation.mutate({
+              ids: folderPicker.ids,
+              folderId,
+              folderLabel,
+            });
+          }
+        }}
       />
 
       {toastMessage && (
