@@ -1,32 +1,64 @@
 name: Dependabot auto-merge
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, reopened, synchronize, ready_for_review]
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
 
 permissions: {}
 
 jobs:
   auto-merge:
     if: >-
-      github.event.pull_request.user.login == 'dependabot[bot]' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      !github.event.pull_request.draft
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      startsWith(github.event.workflow_run.head_branch, 'dependabot/') &&
+      github.event.workflow_run.pull_requests[0].base.ref == 'main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     steps:
-      # This job has write access. Never check out or run the PR's code.
-      - uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-        id: metadata
-      - name: Queue verified non-major updates behind main's required checks
-        if: >-
-          steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
-          steps.metadata.outputs.update-type == 'version-update:semver-minor'
+      # Use only GitHub API data. Never load PR code, caches or artifacts here.
+      - name: Verify the tested commit and queue only patch and minor updates
         env:
           GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: gh pr merge "$PR" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$HEAD_SHA"
+          PR: ${{ github.event.workflow_run.pull_requests[0].number }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" > pr.json
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/commits" > commits.json
+          ruby -rjson -ryaml <<'RUBY'
+          pr = JSON.parse(File.read("pr.json"))
+          commits = JSON.parse(File.read("commits.json"))
+          def skip(reason)
+            puts "Skipping: #{reason}"
+            exit 0
+          end
+          bot = "dependabot[bot]"
+          skip("not an open bot PR") unless pr["state"] == "open" && !pr["draft"] &&
+            pr.dig("user", "login") == bot && pr.dig("base", "ref") == "main" &&
+            pr.dig("head", "repo", "full_name") == ENV.fetch("GITHUB_REPOSITORY")
+          skip("already queued") if pr["auto_merge"]
+          sha = ENV.fetch("HEAD_SHA")
+          skip("changed or mixed commits") unless pr.dig("head", "sha") == sha &&
+            pr["commits"] == 1 && commits.size == 1 && commits.first["sha"] == sha
+          commit = commits.first
+          skip("unverified author") unless commit.dig("author", "login") == bot &&
+            commit.dig("committer", "login") == "web-flow" &&
+            commit.dig("commit", "verification", "verified") == true
+
+          # Read the signed Dependabot trailer, never the editable PR title or body.
+          trailer = commit.dig("commit", "message")[/^---\nupdated-dependencies:\n.*?^\.\.\.$/m]
+          skip("missing metadata") unless trailer
+          updates = YAML.safe_load(trailer).fetch("updated-dependencies")
+          allowed = %w[version-update:semver-patch version-update:semver-minor]
+          skip("major or unknown update") unless updates.is_a?(Array) && !updates.empty? &&
+            updates.all? { |dep| dep.is_a?(Hash) && allowed.include?(dep["update-type"]) }
+          puts "Verified #{updates.size} updates for PR ##{ENV.fetch('PR')}"
+          exec("gh", "pr", "merge", ENV.fetch("PR"), "--repo", ENV.fetch("GITHUB_REPOSITORY"),
+               "--auto", "--squash", "--match-head-commit", sha)
+          RUBY

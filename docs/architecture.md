@@ -703,7 +703,7 @@ markhub.example.com {
 
 - **Secret Scanning + Push Protection**：强拦截任何意外提交的 `MARKHUB_SECRET_KEY`、GitHub PAT、Raindrop Token、WebDAV 密码或 B 站 Cookie。
 - **Dependabot**（`.github/dependabot.yml`）从周一到周五依次检查 Go、Web、扩展、Docker 和 GitHub Actions。每项最多同时保留 2 个版本更新 PR，minor 和 patch 合成一组，major 单独提。安全更新独立处理，不等周检。
-- **自动合并**（`.github/workflows/dependabot.yml`）只读取本仓库 Dependabot PR 的元数据，不检出 PR 代码。签名验证通过且最高升级级别为 minor 或 patch 时启用 GitHub 原生 squash 自动合并。仓库须开启 Allow auto-merge，`main` 要求分支跟上最新提交且 Go、Web、Extension、Docker 四项 CI 全部通过。大版本、无法识别的升级和卡住的 PR 由 `/iterate` 定期复核。
+- **自动合并**（`.github/workflows/dependabot.yml`）由 CI 成功完成事件触发，只读取 GitHub API，不检出 PR 代码或下载构建产物。确认本仓库 Dependabot PR 只有一个经签名验证的提交，且与通过测试的提交一致、每项升级均为 minor 或 patch 时启用 GitHub 原生 squash 自动合并。仓库须开启 Allow auto-merge，`main` 要求分支跟上最新提交且 Go、Web、Extension、Docker 四项 CI 全部通过。大版本、无法识别的升级和卡住的 PR 由 `/iterate` 定期复核。
 
 ### 9.4 VPS 更新衔接与迁移保护（基于公开 GHCR）
 
