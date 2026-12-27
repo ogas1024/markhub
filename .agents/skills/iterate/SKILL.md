@@ -18,6 +18,7 @@ Pick the highest-value cohesive batch of open GitHub Issues, implement and verif
 2. Load open issues and open PRs:
    - `GH_PAGER=cat gh issue list --state open --limit 100 --json number,title,labels,body,comments,createdAt`
    - `GH_PAGER=cat gh pr list --state open --json number,title,headRefName,body,files`
+   - For Dependabot PRs, also check age, CI, merge state and auto-merge. Surface security updates immediately. Once a week (oldest outstanding PR ≥ 7 days), prioritize a dedicated dependency batch after P0s and explicit user priorities. Include major upgrades and stalled updates. Refresh stale branches and rerun checks, review breaking changes and release requirements, and leave healthy queued auto-merges alone. When consolidating, verify each replacement on main before closing superseded PRs. Do not mix dependency work into a scoped feature batch.
 3. Treat every issue labeled `in-progress` or referenced by an open PR (`Closes #N`) as actively claimed, and read its latest claim comment to note its tentative touched modules. (If the user asks to clear stale locks, verify no active PR exists before removing `in-progress`.)
 
 **Done when**: `origin/main`, all open issues, open PRs, and active `in-progress` claims are loaded.

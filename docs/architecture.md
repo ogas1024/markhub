@@ -695,14 +695,15 @@ markhub.example.com {
 
 | 工作流 | 触发时机 | 职责 |
 |---|---|---|
-| **`ci.yml`** | 每次 PR / Push `main` | 通过 `jdx/mise-action` 装齐与本地一致的 Go/Node/pnpm/sqlc/golangci-lint：<br>① Go：`go test -race ./...` + `golangci-lint` + `sqlc generate` / `openapi.json` 零漂移校验；<br>② **跨语言规则一致性测试**：用同一份 `shared/url-rules.json` 同时跑 Go `urlnorm` 与 TS 规则单测；<br>③ Web：`pnpm typecheck`（消费 OpenAPI 生成类型）+ `lint` + `build`；<br>④ Docker 多阶段构建冒烟测试（不推送） |
+| **`ci.yml`** | 每次 PR / Push `main` | 通过 `jdx/mise-action` 装齐与本地一致的 Go/Node/pnpm/sqlc/golangci-lint：<br>① Go：`go test -race ./...` + `golangci-lint` + `sqlc generate` / `openapi.json` 零漂移校验；<br>② **跨语言规则一致性测试**：用同一份 `shared/url-rules.json` 同时跑 Go `urlnorm` 与 TS 规则单测；<br>③ Web：`pnpm typecheck`（消费 OpenAPI 生成类型）+ `lint` + `build`；<br>④ 扩展类型检查、Lint、测试、双浏览器构建与 XPI 打包；⑤ Docker 多阶段构建冒烟测试（不推送） |
 | **`release.yml`** | 推送 `v*` Tag（如 `v0.1.0`） | ① 构建多架构 Docker 镜像（`linux/amd64`、`linux/arm64`）推送到公开 **GHCR**（`ghcr.io/ogas1024/markhub`）并附带 **Artifact Attestations** 构建来源证明；<br>② 编译本机用的跨平台 CLI/MCP 单二进制（`darwin_arm64` 给本机 Mac、`linux_amd64` 等）+ `checksums.txt` 自动发布到 **GitHub Releases**（同步 Tag 版本至 Zen/Firefox `.xpi` 扩展包；配置 AMO Secrets 时自动 `unlisted` 签名并发布 `updates.json` 供 `update_url` 自动更新，未配置时回退至未签名 `.xpi`）；<br>③ 依据 `.github/release.yml` 按 PR Label 自动生成分类 Changelog |
 | **`codeql.yml`** | PR + 每周定时 | 对 Go 与 TypeScript 做静态安全扫描，重点守护公网 443 鉴权、SQL 拼接、SSRF 与 XSS |
 
 ### 9.3 安全防护与依赖保鲜
 
 - **Secret Scanning + Push Protection**：强拦截任何意外提交的 `MARKHUB_SECRET_KEY`、GitHub PAT、Raindrop Token、WebDAV 密码或 B 站 Cookie。
-- **Dependabot（`.github/dependabot.yml`）**：按周自动检查 `gomod`、`npm`（`web/` 与 M2 `extension/`）、`docker` 基础镜像及 `github-actions` 的安全/版本更新，自动提 PR 经 CI 验证后合并，彻底消除长期自托管的依赖腐烂。
+- **Dependabot**（`.github/dependabot.yml`）从周一到周五依次检查 Go、Web、扩展、Docker 和 GitHub Actions。每项最多同时保留 2 个版本更新 PR，minor 和 patch 合成一组，major 单独提。安全更新独立处理，不等周检。
+- **自动合并**（`.github/workflows/dependabot.yml`）只读取本仓库 Dependabot PR 的元数据，不检出 PR 代码。签名验证通过且最高升级级别为 minor 或 patch 时启用 GitHub 原生 squash 自动合并。仓库须开启 Allow auto-merge，`main` 要求分支跟上最新提交且 Go、Web、Extension、Docker 四项 CI 全部通过。大版本、无法识别的升级和卡住的 PR 由 `/iterate` 定期复核。
 
 ### 9.4 VPS 更新衔接与迁移保护（基于公开 GHCR）
 
