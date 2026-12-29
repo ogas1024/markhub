@@ -3,7 +3,36 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ItemDetailDrawer } from "./ItemDetailDrawer";
-import type { ItemDTO } from "../../lib/types";
+import type { FolderTreeNodeDTO, ItemDTO } from "../../lib/types";
+
+const SAMPLE_FOLDER_TREE: FolderTreeNodeDTO[] = [
+  {
+    id: "fld_01JTECH",
+    name: "技术",
+    icon: "",
+    sort_order: 0,
+    is_private: false,
+    item_count: 1,
+    subtree_item_count: 2,
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+    children: [
+      {
+        id: "fld_01JGO",
+        name: "Go",
+        parent_id: "fld_01JTECH",
+        icon: "",
+        sort_order: 0,
+        is_private: false,
+        item_count: 1,
+        subtree_item_count: 1,
+        created_at: "2026-12-01T00:00:00Z",
+        updated_at: "2026-12-01T00:00:00Z",
+        children: [],
+      },
+    ],
+  },
+];
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -33,7 +62,7 @@ function makeItem(overrides: Partial<ItemDTO> = {}): ItemDTO {
   };
 }
 
-function renderDrawer(initialItem: ItemDTO, onUpdatedSpy = vi.fn()) {
+function renderDrawer(initialItem: ItemDTO, onUpdatedSpy = vi.fn(), onClose = vi.fn()) {
   const qc = new QueryClient({
     defaultOptions: {
       queries: { retry: false },
@@ -46,9 +75,9 @@ function renderDrawer(initialItem: ItemDTO, onUpdatedSpy = vi.fn()) {
     return (
       <ItemDetailDrawer
         item={item}
-        folderOptions={[{ id: "fld_01JTECH", name: "技术", path: "技术", depth: 0, isPrivate: false }]}
+        folderTree={SAMPLE_FOLDER_TREE}
         allTags={[]}
-        onClose={vi.fn()}
+        onClose={onClose}
         onUpdated={(next) => {
           setItem(next);
           onUpdatedSpy(next);
@@ -167,7 +196,7 @@ describe("ItemDetailDrawer manual title refresh (#87)", () => {
     vi.restoreAllMocks();
   });
 
-  it("populates title input on 刷新标题 without auto-saving, and persists only after clicking 保存更改", async () => {
+  it("populates the editable title on 刷新标题 and auto-saves it after the debounce", async () => {
     const requests: Array<{ url: string; method: string; body?: Record<string, unknown> }> = [];
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const urlStr = typeof input === "string" ? input : input instanceof Request ? input.url : input.toString();
@@ -211,17 +240,16 @@ describe("ItemDetailDrawer manual title refresh (#87)", () => {
       expect(titleInput.value).toBe("GitHub - ogas1024/markhub: Self-hosted bookmark hub"),
     );
 
-    // Must NOT auto-commit to DB or trigger thumbnail refresh.
+    // Leave time for corrections without refreshing the thumbnail.
     expect(onUpdated).not.toHaveBeenCalled();
     expect(requests.some((r) => r.method === "PATCH")).toBe(false);
     expect(requests.some((r) => r.url.includes("/thumbnail/refresh"))).toBe(false);
-    expect(screen.getByText("已获取网页标题，请确认后点击「保存更改」")).toBeTruthy();
+    expect(screen.getByText("已获取网页标题，将自动保存")).toBeTruthy();
 
-    // Clicking 保存更改 persists the reviewed title.
-    fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
-    await waitFor(() => expect(onUpdated).toHaveBeenCalledTimes(1));
+    await screen.findByText("已自动保存", {}, { timeout: 2000 });
+    expect(onUpdated).toHaveBeenCalledTimes(1);
     const patchReq = requests.find((r) => r.method === "PATCH");
-    expect(patchReq?.body?.title).toBe("GitHub - ogas1024/markhub: Self-hosted bookmark hub");
+    expect(patchReq?.body).toEqual({ title: "GitHub - ogas1024/markhub: Self-hosted bookmark hub" });
   });
 
   it("shows graceful failure feedback and preserves current title when site blocks probing", async () => {
@@ -242,5 +270,148 @@ describe("ItemDetailDrawer manual title refresh (#87)", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("拒绝访问");
     expect(titleInput.value).toBe("MarkHub 仓库");
+  });
+});
+
+describe("ItemDetailDrawer folder tree selector (#111)", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("changes folder via FolderTreeSelect and immediately persists the selected nested folder", async () => {
+    let capturedBody: Record<string, unknown> | undefined;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const rawBody =
+        init?.body ?? (input instanceof Request ? await input.clone().text() : undefined);
+      if (typeof rawBody === "string" && rawBody.trim()) {
+        capturedBody = JSON.parse(rawBody) as Record<string, unknown>;
+      }
+      return jsonResponse({
+        ...makeItem(),
+        folder_id: "fld_01JGO",
+        folder_name: "Go",
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const onUpdated = vi.fn();
+    renderDrawer(makeItem(), onUpdated);
+
+    const folderTrigger = screen.getByRole("combobox", { name: "所属文件夹" });
+    expect(folderTrigger).toHaveTextContent("技术");
+
+    fireEvent.click(folderTrigger);
+    fireEvent.click(screen.getByRole("option", { name: "Go" }));
+    expect(folderTrigger).toHaveTextContent("技术 / Go");
+
+    await waitFor(() => expect(onUpdated).toHaveBeenCalledTimes(1));
+    expect(capturedBody).toEqual({ folder_id: "fld_01JGO" });
+  });
+
+  it("disables FolderTreeSelect when Item is in Trash", () => {
+    renderDrawer(makeItem({ deleted_at: "2026-12-24T12:00:00Z" }));
+    expect(screen.getByRole("combobox", { name: "所属文件夹" })).toBeDisabled();
+  });
+});
+
+describe("ItemDetailDrawer auto-save (#105)", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
+  it("flushes a note on blur without committing the URL until Cmd+S", async () => {
+    const requests: unknown[] = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const body = await request.json();
+      requests.push(body);
+      return jsonResponse(makeItem(body));
+    });
+    renderDrawer(makeItem());
+    const note = screen.getByLabelText(/个人笔记/);
+    const url = screen.getByLabelText("链接 URL");
+    fireEvent.change(url, { target: { value: "https://example.org/" } });
+    fireEvent.change(note, { target: { value: "单独保存笔记" } });
+    expect(requests).toHaveLength(0);
+    fireEvent.blur(note);
+    await waitFor(() => expect(requests).toEqual([{ note: "单独保存笔记" }]));
+    expect(url).toHaveValue("https://example.org/");
+    expect(screen.getByText("链接未保存")).toBeInTheDocument();
+    fireEvent.keyDown(url, { key: "s", metaKey: true });
+    await screen.findByText("已保存更改");
+    expect(requests).toEqual([{ note: "单独保存笔记" }, { url: "https://example.org/" }]);
+  });
+
+  it("keeps a rejected URL visible and saves changes queued during the conflict", async () => {
+    let rejectUrl!: () => void;
+    const pending = new Promise<void>((resolve) => { rejectUrl = resolve; });
+    const requests: unknown[] = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const body = await request.json();
+      requests.push(body);
+      if (body.url) {
+        await pending;
+        return jsonResponse({ detail: "链接已存在" }, 409);
+      }
+      return jsonResponse(makeItem(body));
+    });
+    renderDrawer(makeItem());
+    fireEvent.change(screen.getByLabelText("链接 URL"), { target: { value: "https://duplicate.example/" } });
+    fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
+    await waitFor(() => expect(requests).toHaveLength(1));
+    const note = screen.getByLabelText(/个人笔记/);
+    fireEvent.change(note, { target: { value: "继续编辑" } });
+    fireEvent.blur(note);
+    rejectUrl();
+    await waitFor(() => expect(requests).toEqual([{ url: "https://duplicate.example/" }, { note: "继续编辑" }]));
+    expect(screen.getByRole("alert")).toHaveTextContent("链接已存在");
+    expect(screen.getByLabelText("链接 URL")).toHaveValue("https://duplicate.example/");
+  });
+
+  it("serializes tag changes and flushes newer text before allowing close", async () => {
+    let complete!: () => void;
+    const pending = new Promise<void>((resolve) => { complete = resolve; });
+    const requests: unknown[] = [];
+    vi.stubGlobal("fetch", async (request: Request) => {
+      const body = await request.json();
+      requests.push(body);
+      if (requests.length === 1) await pending;
+      return jsonResponse(makeItem(body));
+    });
+    const onClose = vi.fn();
+    renderDrawer(makeItem(), vi.fn(), onClose);
+    const tags = screen.getByLabelText(/标签（虚线/);
+    fireEvent.change(tags, { target: { value: "临时标签" } });
+    fireEvent.keyDown(tags, { key: "Enter" });
+    await waitFor(() => expect(requests).toEqual([{ tag_ids: [], tag_names: ["临时标签"] }]));
+    expect(screen.getByText("保存中…")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "移除标签 临时标签" }));
+    fireEvent.change(screen.getByLabelText(/个人笔记/), { target: { value: "还在修改" } });
+    fireEvent.click(screen.getByRole("button", { name: "关闭详情抽屉" }));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(requests).toHaveLength(1);
+    complete();
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(requests.slice(1)).toEqual([{ tag_ids: [], tag_names: [], note: "还在修改" }]);
+  });
+
+  it("keeps the draft and blocks closing on failure, then allows manual retry", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ detail: "请求超时" }, 503))
+      .mockResolvedValueOnce(jsonResponse(makeItem({ note: "我的笔记" })));
+    vi.stubGlobal("fetch", fetchMock);
+    const onClose = vi.fn();
+    renderDrawer(makeItem(), vi.fn(), onClose);
+    fireEvent.change(screen.getByLabelText(/个人笔记/), { target: { value: "我的笔记" } });
+    fireEvent.click(screen.getByRole("button", { name: "关闭详情抽屉" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("请求超时");
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(/个人笔记/)).toHaveValue("我的笔记");
+    fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
+    await screen.findByText("已自动保存");
+    fireEvent.click(screen.getByRole("button", { name: "关闭详情抽屉" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });

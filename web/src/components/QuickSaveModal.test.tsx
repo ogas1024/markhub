@@ -1,7 +1,37 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { FolderTreeNodeDTO } from "../lib/types";
 import { QuickSaveModal } from "./QuickSaveModal";
+
+const SAMPLE_FOLDER_TREE: FolderTreeNodeDTO[] = [
+  {
+    id: "fld_01JTECH",
+    name: "技术",
+    icon: "",
+    sort_order: 0,
+    is_private: false,
+    item_count: 1,
+    subtree_item_count: 2,
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+    children: [
+      {
+        id: "fld_01JPRIVATE",
+        name: "私密笔记",
+        parent_id: "fld_01JTECH",
+        icon: "",
+        sort_order: 0,
+        is_private: true,
+        item_count: 1,
+        subtree_item_count: 1,
+        created_at: "2026-12-01T00:00:00Z",
+        updated_at: "2026-12-01T00:00:00Z",
+        children: [],
+      },
+    ],
+  },
+];
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -21,9 +51,7 @@ function renderModal(props: Partial<Parameters<typeof QuickSaveModal>[0]> = {}) 
   return render(
     <QueryClientProvider client={qc}>
       <QuickSaveModal
-        folderOptions={[
-          { id: "fld_01JTECH", name: "技术", path: "技术", depth: 0, isPrivate: false },
-        ]}
+        folderTree={SAMPLE_FOLDER_TREE}
         allTags={[]}
         onClose={vi.fn()}
         {...props}
@@ -175,5 +203,54 @@ describe("QuickSaveModal auto-fetch title (#87)", () => {
     const titleInput = screen.getByLabelText("标题（可选）") as HTMLInputElement;
     expect(titleInput.value).toBe("");
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("defaults to Inbox and clears AI recommendation when selecting a private folder via FolderTreeSelect (#111)", async () => {
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const urlStr = typeof input === "string" ? input : input instanceof Request ? input.url : input.toString();
+      if (urlStr.includes("/api/v1/items/check-url")) {
+        return jsonResponse({
+          normalized_url: "https://example.com/article",
+          canonical_key: "web:link:example.com/article",
+          platform: "web",
+          kind: "link",
+          exists: false,
+          tombstoned: false,
+        });
+      }
+      if (urlStr.includes("/api/v1/items/probe-title")) {
+        return jsonResponse({
+          normalized_url: "https://example.com/article",
+          available: true,
+          title: "示例文章",
+          source: "title",
+        });
+      }
+      if (urlStr.includes("/api/v1/ai/recommend")) {
+        return jsonResponse({
+          available: true,
+          folder: { id: "fld_01JTECH", name: "技术", path: "技术", reason: "技术文章" },
+          tags: [],
+        });
+      }
+      return jsonResponse({});
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderModal({ aiRecommendEnabled: true });
+
+    const folderTrigger = screen.getByRole("combobox", { name: "文件夹" });
+    expect(folderTrigger).toHaveTextContent("收件箱 (Inbox)");
+
+    const urlInput = screen.getByLabelText("URL");
+    fireEvent.change(urlInput, { target: { value: "https://example.com/article" } });
+    fireEvent.blur(urlInput);
+
+    await waitFor(() => expect(screen.getByText("技术文章")).toBeInTheDocument());
+
+    fireEvent.click(folderTrigger);
+    fireEvent.click(screen.getByRole("option", { name: "私密笔记" }));
+    expect(folderTrigger).toHaveTextContent("技术 / 私密笔记");
+    expect(screen.queryByText("技术文章")).not.toBeInTheDocument();
   });
 });

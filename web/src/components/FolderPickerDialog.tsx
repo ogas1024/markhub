@@ -10,6 +10,13 @@ import {
   Search,
   X,
 } from "lucide-react";
+import {
+  collectVisibleFolderOptions,
+  filterFolderTree,
+  stepVisibleFolderOption,
+  type FilteredFolderTreeNode,
+  type FolderTreeOption,
+} from "../lib/folderTree";
 import type { FolderTreeNodeDTO } from "../lib/types";
 
 const INBOX_OPTION_ID = "__inbox__";
@@ -29,66 +36,6 @@ export interface FolderPickerDialogProps {
   inboxCount?: number;
   onSelect: (folderId: string | null, folderLabel: string) => void;
   onClose: () => void;
-}
-
-interface FilteredTreeNode {
-  node: FolderTreeNodeDTO;
-  path: string;
-  isPrivate: boolean;
-  matchesSelf: boolean;
-  children: FilteredTreeNode[];
-}
-
-interface PickerOption {
-  id: string;
-  folderId: string | null;
-  label: string;
-  matchesSelf: boolean;
-}
-
-function filterFolderTree(
-  nodes: FolderTreeNodeDTO[] | null | undefined,
-  normalizedQuery: string,
-  parentPath = "",
-  parentPrivate = false,
-): FilteredTreeNode[] {
-  if (!nodes || nodes.length === 0) return [];
-  const out: FilteredTreeNode[] = [];
-  for (const node of nodes) {
-    const path = parentPath ? `${parentPath} / ${node.name}` : node.name;
-    const isPrivate = parentPrivate || node.is_private;
-    const children = filterFolderTree(node.children, normalizedQuery, path, isPrivate);
-    if (!normalizedQuery) {
-      out.push({ node, path, isPrivate, matchesSelf: false, children });
-      continue;
-    }
-    const matchesSelf =
-      node.name.toLowerCase().includes(normalizedQuery) ||
-      path.toLowerCase().includes(normalizedQuery);
-    if (matchesSelf || children.length > 0) {
-      out.push({ node, path, isPrivate, matchesSelf, children });
-    }
-  }
-  return out;
-}
-
-function collectVisibleOptions(
-  nodes: FilteredTreeNode[],
-  collapsed: Record<string, boolean>,
-  isSearching: boolean,
-  out: PickerOption[],
-): void {
-  for (const entry of nodes) {
-    out.push({
-      id: entry.node.id,
-      folderId: entry.node.id,
-      label: entry.path,
-      matchesSelf: entry.matchesSelf,
-    });
-    if (entry.children.length > 0 && (isSearching || !collapsed[entry.node.id])) {
-      collectVisibleOptions(entry.children, collapsed, isSearching, out);
-    }
-  }
 }
 
 export function FolderPickerDialog(props: FolderPickerDialogProps) {
@@ -131,7 +78,7 @@ function FolderPickerDialogContent({
   );
 
   const visibleOptions = useMemo(() => {
-    const out: PickerOption[] = [];
+    const out: FolderTreeOption[] = [];
     if (showInbox) {
       out.push({
         id: INBOX_OPTION_ID,
@@ -140,7 +87,7 @@ function FolderPickerDialogContent({
         matchesSelf: isSearching,
       });
     }
-    collectVisibleOptions(filteredTree, collapsed, isSearching, out);
+    collectVisibleFolderOptions(filteredTree, collapsed, isSearching, out);
     return out;
   }, [showInbox, isSearching, filteredTree, collapsed]);
 
@@ -209,7 +156,7 @@ function FolderPickerDialogContent({
     setCollapsed((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
-  const commitOption = (option: PickerOption) => {
+  const commitOption = (option: FolderTreeOption) => {
     onSelect(option.folderId, option.label);
     onClose();
   };
@@ -218,24 +165,17 @@ function FolderPickerDialogContent({
     if (e.nativeEvent.isComposing) return;
 
     if (e.key === "ArrowDown") {
-      if (visibleOptions.length === 0) return;
+      const next = stepVisibleFolderOption(visibleOptions, activeId, 1);
+      if (!next) return;
       e.preventDefault();
-      const idx = activeId ? visibleOptions.findIndex((o) => o.id === activeId) : -1;
-      const next = visibleOptions[(idx + 1) % visibleOptions.length];
       setActiveOption(next.id, true);
       return;
     }
 
     if (e.key === "ArrowUp") {
-      if (visibleOptions.length === 0) return;
+      const prev = stepVisibleFolderOption(visibleOptions, activeId, -1);
+      if (!prev) return;
       e.preventDefault();
-      const idx = activeId ? visibleOptions.findIndex((o) => o.id === activeId) : -1;
-      const prev =
-        visibleOptions[
-          idx < 0
-            ? visibleOptions.length - 1
-            : (idx - 1 + visibleOptions.length) % visibleOptions.length
-        ];
       setActiveOption(prev.id, true);
       return;
     }
@@ -250,7 +190,7 @@ function FolderPickerDialogContent({
     }
   };
 
-  const renderTreeNodes = (nodes: FilteredTreeNode[]) => (
+  const renderTreeNodes = (nodes: FilteredFolderTreeNode[]) => (
     <ul className="space-y-0.5">
       {nodes.map((entry) => {
         const { node, path, isPrivate, children } = entry;

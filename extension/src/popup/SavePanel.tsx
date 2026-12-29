@@ -12,6 +12,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { kindLabel, platformLabel } from "../shared/format";
+import { isCachedFolderPrivate } from "../shared/localCache";
 import type {
   AIRecommendResponse,
   ExtMessage,
@@ -28,6 +29,7 @@ import type {
   ItemDTO,
   TagDTO,
 } from "../shared/types";
+import { FolderTreeSelect } from "./FolderTreeSelect";
 import { TagInput, type SelectedTagChip } from "./TagInput";
 
 export interface SavePanelProps {
@@ -90,11 +92,10 @@ export function SavePanel({
     return map;
   }, [tags]);
 
-  const selectedFolder = useMemo(
-    () => folders.find((f) => f.id === folderId),
+  const isPrivateTarget = useMemo(
+    () => isCachedFolderPrivate(folders, folderId),
     [folders, folderId],
   );
-  const isPrivateTarget = Boolean(selectedFolder?.isPrivate);
 
   const canUseAI = Boolean(
     settings.aiRecommendEnabled &&
@@ -142,8 +143,7 @@ export function SavePanel({
       setAiSuggestion(null);
       return;
     }
-    const targetFolder = folders.find((f) => f.id === targetFolderId);
-    if (targetFolder?.isPrivate) {
+    if (isCachedFolderPrivate(folders, targetFolderId)) {
       setAiSuggestion(null);
       return;
     }
@@ -512,27 +512,17 @@ export function SavePanel({
             </span>
           )}
         </label>
-        <select
+        <FolderTreeSelect
           id="mh-save-folder"
-          className="mh-select"
+          folders={folders}
           value={folderId}
-          onChange={(e) => {
-            const nextId = e.target.value;
+          onChange={(nextId) => {
             setFolderId(nextId);
-            const nextFolder = folders.find((f) => f.id === nextId);
-            if (nextFolder?.isPrivate) {
+            if (isCachedFolderPrivate(folders, nextId)) {
               setAiSuggestion(null);
             }
           }}
-        >
-          <option value="">收件箱 (Inbox)</option>
-          {folders.map((f) => (
-            <option key={f.id} value={f.id}>
-              {f.path}
-              {f.isPrivate ? " [隐私]" : ""}
-            </option>
-          ))}
-        </select>
+        />
       </div>
 
       {/* Asynchronous non-blocking AI recommendation (F-EXT-1 & A10 silent degradation) */}

@@ -19,6 +19,82 @@ export function isPlatformIndicatorEntity(platform: string, kind: ItemKind): boo
   return false;
 }
 
+export interface CachedFolderTreeNode {
+  folder: CachedFolder;
+  isPrivate: boolean;
+  children: CachedFolderTreeNode[];
+}
+
+export function buildCachedFolderTree(folders: CachedFolder[]): CachedFolderTreeNode[] {
+  const byId = new Map<string, CachedFolderTreeNode>();
+  for (const folder of folders) {
+    byId.set(folder.id, {
+      folder,
+      isPrivate: Boolean(folder.isPrivate),
+      children: [],
+    });
+  }
+
+  const roots: CachedFolderTreeNode[] = [];
+  for (const folder of folders) {
+    const node = byId.get(folder.id)!;
+    const parentId = folder.parentId;
+    if (parentId && parentId !== folder.id && byId.has(parentId)) {
+      byId.get(parentId)!.children.push(node);
+    } else {
+      roots.push(node);
+    }
+  }
+
+  // Propagate parent privacy downward so nested folders under a private folder inherit lock state.
+  const propagatePrivacy = (nodes: CachedFolderTreeNode[], parentPrivate: boolean): void => {
+    for (const node of nodes) {
+      node.isPrivate = parentPrivate || node.isPrivate;
+      if (node.children.length > 0) {
+        propagatePrivacy(node.children, node.isPrivate);
+      }
+    }
+  };
+  propagatePrivacy(roots, false);
+
+  return roots;
+}
+
+export function getAncestorFolderIds(folders: CachedFolder[], folderId: string): string[] {
+  if (!folderId) return [];
+  const byId = new Map<string, CachedFolder>();
+  for (const f of folders) byId.set(f.id, f);
+
+  const ancestors: string[] = [];
+  const visited = new Set<string>([folderId]);
+  let cursor = byId.get(folderId)?.parentId ?? null;
+  while (cursor && !visited.has(cursor)) {
+    visited.add(cursor);
+    const parent = byId.get(cursor);
+    if (!parent) break;
+    ancestors.push(parent.id);
+    cursor = parent.parentId;
+  }
+  return ancestors;
+}
+
+export function isCachedFolderPrivate(folders: CachedFolder[], folderId: string): boolean {
+  if (!folderId) return false;
+  const byId = new Map<string, CachedFolder>();
+  for (const f of folders) byId.set(f.id, f);
+
+  const visited = new Set<string>();
+  let cursor: string | null = folderId;
+  while (cursor && !visited.has(cursor)) {
+    visited.add(cursor);
+    const folder = byId.get(cursor);
+    if (!folder) break;
+    if (folder.isPrivate) return true;
+    cursor = folder.parentId;
+  }
+  return false;
+}
+
 export function flattenFolderTree(
   nodes: FolderTreeNodeDTO[],
   parentPath = "",

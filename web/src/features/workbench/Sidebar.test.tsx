@@ -9,6 +9,7 @@ const defaultMe: Me = {
   auth_method: "session",
   scope: "admin",
   totp_enabled: false,
+  version: "dev",
 };
 
 const sampleFolderTree: FolderTreeNodeDTO[] = [

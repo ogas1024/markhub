@@ -7,7 +7,7 @@
 ### 条目与分类
 
 **Item（条目）**:
-一条对应唯一 URL 的收藏记录，包含标题、个人笔记、自动推导的 **Platform** 与 **Kind**、平台元数据及本地封面缩略图。
+一条对应唯一 URL 的收藏记录，包含标题、个人笔记、自动推导的 **Platform** 与 **Kind**、平台元数据及本地封面缩略图。Web 详情抽屉会自动保存自定义标题、个人笔记、所属文件夹和标签。修改 URL 需手动保存。
 _Avoid_: Bookmark, Link（仅用于指代 `kind=link`）, Entry, Record, Node
 
 **Platform（平台）**:
@@ -53,6 +53,12 @@ _Avoid_: Pending tag, Temp tag, Unverified tag
 _Avoid_: View, Virtual folder, Shelf, Dynamic list
 
 ### 重构与数据安全
+
+**Server Version（服务版本）**:
+当前运行的 MarkHub 服务端构建版本（发布标签或 `dev`），登录后可在系统设置中查看，与组织结构的 `structure_version` 无关。
+
+**API Token**:
+供扩展、CLI 或外部 Agent 使用的具名 Bearer 凭据，权限分为只读与读写。吊销后立即失效，保留记录供审计。
 
 **Guide（整理规则）**:
 一份纯 Markdown 文本，记录个人对 **Folder** 边界、**Tag** 规范与例外的约定，供外部 Agent 重构时遵循。

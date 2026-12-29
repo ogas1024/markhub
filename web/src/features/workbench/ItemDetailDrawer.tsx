@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useImperativeHandle, useRef, type Ref, useState, type KeyboardEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   ChevronDown,
@@ -15,8 +15,10 @@ import {
   X,
 } from "lucide-react";
 import { api, extractErrorDetail } from "../../api/client";
+import { FolderTreeSelect } from "../../components/FolderTreeSelect";
 import { MarkdownView } from "../../components/MarkdownView";
-import { TagInput, type SelectedTagChip } from "../../components/TagInput";
+import { TagInput } from "../../components/TagInput";
+import { findFolderNodeMeta } from "../../lib/folderTree";
 import {
   extractDomain,
   formatCompactNumber,
@@ -27,21 +29,14 @@ import {
   metaNumber,
   metaString,
   safeExternalHref,
-  type FlatFolderOption,
 } from "../../lib/format";
 import {
   buildThumbnailUrl,
   isIconThumbnail,
   triggerMissingThumbnailRefresh,
 } from "../../lib/thumbnail";
-import type { ItemDTO, TagDTO } from "../../lib/types";
-
-class UrlFieldError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "UrlFieldError";
-  }
-}
+import type { FolderTreeNodeDTO, ItemDTO, TagDTO } from "../../lib/types";
+import { useItemEditor, type ItemEditorHandle } from "./useItemEditor";
 
 function formatTitleProbeFailure(reason?: string): string {
   switch (reason) {
@@ -61,16 +56,18 @@ function formatTitleProbeFailure(reason?: string): string {
 }
 
 export function ItemDetailDrawer({
+  ref,
   item,
-  folderOptions,
+  folderTree,
   allTags,
   aiConfigured = false,
   onClose,
   onUpdated,
   onRemoved,
 }: {
+  ref?: Ref<ItemEditorHandle>;
   item: ItemDTO;
-  folderOptions: FlatFolderOption[];
+  folderTree: FolderTreeNodeDTO[];
   allTags: TagDTO[];
   aiConfigured?: boolean;
   onClose: () => void;
@@ -78,25 +75,12 @@ export function ItemDetailDrawer({
   onRemoved: () => void;
 }) {
   const qc = useQueryClient();
-  const [title, setTitle] = useState(item.title);
-  const [url, setUrl] = useState(item.url);
-  const [folderId, setFolderId] = useState(item.folder_id ?? "");
-  const [selectedTags, setSelectedTags] = useState<SelectedTagChip[]>(() =>
-    (item.tags ?? []).map((t) => ({
-      id: t.id,
-      name: t.name,
-      status: t.status,
-      aliases: t.aliases ?? [],
-    })),
-  );
-  const [note, setNote] = useState(item.note);
   const [noteMode, setNoteMode] = useState<"edit" | "preview">("edit");
   const [metaOpen, setMetaOpen] = useState(false);
   const [confirmPurge, setConfirmPurge] = useState(false);
   const [thumbFailedUrl, setThumbFailedUrl] = useState<string | null>(null);
   const [feedback, setFeedback] = useState("");
   const [errorMsg, setErrorMsg] = useState("");
-  const [urlError, setUrlError] = useState("");
   const [titleProbeNotice, setTitleProbeNotice] = useState("");
   const [titleProbeError, setTitleProbeError] = useState("");
   const pollTimersRef = useRef<number[]>([]);
@@ -116,7 +100,7 @@ export function ItemDetailDrawer({
   const thumbFailed = thumbFailedUrl === thumbUrl;
   const isIconThumb = isIconThumbnail(item);
   const effectiveFolderPrivate = Boolean(
-    folderOptions.find((f) => f.id === (item.folder_id ?? ""))?.isPrivate,
+    findFolderNodeMeta(folderTree, item.folder_id)?.isPrivate,
   );
 
   const clearPollTimers = () => {
@@ -136,6 +120,13 @@ export function ItemDetailDrawer({
     void qc.invalidateQueries({ queryKey: ["ai-status"] });
   };
 
+  const editor = useItemEditor(item, (updated) => {
+    onUpdated(updated);
+    invalidateLibrary();
+  });
+  const { draft: { title, note, url, folderId, selectedTags }, urlError } = editor;
+  useImperativeHandle(ref, () => ({ leave: editor.leave }));
+
   const refreshTitleMutation = useMutation({
     mutationFn: async () => {
       const targetUrl = url.trim() || item.url;
@@ -145,21 +136,22 @@ export function ItemDetailDrawer({
       if (error || !data) throw error ?? new Error("获取网页标题失败");
       return data;
     },
-    onSuccess: (res) => {
-      if (res.available && res.title) {
-        setTitle(res.title);
-        setTitleProbeError("");
-        setTitleProbeNotice("已获取网页标题，请确认后点击「保存更改」");
-      } else {
-        setTitleProbeNotice("");
-        setTitleProbeError(formatTitleProbeFailure(res.reason));
-      }
-    },
     onError: (err) => {
       setTitleProbeNotice("");
       setTitleProbeError(extractErrorDetail(err, "获取网页标题失败"));
     },
   });
+
+  const refreshTitle = () => editor.refreshTitle(async () => {
+    const res = await refreshTitleMutation.mutateAsync().catch(() => null);
+    if (!res) return;
+    if (res.available && res.title) {
+      setTitleProbeError("");
+      return res.title;
+    }
+    setTitleProbeNotice("");
+    setTitleProbeError(formatTitleProbeFailure(res.reason));
+  }, () => setTitleProbeNotice("已获取网页标题，将自动保存"));
 
   const refreshThumbnailMutation = useMutation({
     mutationFn: async () => {
@@ -241,77 +233,6 @@ export function ItemDetailDrawer({
     onError: (err) => setErrorMsg(extractErrorDetail(err)),
   });
 
-  const saveMutation = useMutation({
-    mutationFn: async () => {
-      const trimmedUrl = url.trim();
-      if (!trimmedUrl) {
-        throw new UrlFieldError("链接 URL 不能为空");
-      }
-      const urlChanged = trimmedUrl !== item.url;
-      if (urlChanged) {
-        let parsed: URL;
-        try {
-          parsed = new URL(trimmedUrl);
-        } catch {
-          throw new UrlFieldError("请输入有效的 http:// 或 https:// 链接");
-        }
-        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-          throw new UrlFieldError("链接必须以 http:// 或 https:// 开头");
-        }
-      }
-
-      const tagIds = selectedTags.map((t) => t.id).filter((id): id is string => Boolean(id));
-      const tagNames = selectedTags.filter((t) => !t.id).map((t) => t.name);
-      const { data, error, response } = await api.PATCH("/api/v1/items/{id}", {
-        params: { path: { id: item.id } },
-        body: {
-          ...(urlChanged ? { url: trimmedUrl } : {}),
-          title: title.trim() || item.title,
-          folder_id: folderId ? folderId : null,
-          note,
-          tag_ids: tagIds,
-          tag_names: tagNames,
-        },
-      });
-      if (error || !data) {
-        const detail = extractErrorDetail(error, "保存失败");
-        if (response?.status === 409 || (urlChanged && response?.status === 422)) {
-          throw new UrlFieldError(detail);
-        }
-        throw error ?? new Error(detail);
-      }
-      return data;
-    },
-    onSuccess: (updated) => {
-      setErrorMsg("");
-      setUrlError("");
-      setTitleProbeNotice("");
-      setTitleProbeError("");
-      setUrl(updated.url);
-      setFeedback("已保存更改");
-      setTimeout(() => setFeedback(""), 2200);
-      setSelectedTags(
-        (updated.tags ?? []).map((t) => ({
-          id: t.id,
-          name: t.name,
-          status: t.status,
-          aliases: t.aliases ?? [],
-        })),
-      );
-      onUpdated(updated);
-      invalidateLibrary();
-    },
-    onError: (err) => {
-      if (err instanceof UrlFieldError) {
-        setUrlError(err.message);
-        setErrorMsg("");
-        return;
-      }
-      setUrlError("");
-      setErrorMsg(extractErrorDetail(err));
-    },
-  });
-
   const softDeleteMutation = useMutation({
     mutationFn: async () => {
       const { error } = await api.DELETE("/api/v1/items/{id}", {
@@ -358,8 +279,8 @@ export function ItemDetailDrawer({
   const handleShortcutSave = (e: KeyboardEvent) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
       e.preventDefault();
-      if (!isTrashed && !saveMutation.isPending) {
-        saveMutation.mutate();
+      if (!isTrashed) {
+        void editor.flush(true);
       }
     }
   };
@@ -412,7 +333,7 @@ export function ItemDetailDrawer({
           )}
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => void editor.leave(onClose)}
             aria-label="关闭详情抽屉"
             className="rounded-md p-1 text-zinc-400 transition hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
           >
@@ -496,8 +417,9 @@ export function ItemDetailDrawer({
             {!isTrashed && (
               <button
                 type="button"
-                disabled={refreshTitleMutation.isPending || !(url.trim() || item.url)}
-                onClick={() => refreshTitleMutation.mutate()}
+                disabled={refreshTitleMutation.isPending || editor.urlDirty}
+                title={editor.urlDirty ? "请先保存链接更改" : undefined}
+                onClick={refreshTitle}
                 className="inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-2 py-0.5 text-[11px] font-medium text-zinc-700 transition hover:bg-zinc-100 disabled:opacity-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
               >
                 <RefreshCw
@@ -512,8 +434,12 @@ export function ItemDetailDrawer({
             type="text"
             disabled={isTrashed}
             value={title}
+            onBlur={() => {
+              if (!title.trim()) editor.edit({ title: item.title });
+              void editor.flush();
+            }}
             onChange={(e) => {
-              setTitle(e.target.value);
+              editor.edit({ title: e.target.value });
               if (titleProbeNotice) setTitleProbeNotice("");
               if (titleProbeError) setTitleProbeError("");
             }}
@@ -564,8 +490,9 @@ export function ItemDetailDrawer({
             disabled={isTrashed}
             value={url}
             onChange={(e) => {
-              setUrl(e.target.value);
-              if (urlError) setUrlError("");
+              editor.edit({ url: e.target.value });
+              setTitleProbeNotice("");
+              setTitleProbeError("");
             }}
             placeholder="https://example.com/..."
             aria-invalid={Boolean(urlError)}
@@ -610,20 +537,14 @@ export function ItemDetailDrawer({
           >
             所属文件夹
           </label>
-          <select
+          <FolderTreeSelect
             id="detail-folder"
-            disabled={isTrashed}
+            folderTree={folderTree}
             value={folderId}
-            onChange={(e) => setFolderId(e.target.value)}
-            className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-zinc-500 disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-950"
-          >
-            <option value="">收件箱 (Inbox)</option>
-            {folderOptions.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.path}
-              </option>
-            ))}
-          </select>
+            onChange={(folderId) => editor.edit({ folderId })}
+            rootOptionLabel="收件箱 (Inbox)"
+            disabled={isTrashed}
+          />
         </div>
 
         <div>
@@ -637,7 +558,7 @@ export function ItemDetailDrawer({
             inputId="detail-tags"
             allTags={allTags}
             selected={selectedTags}
-            onChange={setSelectedTags}
+            onChange={(selectedTags) => editor.edit({ selectedTags })}
             disabled={isTrashed}
           />
         </div>
@@ -682,7 +603,8 @@ export function ItemDetailDrawer({
               rows={7}
               disabled={isTrashed}
               value={note}
-              onChange={(e) => setNote(e.target.value)}
+              onChange={(e) => editor.edit({ note: e.target.value })}
+              onBlur={() => void editor.flush()}
               placeholder="记录收藏理由、视频分 P / 时间点或备忘…"
               className="w-full resize-y rounded-lg border border-zinc-200 bg-transparent px-3 py-2 font-mono text-xs leading-relaxed outline-none focus:border-zinc-500 disabled:opacity-60 dark:border-zinc-800"
             />
@@ -791,6 +713,11 @@ export function ItemDetailDrawer({
       </div>
 
       <div className="shrink-0 space-y-2 border-t border-zinc-200 bg-zinc-50/70 p-3.5 dark:border-zinc-800 dark:bg-zinc-950/70">
+        {editor.error && (
+          <p role="alert" className="text-xs wrap-anywhere text-red-600 dark:text-red-400">
+            保存失败，点击「保存更改」重试。{editor.error}
+          </p>
+        )}
         {errorMsg && (
           <p role="alert" className="text-xs text-red-600 dark:text-red-400">
             {errorMsg}
@@ -855,20 +782,22 @@ export function ItemDetailDrawer({
             <button
               type="button"
               disabled={softDeleteMutation.isPending}
-              onClick={() => softDeleteMutation.mutate()}
+              onClick={() => void editor.leave(() => softDeleteMutation.mutate())}
               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 px-3 py-1.5 text-xs text-zinc-600 transition hover:border-red-300 hover:bg-red-50 hover:text-red-600 dark:border-zinc-800 dark:text-zinc-400 dark:hover:border-red-900 dark:hover:bg-red-950/40 dark:hover:text-red-400"
             >
               <Trash2 className="h-3.5 w-3.5" />
               移入回收站
             </button>
+            <span aria-live="polite" className="min-w-0 text-center text-[11px] text-zinc-500 dark:text-zinc-400">
+              {editor.error || urlError ? "未保存" : editor.status}
+            </span>
             <button
               type="button"
-              disabled={saveMutation.isPending}
-              onClick={() => saveMutation.mutate()}
+              onClick={() => void editor.flush(true)}
               className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-zinc-200"
             >
               <Save className="h-3.5 w-3.5" />
-              {saveMutation.isPending ? "保存中…" : "保存更改"}
+              保存更改
             </button>
           </div>
         )}

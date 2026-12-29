@@ -2465,6 +2465,8 @@ export interface components {
             /** @enum {string} */
             scope: "admin" | "read_only" | "read_write";
             totp_enabled: boolean;
+            /** @description Running server build (release tag or dev). */
+            version: string;
         };
         MergeFolderInputBody: {
             /**

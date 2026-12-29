@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type Ref, type MouseEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
@@ -29,7 +29,6 @@ import {
 } from "../../lib/contextMenu";
 import {
   buildFolderPathMap,
-  flattenFolderTree,
   safeExternalHref,
 } from "../../lib/format";
 import { triggerMissingThumbnailRefresh } from "../../lib/thumbnail";
@@ -53,6 +52,7 @@ import type {
   ViewMode,
 } from "../../lib/types";
 import { TagsPanel } from "./TagsPanel";
+import type { ItemEditorHandle } from "./useItemEditor";
 import { ItemDetailDrawer } from "./ItemDetailDrawer";
 import { ItemViews } from "./ItemViews";
 import { Pagination } from "./Pagination";
@@ -109,6 +109,8 @@ export function WorkbenchPage({
   onOpenCommandPalette,
   onOpenQuickSave,
   selectedItem,
+  editorRef,
+  onDrawerChange,
   onSelectItem,
   folders,
   folderTree,
@@ -132,6 +134,8 @@ export function WorkbenchPage({
   onOpenCommandPalette: () => void;
   onOpenQuickSave: () => void;
   selectedItem: ItemDTO | null;
+  editorRef?: Ref<ItemEditorHandle>;
+  onDrawerChange?: (item: ItemDTO | null) => void;
   onSelectItem: (item: ItemDTO | null) => void;
   folders: FolderDTO[];
   folderTree: FolderTreeNodeDTO[];
@@ -283,7 +287,6 @@ export function WorkbenchPage({
     });
   };
 
-  const folderOptions = useMemo(() => flattenFolderTree(folderTree), [folderTree]);
   const folderPathMap = useMemo(() => buildFolderPathMap(folders), [folders]);
 
   const itemsQuery = useQuery({
@@ -1142,13 +1145,14 @@ export function WorkbenchPage({
           <div className="h-full w-full max-w-full sm:max-w-[440px] lg:w-auto" onClick={(e) => e.stopPropagation()}>
             <ItemDetailDrawer
               key={selectedItem.id}
+              ref={editorRef}
               item={selectedItem}
-              folderOptions={folderOptions}
+              folderTree={folderTree}
               allTags={tags}
               aiConfigured={aiConfigured}
-              onClose={() => onSelectItem(null)}
-              onUpdated={(updated) => onSelectItem(updated)}
-              onRemoved={() => onSelectItem(null)}
+              onClose={() => (onDrawerChange ?? onSelectItem)(null)}
+              onUpdated={onDrawerChange ?? onSelectItem}
+              onRemoved={() => (onDrawerChange ?? onSelectItem)(null)}
             />
           </div>
         </div>

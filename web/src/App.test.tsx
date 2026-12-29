@@ -126,6 +126,7 @@ function createMockFetch(overrides?: Record<string, (req: RecordedCall) => Respo
           auth_method: "session",
           scope: "admin",
           totp_enabled: false,
+          version: "dev",
         });
       case "GET /api/v1/folders":
         return jsonResponse({
@@ -1169,7 +1170,7 @@ describe("MarkHub Web UI (S5b)", () => {
               created_at: "2026-12-24T00:00:00Z",
               updated_at: "2026-12-24T00:00:00Z",
             },
-          ],
+          ].slice(0, (req.body as { tag_names?: string[] })?.tag_names?.length ? 2 : 1),
         }),
     });
 
@@ -1214,13 +1215,55 @@ describe("MarkHub Web UI (S5b)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /保存更改/ }));
     await waitFor(() => {
-      const patchCall = calls.find((c) => c.method === "PATCH" && c.url === "/api/v1/items/itm_01JVIDEO");
-      expect(patchCall?.body).toMatchObject({
-        note: "新增 **Markdown** 备注",
-        tag_ids: ["tag_01JROUTER"],
-        tag_names: ["zero-friction-draft"],
-      });
+      const edits = calls.filter((c) => c.method === "PATCH" && c.url === "/api/v1/items/itm_01JVIDEO");
+      expect(edits.map((c) => c.body)).toEqual(expect.arrayContaining([
+        { tag_ids: ["tag_01JROUTER"], tag_names: [] },
+        expect.objectContaining({ tag_ids: ["tag_01JROUTER"], tag_names: ["zero-friction-draft"] }),
+        expect.objectContaining({ note: "新增 **Markdown** 备注" }),
+      ]));
     });
+  });
+
+  it("flushes a pending title refresh on item switch and guards a dirty URL on backdrop close", async () => {
+    const { calls } = createMockFetch({
+      "POST /api/v1/items/probe-title": () => jsonResponse({ available: true, title: "网页标题" }),
+      "PATCH /api/v1/items/itm_01JVIDEO": () => jsonResponse({
+        id: "itm_01JVIDEO", title: "网页标题", url: "https://www.bilibili.com/video/BV1xx411c7mD",
+        original_title: "家庭软路由 OpenWrt 实操教程", meta: {}, note: "", tags: [],
+      }),
+    });
+    renderApp("/");
+    fireEvent.click(await screen.findByText("家庭软路由 OpenWrt 实操教程"));
+    fireEvent.click(screen.getByRole("button", { name: "刷新标题" }));
+    fireEvent.click(screen.getByText("example/openwrt-tool"));
+    await waitFor(() => expect(screen.getByLabelText("自定义标题")).toHaveValue("example/openwrt-tool"));
+    expect(calls.filter((c) => c.method === "PATCH")).toEqual([
+      expect.objectContaining({ url: "/api/v1/items/itm_01JVIDEO", body: { title: "网页标题" } }),
+    ]);
+
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const backdrop = screen.getByLabelText("条目详情").parentElement!.parentElement!;
+    fireEvent.change(screen.getByLabelText("链接 URL"), { target: { value: "https://unfinished" } });
+    fireEvent.click(backdrop);
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText("链接 URL")).toHaveValue("https://unfinished");
+    fireEvent.click(backdrop);
+    await waitFor(() => expect(screen.queryByLabelText("条目详情")).not.toBeInTheDocument());
+    expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1);
+  });
+
+  it("keeps the editor open on history navigation when a note fails to save", async () => {
+    createMockFetch({
+      "PATCH /api/v1/items/itm_01JVIDEO": () => jsonResponse({ detail: "保存超时" }, 503),
+    });
+    renderApp("/");
+    fireEvent.click(await screen.findByText("家庭软路由 OpenWrt 实操教程"));
+    fireEvent.change(screen.getByLabelText(/个人笔记/), { target: { value: "尚未保存" } });
+    window.history.pushState({}, "", "/settings");
+    fireEvent.popState(window);
+    await screen.findByText(/保存超时/);
+    expect(screen.getByLabelText(/个人笔记/)).toHaveValue("尚未保存");
+    expect(window.location.pathname).toBe("/");
   });
 
   it("A06: renders /plans/:id dry-run tree diff, tag changes, move samples, and applies plan", async () => {
@@ -1570,11 +1613,11 @@ describe("MarkHub Web UI (S5b)", () => {
     const { calls } = createMockFetch({
       "GET /api/v1/auth/me": () =>
         authed
-          ? jsonResponse({ actor: "ogas", auth_method: "session", scope: "admin", totp_enabled: false })
+          ? jsonResponse({ actor: "ogas", auth_method: "session", scope: "admin", totp_enabled: false, version: "dev" })
           : jsonResponse({ title: "Unauthorized", status: 401 }, 401),
       "POST /api/v1/auth/login": () => {
         authed = true;
-        return jsonResponse({ actor: "ogas", auth_method: "session", scope: "admin", totp_enabled: false });
+        return jsonResponse({ actor: "ogas", auth_method: "session", scope: "admin", totp_enabled: false, version: "dev" });
       },
       "POST /api/v1/items/check-url": () =>
         jsonResponse({
@@ -1799,6 +1842,10 @@ describe("MarkHub Web UI (S5b)", () => {
 
   it("#52: renders muted parenthesized alias hints for TagInput & tag_alias search matches and removes tag_display preference", async () => {
     createMockFetch({
+      "PATCH /api/v1/items/itm_01JALIAS": () => jsonResponse({
+        id: "itm_01JALIAS", title: "OpenWrt Guide", url: "https://example.com/router",
+        note: "", meta: {}, tags: [],
+      }),
       "GET /api/v1/items": () =>
         jsonResponse({
           items: [
@@ -2731,12 +2778,67 @@ describe("MarkHub Web UI (S5b)", () => {
     expect(await screen.findByLabelText("按平台筛选墓碑")).toBeInTheDocument();
   });
 
+  it("#89: displays the server build in settings only after successful login", async () => {
+    createMockFetch({
+      "GET /api/v1/auth/me": () => jsonResponse({ status: 401 }, 401),
+      "POST /api/v1/auth/login": () =>
+        jsonResponse({ actor: "admin", auth_method: "session", scope: "admin", totp_enabled: false, version: "v1.2.3" }),
+    });
+    renderApp("/settings");
+    fireEvent.change(await screen.findByLabelText("用户名"), { target: { value: "admin" } });
+    expect(screen.queryByText(/v1\.2\.3/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("密码"), { target: { value: "test-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "继续" }));
+    expect(await screen.findByText("MarkHub v1.2.3")).toBeInTheDocument();
+  });
+
+  it("#104: keeps revoked tokens folded separately even when names are reused", async () => {
+    const token = {
+      id: "tok_current", name: "zen-ext", scope: "read_write",
+      token_prefix: "mh_current", created_at: "2026-12-10T00:00:00Z",
+    };
+    const revokedAt = "2026-12-11T00:00:00Z";
+    let revoked = false;
+    createMockFetch({
+      "GET /api/v1/tokens": () => jsonResponse({
+        tokens: [
+          { ...token, revoked_at: revoked ? revokedAt : undefined },
+          { ...token, id: "tok_old", token_prefix: "mh_old", revoked_at: revokedAt },
+        ],
+      }),
+      "DELETE /api/v1/tokens/tok_current": () => {
+        revoked = true;
+        return jsonResponse({ ok: true });
+      },
+    });
+    renderApp("/settings");
+    expect(await screen.findByText("mh_current…")).toBeVisible();
+    expect(screen.getByText("mh_old…")).not.toBeVisible();
+    expect(screen.getByText("已吊销 (1)")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "吊销" }));
+    const toggle = await screen.findByText("已吊销 (2)");
+    expect(screen.getByText("暂无有效 API Token")).toBeVisible();
+    expect(screen.getByText("mh_current…")).not.toBeVisible();
+    fireEvent.click(toggle);
+    expect(screen.getByText("mh_current…")).toBeVisible();
+    expect(screen.getByText("mh_old…")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "吊销" })).not.toBeInTheDocument();
+  });
+
+  it("#104: omits the history toggle when no tokens have been issued", async () => {
+    createMockFetch({ "GET /api/v1/tokens": () => jsonResponse({ tokens: [] }) });
+    renderApp("/settings");
+    expect(await screen.findByText("暂无有效 API Token")).toBeVisible();
+    expect(screen.queryByText(/已吊销/)).not.toBeInTheDocument();
+  });
+
   it("#49: updates admin username alongside password in Security settings and refreshes displayed username", async () => {
     let currentActor = "ogas";
     const { calls } = createMockFetch({
       "GET /api/v1/auth/me": () =>
         jsonResponse({
           actor: currentActor,
+          version: "dev",
           auth_method: "session",
           scope: "admin",
           totp_enabled: false,
@@ -2749,6 +2851,7 @@ describe("MarkHub Web UI (S5b)", () => {
         currentActor = body.new_username ?? currentActor;
         return jsonResponse({
           actor: currentActor,
+          version: "dev",
           auth_method: "session",
           scope: "admin",
           totp_enabled: false,
@@ -2760,6 +2863,7 @@ describe("MarkHub Web UI (S5b)", () => {
 
     // Shows grouped admin account card, current username, and MARKHUB_INIT_* note.
     expect(await screen.findByText("管理员账号")).toBeInTheDocument();
+    expect(screen.getByText("MarkHub dev")).toBeInTheDocument();
     expect(screen.getByTestId("current-admin-username")).toHaveTextContent("ogas");
     expect(screen.getByText(/MARKHUB_INIT_USER/)).toBeInTheDocument();
     expect(screen.getByText(/MARKHUB_INIT_PASS/)).toBeInTheDocument();
