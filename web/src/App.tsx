@@ -15,7 +15,7 @@ import { SnapshotsPage } from "./features/snapshots/SnapshotsPage";
 import { StartPage } from "./features/start/StartPage";
 import { Sidebar, type WorkbenchScope } from "./features/workbench/Sidebar";
 import { WorkbenchPage } from "./features/workbench/WorkbenchPage";
-import { flattenFolderTree, flattenSmartListTree } from "./lib/format";
+import { flattenSmartListTree } from "./lib/format";
 import type { DragPayload, FolderReorderPlan } from "./lib/dnd";
 import { parseRoute, useRouter } from "./lib/router";
 import { parseShareTarget } from "./lib/shareTarget";
@@ -370,7 +370,6 @@ function AuthenticatedShell({
 
   const folders = foldersQuery.data?.folders ?? [];
   const folderTree = useMemo(() => foldersQuery.data?.tree ?? [], [foldersQuery.data?.tree]);
-  const folderOptions = useMemo(() => flattenFolderTree(folderTree), [folderTree]);
   const smartLists = smartListsQuery.data?.smartlists ?? [];
   const smartListTree = useMemo(
     () => smartListsQuery.data?.tree ?? [],
@@ -659,7 +658,7 @@ function AuthenticatedShell({
           initialTitle={sharePayload?.title}
           initialNote={sharePayload?.note}
           bannerNotice={shareBannerNotice}
-          folderOptions={folderOptions}
+          folderTree={folderTree}
           allTags={tags}
           aiRecommendEnabled={aiRecommendEnabled}
           onClose={closeQuickSave}
@@ -705,7 +704,7 @@ function AuthenticatedShell({
       {folderDialog && (
         <FolderDialog
           dialog={folderDialog}
-          folderOptions={folderOptions}
+          folderTree={folderTree}
           onClose={() => setFolderDialog(null)}
         />
       )}
@@ -715,7 +714,7 @@ function AuthenticatedShell({
           dialog={smartListDialog}
           allSmartLists={smartLists}
           smartListOptions={smartListOptions}
-          folderOptions={folderOptions}
+          folderTree={folderTree}
           allTags={tags}
           onClose={() => setSmartListDialog(null)}
           onSaved={(saved) => {

@@ -15,8 +15,10 @@ import {
   X,
 } from "lucide-react";
 import { api, extractErrorDetail } from "../../api/client";
+import { FolderTreeSelect } from "../../components/FolderTreeSelect";
 import { MarkdownView } from "../../components/MarkdownView";
 import { TagInput, type SelectedTagChip } from "../../components/TagInput";
+import { findFolderNodeMeta } from "../../lib/folderTree";
 import {
   extractDomain,
   formatCompactNumber,
@@ -27,14 +29,13 @@ import {
   metaNumber,
   metaString,
   safeExternalHref,
-  type FlatFolderOption,
 } from "../../lib/format";
 import {
   buildThumbnailUrl,
   isIconThumbnail,
   triggerMissingThumbnailRefresh,
 } from "../../lib/thumbnail";
-import type { ItemDTO, TagDTO } from "../../lib/types";
+import type { FolderTreeNodeDTO, ItemDTO, TagDTO } from "../../lib/types";
 
 class UrlFieldError extends Error {
   constructor(message: string) {
@@ -62,7 +63,7 @@ function formatTitleProbeFailure(reason?: string): string {
 
 export function ItemDetailDrawer({
   item,
-  folderOptions,
+  folderTree,
   allTags,
   aiConfigured = false,
   onClose,
@@ -70,7 +71,7 @@ export function ItemDetailDrawer({
   onRemoved,
 }: {
   item: ItemDTO;
-  folderOptions: FlatFolderOption[];
+  folderTree: FolderTreeNodeDTO[];
   allTags: TagDTO[];
   aiConfigured?: boolean;
   onClose: () => void;
@@ -116,7 +117,7 @@ export function ItemDetailDrawer({
   const thumbFailed = thumbFailedUrl === thumbUrl;
   const isIconThumb = isIconThumbnail(item);
   const effectiveFolderPrivate = Boolean(
-    folderOptions.find((f) => f.id === (item.folder_id ?? ""))?.isPrivate,
+    findFolderNodeMeta(folderTree, item.folder_id)?.isPrivate,
   );
 
   const clearPollTimers = () => {
@@ -610,20 +611,14 @@ export function ItemDetailDrawer({
           >
             所属文件夹
           </label>
-          <select
+          <FolderTreeSelect
             id="detail-folder"
-            disabled={isTrashed}
+            folderTree={folderTree}
             value={folderId}
-            onChange={(e) => setFolderId(e.target.value)}
-            className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-zinc-500 disabled:opacity-60 dark:border-zinc-800 dark:bg-zinc-950"
-          >
-            <option value="">收件箱 (Inbox)</option>
-            {folderOptions.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.path}
-              </option>
-            ))}
-          </select>
+            onChange={setFolderId}
+            rootOptionLabel="收件箱 (Inbox)"
+            disabled={isTrashed}
+          />
         </div>
 
         <div>

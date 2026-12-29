@@ -1,9 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { api, extractErrorDetail } from "../api/client";
-import type { FlatFolderOption } from "../lib/format";
-import type { FolderDTO } from "../lib/types";
+import { collectSubtreeIds } from "../lib/folderTree";
+import { flattenFolderTree } from "../lib/format";
+import type { FolderDTO, FolderTreeNodeDTO } from "../lib/types";
+import { FolderTreeSelect } from "./FolderTreeSelect";
 
 export type FolderDialogState =
   | { mode: "create"; parentId?: string }
@@ -12,14 +14,18 @@ export type FolderDialogState =
 
 export function FolderDialog({
   dialog,
-  folderOptions,
+  folderTree,
   onClose,
 }: {
   dialog: FolderDialogState;
-  folderOptions: FlatFolderOption[];
+  folderTree: FolderTreeNodeDTO[];
   onClose: () => void;
 }) {
   const qc = useQueryClient();
+  const excludedIds = useMemo(
+    () => (dialog.mode === "create" ? undefined : collectSubtreeIds(folderTree, dialog.folder.id)),
+    [dialog, folderTree],
+  );
   const [name, setName] = useState(dialog.mode === "edit" ? dialog.folder.name : "");
   const [parentId, setParentId] = useState<string>(
     dialog.mode === "create"
@@ -31,7 +37,8 @@ export function FolderDialog({
   const [isPrivate, setIsPrivate] = useState(dialog.mode === "edit" ? dialog.folder.is_private : false);
   const [mergeTargetId, setMergeTargetId] = useState<string>(() => {
     if (dialog.mode !== "merge") return "";
-    return folderOptions.find((f) => f.id !== dialog.folder.id)?.id ?? "";
+    const excluded = collectSubtreeIds(folderTree, dialog.folder.id);
+    return flattenFolderTree(folderTree).find((f) => !excluded.has(f.id))?.id ?? "";
   });
   const [errorMsg, setErrorMsg] = useState("");
 
@@ -164,23 +171,22 @@ export function FolderDialog({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                <label
+                  htmlFor="folder-dialog-parent"
+                  className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
+                >
                   上级文件夹
                 </label>
-                <select
+                <FolderTreeSelect
+                  id="folder-dialog-parent"
+                  folderTree={folderTree}
                   value={parentId}
-                  onChange={(e) => setParentId(e.target.value)}
-                  className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800 dark:bg-zinc-950"
-                >
-                  <option value="">（根目录）</option>
-                  {folderOptions
-                    .filter((f) => dialog.mode !== "edit" || f.id !== dialog.folder.id)
-                    .map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.path}
-                      </option>
-                    ))}
-                </select>
+                  onChange={setParentId}
+                  rootOptionLabel="（根目录）"
+                  rootOptionIcon="folder"
+                  excludeIds={dialog.mode === "edit" ? excludedIds : undefined}
+                  triggerClassName="py-2"
+                />
               </div>
 
               <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
@@ -198,23 +204,21 @@ export function FolderDialog({
               <p className="mb-3 text-xs text-zinc-500 dark:text-zinc-400">
                 将 <strong className="text-zinc-800 dark:text-zinc-200">{dialog.folder.name}</strong> 及其条目与子文件夹并入目标文件夹，原文件夹随后删除。
               </p>
-              <label className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+              <label
+                htmlFor="folder-dialog-merge-target"
+                className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
+              >
                 目标文件夹
               </label>
-              <select
-                required
+              <FolderTreeSelect
+                id="folder-dialog-merge-target"
+                folderTree={folderTree}
                 value={mergeTargetId}
-                onChange={(e) => setMergeTargetId(e.target.value)}
-                className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800 dark:bg-zinc-950"
-              >
-                {folderOptions
-                  .filter((f) => f.id !== dialog.folder.id)
-                  .map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.path}
-                    </option>
-                  ))}
-              </select>
+                onChange={setMergeTargetId}
+                placeholder="请选择目标文件夹…"
+                excludeIds={excludedIds}
+                triggerClassName="py-2"
+              />
             </div>
           )}
 

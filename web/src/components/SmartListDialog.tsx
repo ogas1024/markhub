@@ -14,19 +14,21 @@ import {
   X,
 } from "lucide-react";
 import { api, extractErrorDetail } from "../api/client";
+import { collectAllFolderIds } from "../lib/folderTree";
 import {
   extractDomain,
   kindLabel,
-  type FlatFolderOption,
   type FlatSmartListOption,
 } from "../lib/format";
 import type {
+  FolderTreeNodeDTO,
   SmartListDTO,
   SmartListNodeDTO,
   SmartListSortBy,
   TagDTO,
   ViewMode,
 } from "../lib/types";
+import { FolderTreeSelect } from "./FolderTreeSelect";
 
 export type SmartListDialogState =
   | {
@@ -505,7 +507,7 @@ export function SmartListDialog({
   dialog,
   allSmartLists,
   smartListOptions,
-  folderOptions,
+  folderTree,
   allTags,
   onClose,
   onSaved,
@@ -513,7 +515,7 @@ export function SmartListDialog({
   dialog: SmartListDialogState;
   allSmartLists: SmartListDTO[];
   smartListOptions: FlatSmartListOption[];
-  folderOptions: FlatFolderOption[];
+  folderTree: FolderTreeNodeDTO[];
   allTags: TagDTO[];
   onClose: () => void;
   onSaved?: (saved: SmartListDTO) => void;
@@ -721,7 +723,7 @@ export function SmartListDialog({
     setEditorTab("visual");
   };
 
-  const folderIdSet = useMemo(() => new Set(folderOptions.map((f) => f.id)), [folderOptions]);
+  const folderIdSet = useMemo(() => collectAllFolderIds(folderTree), [folderTree]);
   const tagIdSet = useMemo(() => new Set(allTags.map((t) => t.id)), [allTags]);
   const makeDefaultRule = () =>
     makeRule("tag_id", allTags.length > 0 ? { value: allTags[0].id } : undefined);
@@ -914,8 +916,8 @@ export function SmartListDialog({
                     onChange={(e) => {
                       const nextSpec = FIELD_MAP.get(e.target.value) ?? FIELD_SPECS[0];
                       let defVal = nextSpec.defaultValue;
-                      if (nextSpec.value === "folder_id" && folderOptions.length > 0) {
-                        defVal = folderOptions[0].id;
+                      if (nextSpec.value === "folder_id" && folderTree.length > 0) {
+                        defVal = folderTree[0].id;
                       } else if (nextSpec.value === "tag_id" && allTags.length > 0) {
                         defVal = allTags[0].id;
                       }
@@ -988,26 +990,19 @@ export function SmartListDialog({
 
                     {child.field === "folder_id" && (
                       <>
-                        <select
-                          aria-label="选择文件夹"
+                        <FolderTreeSelect
+                          ariaLabel="选择文件夹"
+                          folderTree={folderTree}
                           value={child.value}
-                          onChange={(e) => updateRule({ value: e.target.value })}
-                          className={`min-w-0 flex-1 rounded-md border bg-transparent px-2 py-1 text-xs outline-none dark:bg-zinc-950 ${
-                            isMissingFolder
-                              ? "border-amber-400 text-amber-700 dark:border-amber-700 dark:text-amber-300"
-                              : "border-zinc-200 dark:border-zinc-700"
-                          }`}
-                        >
-                          <option value="">请选择文件夹…</option>
-                          {isMissingFolder && (
-                            <option value={child.value}>(已删除文件夹: {child.value})</option>
-                          )}
-                          {folderOptions.map((f) => (
-                            <option key={f.id} value={f.id}>
-                              {f.path}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={(nextId) => updateRule({ value: nextId })}
+                          placeholder="请选择文件夹…"
+                          missingLabel={
+                            isMissingFolder ? `(已删除文件夹: ${child.value})` : undefined
+                          }
+                          invalid={isMissingFolder}
+                          compact
+                          className="min-w-0 flex-1"
+                        />
                         <label className="flex shrink-0 items-center gap-1 text-[11px] text-zinc-500">
                           <input
                             type="checkbox"

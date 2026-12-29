@@ -3,7 +3,36 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ItemDetailDrawer } from "./ItemDetailDrawer";
-import type { ItemDTO } from "../../lib/types";
+import type { FolderTreeNodeDTO, ItemDTO } from "../../lib/types";
+
+const SAMPLE_FOLDER_TREE: FolderTreeNodeDTO[] = [
+  {
+    id: "fld_01JTECH",
+    name: "技术",
+    icon: "",
+    sort_order: 0,
+    is_private: false,
+    item_count: 1,
+    subtree_item_count: 2,
+    created_at: "2026-12-01T00:00:00Z",
+    updated_at: "2026-12-01T00:00:00Z",
+    children: [
+      {
+        id: "fld_01JGO",
+        name: "Go",
+        parent_id: "fld_01JTECH",
+        icon: "",
+        sort_order: 0,
+        is_private: false,
+        item_count: 1,
+        subtree_item_count: 1,
+        created_at: "2026-12-01T00:00:00Z",
+        updated_at: "2026-12-01T00:00:00Z",
+        children: [],
+      },
+    ],
+  },
+];
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -46,7 +75,7 @@ function renderDrawer(initialItem: ItemDTO, onUpdatedSpy = vi.fn()) {
     return (
       <ItemDetailDrawer
         item={item}
-        folderOptions={[{ id: "fld_01JTECH", name: "技术", path: "技术", depth: 0, isPrivate: false }]}
+        folderTree={SAMPLE_FOLDER_TREE}
         allTags={[]}
         onClose={vi.fn()}
         onUpdated={(next) => {
@@ -242,5 +271,48 @@ describe("ItemDetailDrawer manual title refresh (#87)", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("拒绝访问");
     expect(titleInput.value).toBe("MarkHub 仓库");
+  });
+});
+
+describe("ItemDetailDrawer folder tree selector (#111)", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("changes folder via FolderTreeSelect and persists selected nested folder on save", async () => {
+    let capturedBody: Record<string, unknown> | undefined;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const rawBody =
+        init?.body ?? (input instanceof Request ? await input.clone().text() : undefined);
+      if (typeof rawBody === "string" && rawBody.trim()) {
+        capturedBody = JSON.parse(rawBody) as Record<string, unknown>;
+      }
+      return jsonResponse({
+        ...makeItem(),
+        folder_id: "fld_01JGO",
+        folder_name: "Go",
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const onUpdated = vi.fn();
+    renderDrawer(makeItem(), onUpdated);
+
+    const folderTrigger = screen.getByRole("combobox", { name: "所属文件夹" });
+    expect(folderTrigger).toHaveTextContent("技术");
+
+    fireEvent.click(folderTrigger);
+    fireEvent.click(screen.getByRole("option", { name: "Go" }));
+    expect(folderTrigger).toHaveTextContent("技术 / Go");
+
+    fireEvent.click(screen.getByRole("button", { name: "保存更改" }));
+    await waitFor(() => expect(onUpdated).toHaveBeenCalledTimes(1));
+    expect(capturedBody?.folder_id).toBe("fld_01JGO");
+  });
+
+  it("disables FolderTreeSelect when Item is in Trash", () => {
+    renderDrawer(makeItem({ deleted_at: "2026-12-24T12:00:00Z" }));
+    expect(screen.getByRole("combobox", { name: "所属文件夹" })).toBeDisabled();
   });
 });
