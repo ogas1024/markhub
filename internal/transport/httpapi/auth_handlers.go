@@ -43,6 +43,7 @@ type MeBody struct {
 	AuthMethod  string `json:"auth_method" enum:"session,token"`
 	Scope       string `json:"scope" enum:"admin,read_only,read_write"`
 	TOTPEnabled bool   `json:"totp_enabled"`
+	Version     string `json:"version" doc:"Running server build (release tag or dev)."`
 }
 
 type LoginOutput struct {
@@ -164,6 +165,7 @@ func (s *Server) registerAuthRoutes() {
 				AuthMethod:  string(domain.AuthMethodSession),
 				Scope:       "admin",
 				TOTPEnabled: res.User.TOTPEnabled,
+				Version:     s.cfg.Version,
 			},
 		}
 		return out, nil
@@ -205,6 +207,7 @@ func (s *Server) registerAuthRoutes() {
 				AuthMethod:  string(id.AuthMethod),
 				Scope:       id.Scope,
 				TOTPEnabled: id.TOTPEnabled,
+				Version:     s.cfg.Version,
 			},
 		}, nil
 	})
@@ -228,6 +231,7 @@ func (s *Server) registerAuthRoutes() {
 				AuthMethod:  string(id.AuthMethod),
 				Scope:       id.Scope,
 				TOTPEnabled: id.TOTPEnabled,
+				Version:     s.cfg.Version,
 			},
 		}, nil
 	})

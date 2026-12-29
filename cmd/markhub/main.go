@@ -256,6 +256,7 @@ func runServe(args []string) error {
 		Logger:     logger,
 	})
 	apiSrv := httpapi.NewServer(auth, lib, httpapi.Config{
+		Version:      version,
 		SecureCookie: secureCookie,
 		TrustProxy:   *trustProxy,
 		Importer:     imp,

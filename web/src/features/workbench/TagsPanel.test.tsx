@@ -391,7 +391,7 @@ describe("TagsPanel unified Tags & Alias manager (#53)", () => {
     const onSelectScope = vi.fn();
     render(
       <Sidebar
-        me={{ actor: "ogas", auth_method: "session", scope: "admin", totp_enabled: false }}
+        me={{ actor: "ogas", auth_method: "session", scope: "admin", totp_enabled: false, version: "dev" }}
         activePage="workbench"
         scope={{ type: "inbox" }}
         onSelectScope={onSelectScope}

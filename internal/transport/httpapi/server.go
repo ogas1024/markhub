@@ -28,6 +28,7 @@ type requestMeta struct {
 
 // Config controls thin HTTP transport behavior and optional core services.
 type Config struct {
+	Version      string
 	SecureCookie bool
 	TrustProxy   bool
 	Importer     *core.Importer
