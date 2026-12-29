@@ -209,6 +209,7 @@ function setupDndApp(overrides?: Record<string, (req: RecordedCall) => Response>
           auth_method: "session",
           scope: "admin",
           totp_enabled: false,
+          version: "dev",
         });
       case "GET /api/v1/folders":
         return jsonResponse(folderTreePayload);

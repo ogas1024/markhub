@@ -2199,6 +2199,11 @@ export function SettingsPage({
           <h1 className="text-sm font-semibold tracking-tight text-zinc-950 dark:text-zinc-50">
             系统设置
           </h1>
+          {me.version && (
+            <span className="ml-auto truncate font-mono text-xs text-zinc-500 dark:text-zinc-400">
+              MarkHub {me.version}
+            </span>
+          )}
         </div>
         <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
           安全管理、出站代理、WebDAV 自动备份与全量导出恢复（高危操作仅限 Web 会话）。

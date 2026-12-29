@@ -126,6 +126,7 @@ function createMockFetch(overrides?: Record<string, (req: RecordedCall) => Respo
           auth_method: "session",
           scope: "admin",
           totp_enabled: false,
+          version: "dev",
         });
       case "GET /api/v1/folders":
         return jsonResponse({
@@ -1570,11 +1571,11 @@ describe("MarkHub Web UI (S5b)", () => {
     const { calls } = createMockFetch({
       "GET /api/v1/auth/me": () =>
         authed
-          ? jsonResponse({ actor: "ogas", auth_method: "session", scope: "admin", totp_enabled: false })
+          ? jsonResponse({ actor: "ogas", auth_method: "session", scope: "admin", totp_enabled: false, version: "dev" })
           : jsonResponse({ title: "Unauthorized", status: 401 }, 401),
       "POST /api/v1/auth/login": () => {
         authed = true;
-        return jsonResponse({ actor: "ogas", auth_method: "session", scope: "admin", totp_enabled: false });
+        return jsonResponse({ actor: "ogas", auth_method: "session", scope: "admin", totp_enabled: false, version: "dev" });
       },
       "POST /api/v1/items/check-url": () =>
         jsonResponse({
@@ -2731,12 +2732,27 @@ describe("MarkHub Web UI (S5b)", () => {
     expect(await screen.findByLabelText("按平台筛选墓碑")).toBeInTheDocument();
   });
 
+  it("#89: displays the server build in settings only after successful login", async () => {
+    createMockFetch({
+      "GET /api/v1/auth/me": () => jsonResponse({ status: 401 }, 401),
+      "POST /api/v1/auth/login": () =>
+        jsonResponse({ actor: "admin", auth_method: "session", scope: "admin", totp_enabled: false, version: "v1.2.3" }),
+    });
+    renderApp("/settings");
+    fireEvent.change(await screen.findByLabelText("用户名"), { target: { value: "admin" } });
+    expect(screen.queryByText(/v1\.2\.3/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("密码"), { target: { value: "test-password" } });
+    fireEvent.click(screen.getByRole("button", { name: "继续" }));
+    expect(await screen.findByText("MarkHub v1.2.3")).toBeInTheDocument();
+  });
+
   it("#49: updates admin username alongside password in Security settings and refreshes displayed username", async () => {
     let currentActor = "ogas";
     const { calls } = createMockFetch({
       "GET /api/v1/auth/me": () =>
         jsonResponse({
           actor: currentActor,
+          version: "dev",
           auth_method: "session",
           scope: "admin",
           totp_enabled: false,
@@ -2749,6 +2765,7 @@ describe("MarkHub Web UI (S5b)", () => {
         currentActor = body.new_username ?? currentActor;
         return jsonResponse({
           actor: currentActor,
+          version: "dev",
           auth_method: "session",
           scope: "admin",
           totp_enabled: false,
@@ -2760,6 +2777,7 @@ describe("MarkHub Web UI (S5b)", () => {
 
     // Shows grouped admin account card, current username, and MARKHUB_INIT_* note.
     expect(await screen.findByText("管理员账号")).toBeInTheDocument();
+    expect(screen.getByText("MarkHub dev")).toBeInTheDocument();
     expect(screen.getByTestId("current-admin-username")).toHaveTextContent("ogas");
     expect(screen.getByText(/MARKHUB_INIT_USER/)).toBeInTheDocument();
     expect(screen.getByText(/MARKHUB_INIT_PASS/)).toBeInTheDocument();

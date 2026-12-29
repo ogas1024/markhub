@@ -18,6 +18,8 @@ import (
 	"github.com/pquerna/otp/totp"
 )
 
+const testVersion = "v1.2.3-test"
+
 func setupTestServer(t *testing.T) (*httpapi.Server, *core.Auth) {
 	t.Helper()
 	ctx := context.Background()
@@ -42,7 +44,7 @@ func setupTestServer(t *testing.T) (*httpapi.Server, *core.Auth) {
 	}
 
 	lib := core.NewLibrary(st, core.LibraryOptions{})
-	srv := httpapi.NewServer(auth, lib, httpapi.Config{SecureCookie: true, TrustProxy: false})
+	srv := httpapi.NewServer(auth, lib, httpapi.Config{Version: testVersion, SecureCookie: true, TrustProxy: false})
 	return srv, auth
 }
 
@@ -81,6 +83,13 @@ func TestA01PublicSecurityAndAuthLifecycle(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok"`) {
 		t.Fatalf("healthz: code=%d body=%s", rec.Code, rec.Body.String())
 	}
+	assertNoVersion := func(r *httptest.ResponseRecorder) {
+		t.Helper()
+		if strings.Contains(r.Body.String(), `"version"`) || strings.Contains(r.Body.String(), testVersion) {
+			t.Fatal("public response leaked the server version")
+		}
+	}
+	assertNoVersion(rec)
 
 	// 2. Unauthenticated API calls return 401; OpenAPI/Docs must not be publicly exposed.
 	for _, p := range []string{"/api/v1/auth/me", "/api/v1/tokens", "/api/v1/nonexistent"} {
@@ -88,6 +97,7 @@ func TestA01PublicSecurityAndAuthLifecycle(t *testing.T) {
 		if r.Code != http.StatusUnauthorized {
 			t.Fatalf("GET %s unauthenticated: got %d, want 401", p, r.Code)
 		}
+		assertNoVersion(r)
 	}
 	for _, p := range []string{"/openapi.json", "/docs"} {
 		r := doJSON(t, h, http.MethodGet, p, nil, nil, nil)
@@ -105,6 +115,7 @@ func TestA01PublicSecurityAndAuthLifecycle(t *testing.T) {
 		if r.Code != http.StatusUnauthorized {
 			t.Fatalf("wrong password #%d: got %d, want 401", i+1, r.Code)
 		}
+		assertNoVersion(r)
 	}
 	r429 := doJSON(t, h, http.MethodPost, "/api/v1/auth/login", map[string]string{
 		"username": "ogas",
@@ -180,6 +191,12 @@ func TestA01PublicSecurityAndAuthLifecycle(t *testing.T) {
 	meTok := doJSON(t, h2, http.MethodGet, "/api/v1/auth/me", nil, bearer, nil)
 	if meTok.Code != http.StatusOK || !strings.Contains(meTok.Body.String(), `"claude-code"`) {
 		t.Fatalf("me with bearer: code=%d body=%s", meTok.Code, meTok.Body.String())
+	}
+	for name, r := range map[string]*httptest.ResponseRecorder{"login": loginRec, "session": meRec, "bearer": meTok} {
+		var me httpapi.MeBody
+		if err := json.Unmarshal(r.Body.Bytes(), &me); err != nil || me.Version != testVersion {
+			t.Fatalf("%s: version = %q, want %q (err=%v)", name, me.Version, testVersion, err)
+		}
 	}
 	// ...but MUST get 403 on Web-Session-only admin endpoints!
 	forbidRec := doJSON(t, h2, http.MethodGet, "/api/v1/tokens", nil, bearer, nil)
@@ -281,15 +298,11 @@ func TestAuthChangeUsernameEndpoint(t *testing.T) {
 	if okRec.Code != http.StatusOK {
 		t.Fatalf("valid POST /auth/username: got %d, want 200 body=%s", okRec.Code, okRec.Body.String())
 	}
-	var meBody struct {
-		Actor      string `json:"actor"`
-		AuthMethod string `json:"auth_method"`
-		Scope      string `json:"scope"`
-	}
+	var meBody httpapi.MeBody
 	if err := json.Unmarshal(okRec.Body.Bytes(), &meBody); err != nil {
 		t.Fatalf("unmarshal response: %v", err)
 	}
-	if meBody.Actor != "alice_admin" || meBody.AuthMethod != "session" || meBody.Scope != "admin" {
+	if meBody.Actor != "alice_admin" || meBody.AuthMethod != "session" || meBody.Scope != "admin" || meBody.Version != testVersion {
 		t.Fatalf("unexpected MeBody: %+v", meBody)
 	}
 

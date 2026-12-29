@@ -583,7 +583,7 @@ REST 路由由 **Chi + Huma v2** 自动生成 `openapi/openapi.json`（OpenAPI 3
 
 | 分组 | 方法与路径 | 说明 |
 |---|---|---|
-| **鉴权与安全** | `POST /auth/login`、`POST /auth/logout`、`GET /auth/me` | 密码（+可选 TOTP）登录与会话管理 |
+| **鉴权与安全** | `POST /auth/login`、`POST /auth/logout`、`GET /auth/me` | 密码（+可选 TOTP）登录与会话管理。登录成功、查询身份和修改用户名成功均返回含 `version` 的 `MeBody`，由 HTTP 层注入 `main.version` 供设置页展示。匿名响应不含版本号。 |
 | | `POST /auth/username`、`POST /auth/password`、`POST /auth/totp/setup`、`POST /auth/totp/verify`、`DELETE /auth/totp` | 修改管理员用户名、改密与 TOTP 2FA 开关（仅 Web Session） |
 | | `GET /tokens`、`POST /tokens`、`DELETE /tokens/{id}` | 签发（仅返回一次明文）与吊销 API Token |
 | **条目与检索** | `GET /items` | 组合筛选（`folder_id` / `inbox` / `trash` / `tag_id` / `platform` / `kind` / `q`）+ 分页 + 命中字段高亮 |

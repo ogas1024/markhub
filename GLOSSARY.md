@@ -54,6 +54,9 @@ _Avoid_: View, Virtual folder, Shelf, Dynamic list
 
 ### 重构与数据安全
 
+**Server Version（服务版本）**:
+当前运行的 MarkHub 服务端构建版本（发布标签或 `dev`），登录后可在系统设置中查看，与组织结构的 `structure_version` 无关。
+
 **Guide（整理规则）**:
 一份纯 Markdown 文本，记录个人对 **Folder** 边界、**Tag** 规范与例外的约定，供外部 Agent 重构时遵循。
 _Avoid_: Prompt, Policy, Rule
