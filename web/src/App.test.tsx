@@ -1170,7 +1170,7 @@ describe("MarkHub Web UI (S5b)", () => {
               created_at: "2026-12-24T00:00:00Z",
               updated_at: "2026-12-24T00:00:00Z",
             },
-          ],
+          ].slice(0, (req.body as { tag_names?: string[] })?.tag_names?.length ? 2 : 1),
         }),
     });
 
@@ -1215,13 +1215,55 @@ describe("MarkHub Web UI (S5b)", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /保存更改/ }));
     await waitFor(() => {
-      const patchCall = calls.find((c) => c.method === "PATCH" && c.url === "/api/v1/items/itm_01JVIDEO");
-      expect(patchCall?.body).toMatchObject({
-        note: "新增 **Markdown** 备注",
-        tag_ids: ["tag_01JROUTER"],
-        tag_names: ["zero-friction-draft"],
-      });
+      const edits = calls.filter((c) => c.method === "PATCH" && c.url === "/api/v1/items/itm_01JVIDEO");
+      expect(edits.map((c) => c.body)).toEqual(expect.arrayContaining([
+        { tag_ids: ["tag_01JROUTER"], tag_names: [] },
+        expect.objectContaining({ tag_ids: ["tag_01JROUTER"], tag_names: ["zero-friction-draft"] }),
+        expect.objectContaining({ note: "新增 **Markdown** 备注" }),
+      ]));
     });
+  });
+
+  it("flushes a pending title refresh on item switch and guards a dirty URL on backdrop close", async () => {
+    const { calls } = createMockFetch({
+      "POST /api/v1/items/probe-title": () => jsonResponse({ available: true, title: "网页标题" }),
+      "PATCH /api/v1/items/itm_01JVIDEO": () => jsonResponse({
+        id: "itm_01JVIDEO", title: "网页标题", url: "https://www.bilibili.com/video/BV1xx411c7mD",
+        original_title: "家庭软路由 OpenWrt 实操教程", meta: {}, note: "", tags: [],
+      }),
+    });
+    renderApp("/");
+    fireEvent.click(await screen.findByText("家庭软路由 OpenWrt 实操教程"));
+    fireEvent.click(screen.getByRole("button", { name: "刷新标题" }));
+    fireEvent.click(screen.getByText("example/openwrt-tool"));
+    await waitFor(() => expect(screen.getByLabelText("自定义标题")).toHaveValue("example/openwrt-tool"));
+    expect(calls.filter((c) => c.method === "PATCH")).toEqual([
+      expect.objectContaining({ url: "/api/v1/items/itm_01JVIDEO", body: { title: "网页标题" } }),
+    ]);
+
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    const backdrop = screen.getByLabelText("条目详情").parentElement!.parentElement!;
+    fireEvent.change(screen.getByLabelText("链接 URL"), { target: { value: "https://unfinished" } });
+    fireEvent.click(backdrop);
+    await waitFor(() => expect(confirm).toHaveBeenCalledTimes(1));
+    expect(screen.getByLabelText("链接 URL")).toHaveValue("https://unfinished");
+    fireEvent.click(backdrop);
+    await waitFor(() => expect(screen.queryByLabelText("条目详情")).not.toBeInTheDocument());
+    expect(calls.filter((c) => c.method === "PATCH")).toHaveLength(1);
+  });
+
+  it("keeps the editor open on history navigation when a note fails to save", async () => {
+    createMockFetch({
+      "PATCH /api/v1/items/itm_01JVIDEO": () => jsonResponse({ detail: "保存超时" }, 503),
+    });
+    renderApp("/");
+    fireEvent.click(await screen.findByText("家庭软路由 OpenWrt 实操教程"));
+    fireEvent.change(screen.getByLabelText(/个人笔记/), { target: { value: "尚未保存" } });
+    window.history.pushState({}, "", "/settings");
+    fireEvent.popState(window);
+    await screen.findByText(/保存超时/);
+    expect(screen.getByLabelText(/个人笔记/)).toHaveValue("尚未保存");
+    expect(window.location.pathname).toBe("/");
   });
 
   it("A06: renders /plans/:id dry-run tree diff, tag changes, move samples, and applies plan", async () => {
@@ -1800,6 +1842,10 @@ describe("MarkHub Web UI (S5b)", () => {
 
   it("#52: renders muted parenthesized alias hints for TagInput & tag_alias search matches and removes tag_display preference", async () => {
     createMockFetch({
+      "PATCH /api/v1/items/itm_01JALIAS": () => jsonResponse({
+        id: "itm_01JALIAS", title: "OpenWrt Guide", url: "https://example.com/router",
+        note: "", meta: {}, tags: [],
+      }),
       "GET /api/v1/items": () =>
         jsonResponse({
           items: [
