@@ -48,6 +48,43 @@ const PROXY_SCOPES = [
   { key: "telegram", label: "Telegram Bot" },
 ] as const;
 
+function TokenRow({ token, onRevoke }: { token: TokenDTO; onRevoke?: () => void }) {
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
+      <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+        <span
+          className={
+            token.revoked_at
+              ? "break-all text-zinc-500 line-through dark:text-zinc-400"
+              : "break-all font-medium text-zinc-900 dark:text-zinc-100"
+          }
+        >
+          {token.name}
+        </span>
+        <code className="font-mono text-zinc-500 dark:text-zinc-400">{token.token_prefix}…</code>
+        <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
+          {token.scope}
+        </span>
+        {token.last_used_at && (
+          <span className="font-mono text-[10px] text-zinc-500 dark:text-zinc-400">
+            最近使用：{formatDateTime(token.last_used_at)}
+          </span>
+        )}
+      </div>
+      {onRevoke && (
+        <button
+          type="button"
+          onClick={onRevoke}
+          className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-zinc-500 transition hover:bg-zinc-100 hover:text-red-600 dark:hover:bg-zinc-800 dark:hover:text-red-400"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+          吊销
+        </button>
+      )}
+    </div>
+  );
+}
+
 function SecuritySection({
   me,
   onPasswordChanged,
@@ -87,6 +124,8 @@ function SecuritySection({
       return data.tokens ?? [];
     },
   });
+  const activeTokens = tokensQuery.data?.filter((token) => !token.revoked_at) ?? [];
+  const revokedTokens = tokensQuery.data?.filter((token) => token.revoked_at) ?? [];
 
   const createToken = useMutation({
     mutationFn: async () => {
@@ -582,37 +621,23 @@ function SecuritySection({
         )}
 
         <div className="divide-y divide-zinc-100 border-t border-zinc-100 dark:divide-zinc-800 dark:border-zinc-800">
-          {(tokensQuery.data ?? []).map((tok: TokenDTO) => (
-            <div key={tok.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-xs">
-              <div className="flex flex-wrap items-center gap-2.5">
-                <span className="font-medium text-zinc-900 dark:text-zinc-100">{tok.name}</span>
-                <code className="font-mono text-zinc-500">{tok.token_prefix}…</code>
-                <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[11px] text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300">
-                  {tok.scope}
-                </span>
-                {tok.last_used_at && (
-                  <span className="font-mono text-[10px] text-zinc-400">
-                    最近使用：{formatDateTime(tok.last_used_at)}
-                  </span>
-                )}
-                {tok.revoked_at && (
-                  <span className="text-[11px] text-zinc-400 line-through">已吊销</span>
-                )}
-              </div>
-              {!tok.revoked_at && (
-                <button
-                  type="button"
-                  onClick={() => revokeToken.mutate(tok.id)}
-                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-zinc-500 transition hover:bg-zinc-100 hover:text-red-600 dark:hover:bg-zinc-800 dark:hover:text-red-400"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  吊销
-                </button>
-              )}
-            </div>
+          {activeTokens.map((token) => (
+            <TokenRow key={token.id} token={token} onRevoke={() => revokeToken.mutate(token.id)} />
           ))}
-          {tokensQuery.data?.length === 0 && (
-            <p className="py-4 text-center text-xs text-zinc-400">暂无已签发的 API Token</p>
+          {tokensQuery.isSuccess && activeTokens.length === 0 && (
+            <p className="py-4 text-center text-xs text-zinc-500 dark:text-zinc-400">暂无有效 API Token</p>
+          )}
+          {revokedTokens.length > 0 && (
+            <details>
+              <summary className="cursor-pointer py-2.5 text-xs font-medium text-zinc-600 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100">
+                已吊销 ({revokedTokens.length})
+              </summary>
+              <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                {revokedTokens.map((token) => (
+                  <TokenRow key={token.id} token={token} />
+                ))}
+              </div>
+            </details>
           )}
         </div>
       </section>

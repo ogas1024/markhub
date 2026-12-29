@@ -104,6 +104,7 @@ erDiagram
 - **F-AUTH-1（单管理员账号）**：关闭公开注册，不设多租户和公开分享页。首次启动通过环境变量初始化管理员用户名与密码（或经 CLI 重置），密码采用 Argon2id / bcrypt 加盐哈希存储。
 - **F-AUTH-2（Web 登录防护）**：登录接口内置按 IP / 账号的防爆破限流与退避锁定；会话使用 `HttpOnly + Secure + SameSite=Lax` 服务端 Session Cookie；**支持可选开启 TOTP 2FA**（标准验证器 App）。
 - **F-AUTH-3（API Token）**：在 Web 设置中签发独立 Bearer API Token，区分 **`read-only`（只读）** 与 **`read-write`（读写）** 两档权限；支持命名（如 `zen-ext`、`claude-code`）与随时单个吊销；服务端仅保存 Token 哈希。
+  - 设置页默认只列出有效的 API Token。吊销后记录移入下方默认收起的「已吊销」列表，按数量提示，展开可查看历史记录。
 - **F-AUTH-4（最小暴露面）**：未登录访问任何 API 一律返回 `401`，访问任意页面仅返回极简登录页，不暴露版本号与框架指纹；第三方密钥（GitHub、Raindrop、AI API、WebDAV）加密存库或经环境变量注入。
   - 登录后可在系统设置页查看当前服务版本（发布标签或 `dev`）。公开健康检查 `/healthz` 和认证失败响应均不包含服务版本。
 

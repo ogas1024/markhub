@@ -585,7 +585,7 @@ REST 路由由 **Chi + Huma v2** 自动生成 `openapi/openapi.json`（OpenAPI 3
 |---|---|---|
 | **鉴权与安全** | `POST /auth/login`、`POST /auth/logout`、`GET /auth/me` | 密码（+可选 TOTP）登录与会话管理。登录成功、查询身份和修改用户名成功均返回含 `version` 的 `MeBody`，由 HTTP 层注入 `main.version` 供设置页展示。匿名响应不含版本号。 |
 | | `POST /auth/username`、`POST /auth/password`、`POST /auth/totp/setup`、`POST /auth/totp/verify`、`DELETE /auth/totp` | 修改管理员用户名、改密与 TOTP 2FA 开关（仅 Web Session） |
-| | `GET /tokens`、`POST /tokens`、`DELETE /tokens/{id}` | 签发（仅返回一次明文）与吊销 API Token |
+| | `GET /tokens`、`POST /tokens`、`DELETE /tokens/{id}` | 签发（仅返回一次明文）与吊销 API Token。列表保留吊销记录，设置页按 `revoked_at` 分组，默认收起已吊销的 Token。 |
 | **条目与检索** | `GET /items` | 组合筛选（`folder_id` / `inbox` / `trash` / `tag_id` / `platform` / `kind` / `q`）+ 分页 + 命中字段高亮 |
 | | `POST /items`、`POST /ingest` | 新增条目（命中精确去重返回 `200` + `duplicate: true` 与已有条目）；`POST /ingest` 为未来 Stash 契约 |
 | | `GET / PATCH / DELETE /items/{id}` | 详情、编辑（URL［重规范化、重推导 `platform`/`kind`、清理陈旧 `external_id` 与活跃条目判重 `409`］/标题/`note`/文件夹/标签；CLI 提供 `markhub item get` 与仅限标题的 `markhub item update <id> --title ...`）、软删进回收站 |

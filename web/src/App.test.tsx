@@ -2746,6 +2746,46 @@ describe("MarkHub Web UI (S5b)", () => {
     expect(await screen.findByText("MarkHub v1.2.3")).toBeInTheDocument();
   });
 
+  it("#104: keeps revoked tokens folded separately even when names are reused", async () => {
+    const token = {
+      id: "tok_current", name: "zen-ext", scope: "read_write",
+      token_prefix: "mh_current", created_at: "2026-12-10T00:00:00Z",
+    };
+    const revokedAt = "2026-12-11T00:00:00Z";
+    let revoked = false;
+    createMockFetch({
+      "GET /api/v1/tokens": () => jsonResponse({
+        tokens: [
+          { ...token, revoked_at: revoked ? revokedAt : undefined },
+          { ...token, id: "tok_old", token_prefix: "mh_old", revoked_at: revokedAt },
+        ],
+      }),
+      "DELETE /api/v1/tokens/tok_current": () => {
+        revoked = true;
+        return jsonResponse({ ok: true });
+      },
+    });
+    renderApp("/settings");
+    expect(await screen.findByText("mh_current…")).toBeVisible();
+    expect(screen.getByText("mh_old…")).not.toBeVisible();
+    expect(screen.getByText("已吊销 (1)")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "吊销" }));
+    const toggle = await screen.findByText("已吊销 (2)");
+    expect(screen.getByText("暂无有效 API Token")).toBeVisible();
+    expect(screen.getByText("mh_current…")).not.toBeVisible();
+    fireEvent.click(toggle);
+    expect(screen.getByText("mh_current…")).toBeVisible();
+    expect(screen.getByText("mh_old…")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "吊销" })).not.toBeInTheDocument();
+  });
+
+  it("#104: omits the history toggle when no tokens have been issued", async () => {
+    createMockFetch({ "GET /api/v1/tokens": () => jsonResponse({ tokens: [] }) });
+    renderApp("/settings");
+    expect(await screen.findByText("暂无有效 API Token")).toBeVisible();
+    expect(screen.queryByText(/已吊销/)).not.toBeInTheDocument();
+  });
+
   it("#49: updates admin username alongside password in Security settings and refreshes displayed username", async () => {
     let currentActor = "ogas";
     const { calls } = createMockFetch({
