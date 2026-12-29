@@ -14,6 +14,7 @@ import type {
   ExtensionSettings,
   ImportJobDTO,
 } from "../shared/types";
+import { FolderTreeSelect } from "./FolderTreeSelect";
 
 export interface PageCollectPanelProps {
   ext?: WebExtAPI;
@@ -228,20 +229,13 @@ export function PageCollectPanel({
               <label htmlFor="mh-collect-target-folder" className="mh-label">
                 目标文件夹（可选）
               </label>
-              <select
+              <FolderTreeSelect
                 id="mh-collect-target-folder"
-                className="mh-select"
+                folders={folders}
                 disabled={pushing}
                 value={targetFolderId}
-                onChange={(e) => setTargetFolderId(e.target.value)}
-              >
-                <option value="">收件箱 (Inbox)</option>
-                {folders.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.path}
-                  </option>
-                ))}
-              </select>
+                onChange={setTargetFolderId}
+              />
             </div>
           )}
         </div>

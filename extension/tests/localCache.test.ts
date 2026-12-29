@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { hashCanonicalKey, sha256Hex } from "../src/shared/hash";
 import {
+  buildCachedFolderTree,
   buildLocalKeyCache,
   flattenFolderTree,
+  getAncestorFolderIds,
+  isCachedFolderPrivate,
   isPlatformIndicatorEntity,
   lookupUrlLocally,
   markLocalCacheItemThumbnail,
@@ -252,5 +255,85 @@ describe("local canonical-key hash cache (F-EXT-2 & A11)", () => {
       lookupUrlLocally("https://github.com/ogas1024/markhub", upserted, folders, CONFIGURED_SETTINGS)
         .hasThumbnail,
     ).toBe(true);
+  });
+});
+
+describe("cached folder tree reconstruction helpers", () => {
+  const flatFolders = [
+    {
+      id: "fld_tech",
+      parentId: null,
+      name: "技术",
+      path: "技术",
+      depth: 0,
+      isPrivate: false,
+      itemCount: 3,
+    },
+    {
+      id: "fld_net",
+      parentId: "fld_tech",
+      name: "家庭网络",
+      path: "技术 / 家庭网络",
+      depth: 1,
+      isPrivate: false,
+      itemCount: 5,
+    },
+    {
+      id: "fld_openwrt",
+      parentId: "fld_net",
+      name: "OpenWrt",
+      path: "技术 / 家庭网络 / OpenWrt",
+      depth: 2,
+      isPrivate: false,
+      itemCount: 2,
+    },
+    {
+      id: "fld_priv",
+      parentId: null,
+      name: "私人财务",
+      path: "私人财务",
+      depth: 0,
+      isPrivate: true,
+      itemCount: 1,
+    },
+    {
+      id: "fld_tax",
+      parentId: "fld_priv",
+      name: "税务",
+      path: "私人财务 / 税务",
+      depth: 1,
+      isPrivate: false,
+      itemCount: 4,
+    },
+    {
+      id: "fld_orphan",
+      parentId: "fld_missing",
+      name: "孤立目录",
+      path: "孤立目录",
+      depth: 1,
+      isPrivate: false,
+      itemCount: 0,
+    },
+  ];
+
+  it("reconstructs multi-level hierarchy, attaches orphans as roots, and propagates privacy", () => {
+    const roots = buildCachedFolderTree(flatFolders);
+    expect(roots.map((r) => r.folder.id)).toEqual(["fld_tech", "fld_priv", "fld_orphan"]);
+    expect(roots[0].children.map((c) => c.folder.id)).toEqual(["fld_net"]);
+    expect(roots[0].children[0].children.map((c) => c.folder.id)).toEqual(["fld_openwrt"]);
+    expect(roots[1].isPrivate).toBe(true);
+    expect(roots[1].children[0].folder.id).toBe("fld_tax");
+    expect(roots[1].children[0].isPrivate).toBe(true);
+  });
+
+  it("computes ancestor folder IDs and inherited privacy safely", () => {
+    expect(getAncestorFolderIds(flatFolders, "fld_openwrt")).toEqual(["fld_net", "fld_tech"]);
+    expect(getAncestorFolderIds(flatFolders, "fld_tech")).toEqual([]);
+    expect(getAncestorFolderIds(flatFolders, "")).toEqual([]);
+
+    expect(isCachedFolderPrivate(flatFolders, "fld_priv")).toBe(true);
+    expect(isCachedFolderPrivate(flatFolders, "fld_tax")).toBe(true);
+    expect(isCachedFolderPrivate(flatFolders, "fld_openwrt")).toBe(false);
+    expect(isCachedFolderPrivate(flatFolders, "")).toBe(false);
   });
 });
