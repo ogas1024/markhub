@@ -29,7 +29,6 @@ import {
 } from "../../lib/contextMenu";
 import {
   buildFolderPathMap,
-  flattenFolderTree,
   safeExternalHref,
 } from "../../lib/format";
 import { triggerMissingThumbnailRefresh } from "../../lib/thumbnail";
@@ -283,7 +282,6 @@ export function WorkbenchPage({
     });
   };
 
-  const folderOptions = useMemo(() => flattenFolderTree(folderTree), [folderTree]);
   const folderPathMap = useMemo(() => buildFolderPathMap(folders), [folders]);
 
   const itemsQuery = useQuery({
@@ -1143,7 +1141,7 @@ export function WorkbenchPage({
             <ItemDetailDrawer
               key={selectedItem.id}
               item={selectedItem}
-              folderOptions={folderOptions}
+              folderTree={folderTree}
               allTags={tags}
               aiConfigured={aiConfigured}
               onClose={() => onSelectItem(null)}

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ChangeEvent, type FormEvent } from "react";
+import { useState, type ChangeEvent, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   CheckCircle2,
@@ -10,8 +10,8 @@ import {
   Upload,
 } from "lucide-react";
 import { api, extractErrorDetail } from "../../api/client";
+import { FolderTreeSelect } from "../../components/FolderTreeSelect";
 import {
-  flattenFolderTree,
   formatDateTime,
   platformLabel,
   safeExternalHref,
@@ -126,7 +126,6 @@ function ImportJobCard({ job }: { job: ImportJobDTO }) {
 export function ImportsPage({ folderTree }: { folderTree: FolderTreeNodeDTO[] }) {
   const qc = useQueryClient();
   const [tab, setTab] = useState<ImportTab>("raindrop");
-  const folderOptions = useMemo(() => flattenFolderTree(folderTree), [folderTree]);
 
   // Raindrop form state
   const [rdMode, setRdMode] = useState<"api" | "file">("api");
@@ -577,21 +576,20 @@ export function ImportsPage({ folderTree }: { folderTree: FolderTreeNodeDTO[] })
 
               {!rdPreserveFolders && (
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                  <label
+                    htmlFor="import-rd-folder"
+                    className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
+                  >
                     目标文件夹（可选）
                   </label>
-                  <select
+                  <FolderTreeSelect
+                    id="import-rd-folder"
+                    folderTree={folderTree}
                     value={rdTargetFolder}
-                    onChange={(e) => setRdTargetFolder(e.target.value)}
-                    className="w-full max-w-sm rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-950"
-                  >
-                    <option value="">收件箱 (Inbox)</option>
-                    {folderOptions.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.path}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setRdTargetFolder}
+                    rootOptionLabel="收件箱 (Inbox)"
+                    className="w-full max-w-sm"
+                  />
                 </div>
               )}
 
@@ -658,21 +656,20 @@ export function ImportsPage({ folderTree }: { folderTree: FolderTreeNodeDTO[] })
               </div>
 
               <div>
-                <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                <label
+                  htmlFor="import-gh-folder"
+                  className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
+                >
                   目标文件夹（可选）
                 </label>
-                <select
+                <FolderTreeSelect
+                  id="import-gh-folder"
+                  folderTree={folderTree}
                   value={ghTargetFolder}
-                  onChange={(e) => setGhTargetFolder(e.target.value)}
-                  className="w-full max-w-sm rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-950"
-                >
-                  <option value="">收件箱 (Inbox)</option>
-                  {folderOptions.map((f) => (
-                    <option key={f.id} value={f.id}>
-                      {f.path}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setGhTargetFolder}
+                  rootOptionLabel="收件箱 (Inbox)"
+                  className="w-full max-w-sm"
+                />
               </div>
 
               <div className="flex justify-end">
@@ -756,21 +753,20 @@ export function ImportsPage({ folderTree }: { folderTree: FolderTreeNodeDTO[] })
 
               {!biliPreserveFolders && (
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
+                  <label
+                    htmlFor="import-bili-folder"
+                    className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
+                  >
                     目标文件夹（可选）
                   </label>
-                  <select
+                  <FolderTreeSelect
+                    id="import-bili-folder"
+                    folderTree={folderTree}
                     value={biliTargetFolder}
-                    onChange={(e) => setBiliTargetFolder(e.target.value)}
-                    className="w-full max-w-sm rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-950"
-                  >
-                    <option value="">收件箱 (Inbox)</option>
-                    {folderOptions.map((f) => (
-                      <option key={f.id} value={f.id}>
-                        {f.path}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={setBiliTargetFolder}
+                    rootOptionLabel="收件箱 (Inbox)"
+                    className="w-full max-w-sm"
+                  />
                 </div>
               )}
 
@@ -910,17 +906,20 @@ export function ImportsPage({ folderTree }: { folderTree: FolderTreeNodeDTO[] })
 
               {!ytPreserveFolders && (
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">目标文件夹（可选）</label>
-                  <select
-                    value={ytTargetFolder}
-                    onChange={(e) => setYtTargetFolder(e.target.value)}
-                    className="w-full max-w-sm rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-950"
+                  <label
+                    htmlFor="import-yt-folder"
+                    className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
                   >
-                    <option value="">收件箱 (Inbox)</option>
-                    {folderOptions.map((f) => (
-                      <option key={f.id} value={f.id}>{f.path}</option>
-                    ))}
-                  </select>
+                    目标文件夹（可选）
+                  </label>
+                  <FolderTreeSelect
+                    id="import-yt-folder"
+                    folderTree={folderTree}
+                    value={ytTargetFolder}
+                    onChange={setYtTargetFolder}
+                    rootOptionLabel="收件箱 (Inbox)"
+                    className="w-full max-w-sm"
+                  />
                 </div>
               )}
 
@@ -1001,17 +1000,20 @@ export function ImportsPage({ folderTree }: { folderTree: FolderTreeNodeDTO[] })
 
               {!xPreserveFolders && (
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">目标文件夹（可选）</label>
-                  <select
-                    value={xTargetFolder}
-                    onChange={(e) => setXTargetFolder(e.target.value)}
-                    className="w-full max-w-sm rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-950"
+                  <label
+                    htmlFor="import-x-folder"
+                    className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
                   >
-                    <option value="">收件箱 (Inbox)</option>
-                    {folderOptions.map((f) => (
-                      <option key={f.id} value={f.id}>{f.path}</option>
-                    ))}
-                  </select>
+                    目标文件夹（可选）
+                  </label>
+                  <FolderTreeSelect
+                    id="import-x-folder"
+                    folderTree={folderTree}
+                    value={xTargetFolder}
+                    onChange={setXTargetFolder}
+                    rootOptionLabel="收件箱 (Inbox)"
+                    className="w-full max-w-sm"
+                  />
                 </div>
               )}
 
@@ -1169,17 +1171,20 @@ export function ImportsPage({ folderTree }: { folderTree: FolderTreeNodeDTO[] })
 
               {!forumPreserveFolders && (
                 <div>
-                  <label className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400">目标文件夹（可选）</label>
-                  <select
-                    value={forumTargetFolder}
-                    onChange={(e) => setForumTargetFolder(e.target.value)}
-                    className="w-full max-w-sm rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none dark:border-zinc-800 dark:bg-zinc-950"
+                  <label
+                    htmlFor="import-forum-folder"
+                    className="mb-1 block text-xs font-medium text-zinc-600 dark:text-zinc-400"
                   >
-                    <option value="">收件箱 (Inbox)</option>
-                    {folderOptions.map((f) => (
-                      <option key={f.id} value={f.id}>{f.path}</option>
-                    ))}
-                  </select>
+                    目标文件夹（可选）
+                  </label>
+                  <FolderTreeSelect
+                    id="import-forum-folder"
+                    folderTree={folderTree}
+                    value={forumTargetFolder}
+                    onChange={setForumTargetFolder}
+                    rootOptionLabel="收件箱 (Inbox)"
+                    className="w-full max-w-sm"
+                  />
                 </div>
               )}
 

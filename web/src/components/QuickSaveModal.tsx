@@ -12,19 +12,18 @@ import {
   X,
 } from "lucide-react";
 import { api, extractErrorDetail } from "../api/client";
-import {
-  extractDomain,
-  kindLabel,
-  type FlatFolderOption,
-} from "../lib/format";
+import { findFolderNodeMeta } from "../lib/folderTree";
+import { extractDomain, kindLabel } from "../lib/format";
 import type {
   AIRecommendOutput,
   AITagSuggestionDTO,
   CheckURLOutput,
+  FolderTreeNodeDTO,
   ItemDTO,
   ProbeTitleOutput,
   TagDTO,
 } from "../lib/types";
+import { FolderTreeSelect } from "./FolderTreeSelect";
 import { TagInput, type SelectedTagChip } from "./TagInput";
 
 export function QuickSaveModal({
@@ -33,7 +32,7 @@ export function QuickSaveModal({
   initialTitle,
   initialNote,
   bannerNotice,
-  folderOptions,
+  folderTree,
   allTags,
   aiRecommendEnabled = false,
   onClose,
@@ -45,7 +44,7 @@ export function QuickSaveModal({
   initialTitle?: string;
   initialNote?: string;
   bannerNotice?: string;
-  folderOptions: FlatFolderOption[];
+  folderTree: FolderTreeNodeDTO[];
   allTags: TagDTO[];
   aiRecommendEnabled?: boolean;
   onClose: () => void;
@@ -71,11 +70,11 @@ export function QuickSaveModal({
   const userEditedTitleRef = useRef(Boolean((initialTitle ?? "").trim()));
   const initCheckedRef = useRef(false);
 
-  const selectedFolderOption = useMemo(
-    () => folderOptions.find((f) => f.id === folderId),
-    [folderOptions, folderId],
+  const selectedFolderMeta = useMemo(
+    () => findFolderNodeMeta(folderTree, folderId),
+    [folderTree, folderId],
   );
-  const isPrivateTarget = Boolean(selectedFolderOption?.isPrivate);
+  const isPrivateTarget = Boolean(selectedFolderMeta?.isPrivate);
 
   const tagsById = useMemo(() => {
     const map = new Map<string, TagDTO>();
@@ -213,7 +212,7 @@ export function QuickSaveModal({
       setAiSuggestion(null);
       return;
     }
-    const targetFolder = folderOptions.find((f) => f.id === targetFolderId);
+    const targetFolder = findFolderNodeMeta(folderTree, targetFolderId);
     if (targetFolder?.isPrivate) {
       setAiSuggestion(null);
       return;
@@ -269,7 +268,7 @@ export function QuickSaveModal({
         probeTitleMutation.mutate({ seq: probeSeq, url: clean });
       }
       if (aiRecommendEnabled) {
-        const targetFolder = folderOptions.find((f) => f.id === (defaultFolderId ?? ""));
+        const targetFolder = findFolderNodeMeta(folderTree, defaultFolderId ?? "");
         if (!targetFolder?.isPrivate) {
           lastRecommendedKeyRef.current = `${clean}|${cleanTitle}`;
           const seq = ++recommendSeqRef.current;
@@ -592,27 +591,20 @@ export function QuickSaveModal({
               <label htmlFor="quick-save-folder" className="mb-1.5 block text-xs font-medium text-zinc-600 dark:text-zinc-400">
                 文件夹
               </label>
-              <select
+              <FolderTreeSelect
                 id="quick-save-folder"
+                folderTree={folderTree}
                 value={folderId}
-                onChange={(e) => {
-                  const nextId = e.target.value;
+                onChange={(nextId) => {
                   folderIdRef.current = nextId;
                   setFolderId(nextId);
-                  const nextOpt = folderOptions.find((f) => f.id === nextId);
-                  if (nextOpt?.isPrivate) {
+                  const nextMeta = findFolderNodeMeta(folderTree, nextId);
+                  if (nextMeta?.isPrivate) {
                     setAiSuggestion(null);
                   }
                 }}
-                className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs outline-none focus:border-zinc-500 dark:border-zinc-800 dark:bg-zinc-950"
-              >
-                <option value="">收件箱 (Inbox)</option>
-                {folderOptions.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.isPrivate ? `${f.path}（隐私）` : f.path}
-                  </option>
-                ))}
-              </select>
+                rootOptionLabel="收件箱 (Inbox)"
+              />
             </div>
           </div>
 
