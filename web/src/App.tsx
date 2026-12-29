@@ -14,6 +14,7 @@ import { SettingsPage } from "./features/settings/SettingsPage";
 import { SnapshotsPage } from "./features/snapshots/SnapshotsPage";
 import { StartPage } from "./features/start/StartPage";
 import { Sidebar, type WorkbenchScope } from "./features/workbench/Sidebar";
+import type { ItemEditorHandle } from "./features/workbench/useItemEditor";
 import { WorkbenchPage } from "./features/workbench/WorkbenchPage";
 import { flattenSmartListTree } from "./lib/format";
 import type { DragPayload, FolderReorderPlan } from "./lib/dnd";
@@ -33,10 +34,35 @@ function AuthenticatedShell({
   onPasswordChanged: () => void;
 }) {
   const qc = useQueryClient();
-  const { route, search, navigate } = useRouter();
   const [scope, setScope] = useState<WorkbenchScope>({ type: "inbox" });
   const [searchQueryText, setSearchQueryText] = useState("");
-  const [selectedItem, setSelectedItem] = useState<ItemDTO | null>(null);
+  const [selectedItem, setCurrentItem] = useState<ItemDTO | null>(null);
+  const editorRef = useRef<ItemEditorHandle>(null);
+  const leaveDrawer = (proceed: () => void) => {
+    if (editorRef.current) return editorRef.current.leave(proceed);
+    proceed();
+    return Promise.resolve(true);
+  };
+  const { route, search, navigate: go } = useRouter((proceed) => leaveDrawer(() => {
+    setCurrentItem(null);
+    proceed();
+  }));
+  const selectScope = (next: WorkbenchScope) => leaveDrawer(() => {
+    setScope(next);
+    setCurrentItem(null);
+    setMobileMenuOpen(false);
+  });
+  const setSelectedItem = (next: ItemDTO | null) => {
+    if (selectedItem?.id === next?.id) setCurrentItem(next);
+    else leaveDrawer(() => setCurrentItem(next));
+  };
+  const navigate = (to: string, replace = false) => {
+    if (parseRoute(to).page === "workbench") go(to, replace);
+    else leaveDrawer(() => {
+      setCurrentItem(null);
+      go(to, replace);
+    });
+  };
   const [quickSaveOpen, setQuickSaveOpen] = useState(false);
   const [cmdkOpen, setCmdkOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -425,11 +451,7 @@ function AuthenticatedShell({
       me={me}
       activePage={route.page}
       scope={scope}
-      onSelectScope={(next) => {
-        setScope(next);
-        setSelectedItem(null);
-        setMobileMenuOpen(false);
-      }}
+      onSelectScope={selectScope}
       onNavigate={(to) => {
         navigate(to);
         setMobileMenuOpen(false);
@@ -448,7 +470,7 @@ function AuthenticatedShell({
       draftStats={tagsQuery.data?.stats}
       theme={theme}
       onCycleTheme={handleCycleTheme}
-      onLogout={() => logoutMutation.mutate()}
+      onLogout={() => leaveDrawer(() => logoutMutation.mutate())}
       onCreateFolder={(parentId) => setFolderDialog({ mode: "create", parentId })}
       onEditFolder={(folder) => setFolderDialog({ mode: "edit", folder })}
       onMergeFolder={(folder) => setFolderDialog({ mode: "merge", folder })}
@@ -585,15 +607,16 @@ function AuthenticatedShell({
               {(route.page === "workbench" || route.page === "share") && (
                 <WorkbenchPage
                   scope={scope}
-                  onSelectScope={(next) => {
-                    setScope(next);
-                    setSelectedItem(null);
-                  }}
+                  onSelectScope={selectScope}
                   searchQueryText={searchQueryText}
                   onSearchQueryTextChange={setSearchQueryText}
                   onOpenCommandPalette={() => setCmdkOpen(true)}
                   onOpenQuickSave={() => setQuickSaveOpen(true)}
                   selectedItem={selectedItem}
+                  editorRef={editorRef}
+                  onDrawerChange={(next) => {
+                    setCurrentItem((prev) => prev?.id === selectedItem?.id ? next : prev);
+                  }}
                   onSelectItem={setSelectedItem}
                   folders={folders}
                   folderTree={folderTree}

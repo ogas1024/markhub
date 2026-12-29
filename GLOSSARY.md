@@ -7,7 +7,7 @@
 ### 条目与分类
 
 **Item（条目）**:
-一条对应唯一 URL 的收藏记录，包含标题、个人笔记、自动推导的 **Platform** 与 **Kind**、平台元数据及本地封面缩略图。
+一条对应唯一 URL 的收藏记录，包含标题、个人笔记、自动推导的 **Platform** 与 **Kind**、平台元数据及本地封面缩略图。Web 详情抽屉会自动保存自定义标题、个人笔记、所属文件夹和标签。修改 URL 需手动保存。
 _Avoid_: Bookmark, Link（仅用于指代 `kind=link`）, Entry, Record, Node
 
 **Platform（平台）**:

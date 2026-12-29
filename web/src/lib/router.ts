@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useState } from "react";
 
 export type AppRoute =
   | { page: "workbench" }
@@ -47,19 +47,24 @@ export function parseRoute(pathname: string): AppRoute {
   return { page: "workbench" };
 }
 
-export function useRouter() {
+export function useRouter(beforePop?: (proceed: () => void) => Promise<boolean>) {
   const [locationState, setLocationState] = useState<{ pathname: string; search: string }>(() => ({
     pathname: window.location.pathname || "/",
     search: window.location.search || "",
   }));
 
+  const handlePop = useEffectEvent(async () => {
+    const { pathname, search } = window.location;
+    const proceed = () => setLocationState({ pathname, search });
+    if (!beforePop) return proceed();
+    // popstate fires after the browser has already changed the address.
+    if (!(await beforePop(proceed)) && window.location.pathname === pathname && window.location.search === search) {
+      window.history.pushState({}, "", locationState.pathname + locationState.search);
+    }
+  });
+
   useEffect(() => {
-    const onPop = () => {
-      setLocationState({
-        pathname: window.location.pathname || "/",
-        search: window.location.search || "",
-      });
-    };
+    const onPop = () => void handlePop();
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
