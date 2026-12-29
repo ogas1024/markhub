@@ -732,4 +732,225 @@ describe("Popup UI flows (F-EXT-1, F-EXT-2, F-EXT-4, A10, A11)", () => {
     fireEvent.click(screen.getByRole("button", { name: /打开独立设置页/ }));
     expect(openOptionsPage).toHaveBeenCalledTimes(1);
   });
+
+  it("#112: SavePanel uses FolderTreeSelect and clears AI suggestion when selecting a private folder", async () => {
+    const sendMessage = vi.fn(async (msg: ExtMessage) => {
+      if (msg.type === "GET_POPUP_BOOTSTRAP") {
+        return buildBootstrap({
+          folders: [
+            {
+              id: "fld_tech",
+              parentId: null,
+              name: "技术",
+              path: "技术",
+              depth: 0,
+              isPrivate: false,
+              itemCount: 3,
+            },
+            {
+              id: "fld_net",
+              parentId: "fld_tech",
+              name: "家庭网络",
+              path: "技术 / 家庭网络",
+              depth: 1,
+              isPrivate: false,
+              itemCount: 2,
+            },
+            {
+              id: "fld_priv",
+              parentId: null,
+              name: "私人财务",
+              path: "私人财务",
+              depth: 0,
+              isPrivate: true,
+              itemCount: 1,
+            },
+          ],
+        });
+      }
+      if (msg.type === "GET_AI_RECOMMEND") {
+        return {
+          available: true,
+          folder: { id: "fld_tech", name: "技术", path: "技术", reason: "开源项目" },
+          tags: [],
+        };
+      }
+      return { ok: true };
+    });
+
+    render(
+      <PopupApp
+        initialTabMeta={{
+          tabId: 80,
+          pageMeta: {
+            url: "https://github.com/ogas1024/markhub",
+            title: "ogas1024/markhub",
+            description: "Personal bookmark library",
+            thumbnailUrl: "",
+          },
+        }}
+        sendMessageOverride={sendMessage}
+      />,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("ai-recommend-box")).toBeInTheDocument();
+    });
+
+    // Folder trigger is a tree dropdown button, not a native <select>
+    const folderTrigger = screen.getByLabelText(/文件夹/);
+    expect(folderTrigger.tagName.toLowerCase()).toBe("button");
+    expect(folderTrigger).toHaveAttribute("aria-expanded", "false");
+
+    // Select private folder -> AI box clears and privacy notice appears
+    fireEvent.click(folderTrigger);
+    fireEvent.click(screen.getByRole("option", { name: /私人财务/ }));
+
+    expect(screen.queryByTestId("ai-recommend-box")).not.toBeInTheDocument();
+    expect(screen.getByText(/隐私文件夹（不调用 AI）/)).toBeInTheDocument();
+    expect(folderTrigger).toHaveTextContent("私人财务");
+  });
+
+  it("#112: PageCollectPanel and BilibiliSyncPanel use FolderTreeSelect for target folder", async () => {
+    const messages: ExtMessage[] = [];
+    const sendMessage = vi.fn(async (msg: ExtMessage) => {
+      messages.push(msg);
+      if (msg.type === "GET_POPUP_BOOTSTRAP") {
+        return buildBootstrap({
+          folders: [
+            {
+              id: "fld_tech",
+              parentId: null,
+              name: "技术",
+              path: "技术",
+              depth: 0,
+              isPrivate: false,
+              itemCount: 3,
+            },
+            {
+              id: "fld_net",
+              parentId: "fld_tech",
+              name: "家庭网络",
+              path: "技术 / 家庭网络",
+              depth: 1,
+              isPrivate: false,
+              itemCount: 2,
+            },
+          ],
+        });
+      }
+      if (msg.type === "PUSH_COLLECTED_BATCH") {
+        return {
+          ok: true,
+          job: {
+            id: "job_1",
+            kind: "import_youtube",
+            source: "youtube",
+            status: "done",
+            attempts: 1,
+            max_attempts: 3,
+            report: {
+              source: "youtube",
+              phase: "done",
+              total: 2,
+              processed: 2,
+              created: 2,
+              updated: 0,
+              skipped: 0,
+              tombstoned: 0,
+              failed: 0,
+              thumbnails_queued: 0,
+              folders_created: 0,
+              draft_tags_created: 0,
+            },
+            created_at: "2026-12-29T00:00:00Z",
+            updated_at: "2026-12-29T00:00:00Z",
+          },
+        };
+      }
+      if (msg.type === "START_BILIBILI_SYNC") {
+        return { ok: true, state: IDLE_BILIBILI_SYNC_STATE };
+      }
+      return { ok: true };
+    });
+
+    const tabsSendMessage = vi.fn(async () => ({
+      supported: true,
+      source: "youtube",
+      label: "YouTube 播放列表",
+      count: 2,
+      hint: "已识别 2 条视频",
+      payload: { items: [] },
+    }));
+
+    render(
+      <PopupApp
+        ext={{
+          permissions: {
+            contains: vi.fn(async () => true),
+            request: vi.fn(async () => true),
+          },
+          tabs: {
+            query: vi.fn(async () => []),
+            get: vi.fn(async () => ({})),
+            create: vi.fn(async () => ({})),
+            sendMessage: tabsSendMessage,
+          },
+          runtime: { sendMessage },
+        }}
+        initialTabMeta={{
+          tabId: 81,
+          pageMeta: {
+            url: "https://www.youtube.com/playlist?list=WL",
+            title: "Watch Later",
+            description: "",
+            thumbnailUrl: "",
+          },
+        }}
+        sendMessageOverride={sendMessage}
+      />,
+    );
+
+    // 1. PageCollectPanel
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /页内采集/ })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /页内采集/ }));
+
+    const collectFolderBtn = await screen.findByLabelText("目标文件夹（可选）");
+    expect(collectFolderBtn.tagName.toLowerCase()).toBe("button");
+    fireEvent.click(collectFolderBtn);
+    fireEvent.click(screen.getByRole("button", { name: "展开 技术" }));
+    fireEvent.click(screen.getByRole("option", { name: /家庭网络/ }));
+    expect(collectFolderBtn).toHaveTextContent("技术 / 家庭网络");
+
+    fireEvent.click(screen.getByRole("button", { name: /推送 2 条到 MarkHub/ }));
+    await waitFor(() => {
+      expect(messages).toContainEqual(
+        expect.objectContaining({
+          type: "PUSH_COLLECTED_BATCH",
+          options: expect.objectContaining({ targetFolderId: "fld_net" }),
+        }),
+      );
+    });
+
+    // 2. BilibiliSyncPanel
+    fireEvent.click(screen.getByRole("button", { name: /B 站同步/ }));
+    const biliFolderBtn = await screen.findByLabelText("目标文件夹（可选）");
+    expect(biliFolderBtn.tagName.toLowerCase()).toBe("button");
+    fireEvent.click(biliFolderBtn);
+    fireEvent.click(screen.getByRole("button", { name: "展开 技术" }));
+    fireEvent.click(screen.getByRole("option", { name: /家庭网络/ }));
+    expect(biliFolderBtn).toHaveTextContent("技术 / 家庭网络");
+
+    fireEvent.click(screen.getByRole("button", { name: /一键同步 B 站到 MarkHub/ }));
+    await waitFor(() => {
+      expect(messages).toContainEqual(
+        expect.objectContaining({
+          type: "START_BILIBILI_SYNC",
+          options: expect.objectContaining({ targetFolderId: "fld_net" }),
+        }),
+      );
+    });
+  });
 });

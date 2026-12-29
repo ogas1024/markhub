@@ -14,6 +14,7 @@ import type {
   CachedFolder,
   ExtensionSettings,
 } from "../shared/types";
+import { FolderTreeSelect } from "./FolderTreeSelect";
 
 export interface BilibiliSyncPanelProps {
   ext?: WebExtAPI;
@@ -242,22 +243,15 @@ export function BilibiliSyncPanel({
             <label htmlFor="mh-bili-target-folder" className="mh-label">
               目标文件夹（可选）
             </label>
-            <select
+            <FolderTreeSelect
               id="mh-bili-target-folder"
-              className="mh-select"
+              folders={folders}
               disabled={isActive}
               value={options.targetFolderId}
-              onChange={(e) =>
-                setOptions((prev) => ({ ...prev, targetFolderId: e.target.value }))
+              onChange={(nextId) =>
+                setOptions((prev) => ({ ...prev, targetFolderId: nextId }))
               }
-            >
-              <option value="">收件箱 (Inbox)</option>
-              {folders.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.path}
-                </option>
-              ))}
-            </select>
+            />
           </div>
         )}
       </div>
