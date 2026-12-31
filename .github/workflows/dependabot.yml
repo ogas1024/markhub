@@ -21,7 +21,7 @@ jobs:
       pull-requests: write
     steps:
       # Use only GitHub API data. Never load PR code, caches or artifacts here.
-      - name: Verify the tested commit and queue only patch and minor updates
+      - name: Verify the tested commit and queue Dependabot updates
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.workflow_run.pull_requests[0].number }}
@@ -55,8 +55,8 @@ jobs:
           trailer = commit.dig("commit", "message")[/^---\nupdated-dependencies:\n.*?^\.\.\.$/m]
           skip("missing metadata") unless trailer
           updates = YAML.safe_load(trailer).fetch("updated-dependencies")
-          allowed = %w[version-update:semver-patch version-update:semver-minor]
-          skip("major or unknown update") unless updates.is_a?(Array) && !updates.empty? &&
+          allowed = %w[version-update:semver-patch version-update:semver-minor version-update:semver-major]
+          skip("unknown update type") unless updates.is_a?(Array) && !updates.empty? &&
             updates.all? { |dep| dep.is_a?(Hash) && allowed.include?(dep["update-type"]) }
           puts "Verified #{updates.size} updates for PR ##{ENV.fetch('PR')}"
           exec("gh", "pr", "merge", ENV.fetch("PR"), "--repo", ENV.fetch("GITHUB_REPOSITORY"),
