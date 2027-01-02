@@ -1,6 +1,6 @@
 ---
 name: parallel
-description: Run 2 (or N) unrelated MarkHub issue batches concurrently in one session via isolated subagent workspaces, sequential PR merges, and one release tag.
+description: Run 2 (or N) unrelated MarkHub issue batches concurrently in one session via isolated subagent workspaces, sequential PR merges, and on-demand unified release tagging.
 disable-model-invocation: true
 ---
 
@@ -58,15 +58,15 @@ After dispatching all workers, stop calling tools and wait reactively for their 
    - Sync the primary checkout and clean up stale refs/branches/worktrees:
      `git fetch origin --prune && git pull --ff-only && git worktree prune`
      Delete any merged local feature branches if present.
-3. **One unified release tag decision** on clean `main` (compute dynamically via `git tag --sort=-v:refname | head -n 5`):
-   - **Tag once now** if any merged PR changed runtime code and none requires manual VPS prep (Minor `vX.(Y+1).0` if any PR added notable features or schema migrations, else Patch `vX.Y.(Z+1)`).
-   - **Skip tag** if all merged PRs are docs/skills/CI-only.
+3. **Release tag decision** on clean `main` (check latest tag via `git tag --sort=-v:refname | head -n 5` and unreleased commit count via `git rev-list --count <latest-tag>..origin/main`):
+   - **Defer by default**: leave `main` untagged after merging routine rounds and report the unreleased commit count ahead of `<latest-tag>` plus suggested next semver so the user can trigger a single batched release when ready.
+   - **Tag once now** only when the user explicitly requests releasing/deploying after this round (and at least one merged PR changed runtime code with no manual VPS prep required: Minor `vX.(Y+1).0` for notable features/schema migrations, else Patch `vX.Y.(Z+1)`).
    - **Hold tag** if any merged PR requires manual VPS prep or belongs to an incomplete multi-PR refactor; state exact VPS prep steps in Simplified Chinese.
 
-**Done when**: all ready PRs are squash-merged, all `in-progress` labels, worker workspaces, and merged local/remote branches are deleted, primary `main` is clean and synced, and release tagging is executed, skipped, or held per rule.
+**Done when**: all ready PRs are squash-merged, all `in-progress` labels, worker workspaces, and merged local/remote branches are deleted, primary `main` is clean and synced, and release tagging is deferred, executed, or held per rule.
 
 ### 5. Concise handoff
 Report in **Simplified Chinese (简体中文)**:
 - Each merged PR link, closed `#N` issues, and key changes;
-- Unified release tag status (pushed tag, skipped, or held with VPS prep instructions) and whether local CLI or Zen/Firefox `.xpi` also needs updating;
+- Release tag status (deferred with unreleased commit count & suggested next version, pushed tag, or held with VPS prep instructions) and whether local CLI or Zen/Firefox `.xpi` will also need updating on next release;
 - Remaining top queued work.

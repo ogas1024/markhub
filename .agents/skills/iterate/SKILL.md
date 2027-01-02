@@ -3,13 +3,13 @@ name: iterate
 description: >-
   Autonomously rank open MarkHub GitHub Issues, pack one cohesive session-sized
   batch, and ship it end-to-end (worktree isolation, tests, doc sync, PR, CI,
-  squash-merge, cleanup, and release tag). Use when the user asks what is queued
-  or starts an improvement round ("看看积压", "开工", "迭代", "修一批").
+  squash-merge, cleanup, and on-demand release tagging). Use when the user asks
+  what is queued or starts an improvement round ("看看积压", "开工", "迭代", "修一批").
 ---
 
 # MarkHub Iterative Batch Runner
 
-Pick the highest-value cohesive batch of open GitHub Issues, implement and verify it inside an isolated `git worktree`, resolve any concurrent `main` drift cleanly, merge to `main`, clean up worktree/branch/labels, and decide whether to tag a release for VPS auto-update.
+Pick the highest-value cohesive batch of open GitHub Issues, implement and verify it inside an isolated `git worktree`, resolve any concurrent `main` drift cleanly, merge to `main`, clean up worktree/branch/labels, and report release readiness (deferring release tags by default so runtime changes batch cleanly unless the user asks to release).
 
 ## Steps
 
@@ -75,15 +75,15 @@ Pick the highest-value cohesive batch of open GitHub Issues, implement and verif
    - From the primary repo root, remove the worktree, prune stale worktree metadata, and delete the merged local branch:
      `git worktree remove --force .worktrees/<branch-slug> && git worktree prune && git branch -D <branch> 2>/dev/null || true`
    - Sync the primary checkout if it is on clean `main`: `git fetch origin --prune && git pull --ff-only`.
-6. **Release tag decision** (compute the next semver tag dynamically from latest `origin/main` tags via `git tag --sort=-v:refname | head -n 5` so concurrent sessions never collide on a tag):
-   - **Tag now** (Patch `vX.Y.(Z+1)` for fixes/polish/small tweaks; Minor `vX.(Y+1).0` for notable features or schema migrations): default for backward-compatible runtime changes; triggers `.github/workflows/release.yml` to publish GHCR `:latest` for VPS auto-update.
-   - **Skip tag**: docs, skills, or CI-only changes with no runtime effect.
-   - **Hold tag**: changes requiring manual VPS prep (such as a new `.env` variable or logical export/re-import switch) or an incomplete multi-PR refactor. Tell the user the exact VPS prep step in Simplified Chinese and wait for confirmation before tagging.
+6. **Release tag decision** (check latest tag via `git tag --sort=-v:refname | head -n 5` and count unreleased commits via `git rev-list --count <latest-tag>..origin/main`):
+   - **Defer by default** (avoid triggering full GHCR + Releases + VPS restarts on every routine PR): leave `main` untagged and report in the handoff how many commits `main` is ahead of `<latest-tag>`, along with the suggested next semver (`vX.Y.(Z+1)` for fixes/polish or `vX.(Y+1).0` for features/schema migrations) so the user can batch multiple rounds and trigger a release whenever ready.
+   - **Tag now** only when the user explicitly requests releasing/deploying in this round (e.g., "顺便发版", "打 tag", "推 VPS") or for an urgent P0 production hotfix—and only if no manual VPS prep is required.
+   - **Hold tag**: whenever changes require manual VPS prep (such as a new `.env` variable or logical export/re-import switch) or belong to an incomplete multi-PR refactor, explicitly state the exact VPS prep steps in Simplified Chinese even if the user asked to release.
 
-**Done when**: PR is squash-merged, `in-progress` labels are cleared, the session worktree and merged local/remote branch are deleted, primary `main` is clean and synced, and release tagging is executed, skipped, or explicitly held per rule.
+**Done when**: PR is squash-merged, `in-progress` labels are cleared, the session worktree and merged local/remote branch are deleted, primary `main` is clean and synced, and release tagging is deferred, executed, or explicitly held per rule.
 
 ### 5. Concise handoff
 Report in **Simplified Chinese (简体中文)**:
 - PR link, closed `#N` issues, and key changes;
-- Release tag status (pushed tag, skipped, or held with exact VPS prep instructions) and whether local CLI or Zen/Firefox `.xpi` also needs updating;
+- Release tag status (deferred with unreleased commit count & suggested next version, pushed tag, or held with exact VPS prep instructions) and whether local CLI or Zen/Firefox `.xpi` will also need updating on next release;
 - Remaining top queued work (noting any other active `in-progress` issues).
